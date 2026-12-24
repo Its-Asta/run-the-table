@@ -102,6 +102,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `js/engine.js` | Game rules, solo mode, pass and play, and bots |
 | `js/ui.js` | All the screens |
 | `js/hoop.js` | The hoop on the home screen |
+| `js/extra.js` | Awards, playoff box scores and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/sound.js`, `js/card.js` | Sound effects and the share picture |
 | `sw.js` | Keeps the offline copy. It has to stay next to `index.html` |
