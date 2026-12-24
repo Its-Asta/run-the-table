@@ -77,7 +77,7 @@ In Supabase, go to **Authentication > URL Configuration**. Put your link in **Si
 | File | What it does |
 |---|---|
 | `config.js` | Your Supabase URL and key. The only file you need to edit |
-| `index.html`, `styles.css` | The page and its look |
+| `index.html`, `styles.css`, `img`, `fonts` | The page and its look |
 | `js/engine.js` | Game rules, solo mode and bots |
 | `js/ui.js` | All the screens |
 | `js/online.js` | Accounts, friends and live rooms |
@@ -153,4 +153,4 @@ Steals and blocks weren't recorded in the NBA before 1973-74, so those are estim
 
 Fan project. Not connected to the NBA, the NCAA, any team or any school. Keep it free.
 
-NBA stats: [sumitrodatta/bball-reference-datasets](https://github.com/sumitrodatta/bball-reference-datasets), from Basketball-Reference. College stats: [sportsdataverse](https://github.com/sportsdataverse), [sshleifer/nbaDraft](https://github.com/sshleifer/nbaDraft), [jlstewart12/ETL-Pros](https://github.com/jlstewart12/ETL-Pros), and Wikipedia for 10 legends. NBA coaching eras were checked against [sumitrodatta/nba-former-players-turned-head-coaches](https://github.com/sumitrodatta/nba-former-players-turned-head-coaches). Fonts: Big Shoulders Display, Barlow and DSEG, all under the SIL Open Font License.
+NBA stats: [sumitrodatta/bball-reference-datasets](https://github.com/sumitrodatta/bball-reference-datasets), from Basketball-Reference. College stats: [sportsdataverse](https://github.com/sportsdataverse), [sshleifer/nbaDraft](https://github.com/sshleifer/nbaDraft), [jlstewart12/ETL-Pros](https://github.com/jlstewart12/ETL-Pros), and Wikipedia for 10 legends. NBA coaching eras were checked against [sumitrodatta/nba-former-players-turned-head-coaches](https://github.com/sumitrodatta/nba-former-players-turned-head-coaches). Fonts: Sofia Sans Extra Condensed, Barlow and DSEG, all under the SIL Open Font License.
