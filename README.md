@@ -93,6 +93,7 @@ Open the site once with internet and wait for **Saved to this device**. After th
 
 After any game except the daily, tap **Challenge a friend**. It makes a link that holds your five spins, your four coaches and your record. Whoever opens it gets the same ones and tries to beat you. They don't need an account, and nothing is stored anywhere: the whole challenge is in the link. Both records are worked out with no luck, so it's only about the picks.
 
+If you ever move the site to another address, change the address in `index.html` (the lines that start with `og:`) so shared links still show a picture.
 
 ## Team names, trophies and streaks
 
