@@ -52,7 +52,7 @@ drop table if exists rtt.pool; drop table if exists rtt.combos; drop table if ex
 create table rtt.pool (id int primary key, person int not null, mode text not null, team text not null, era text not null, mask int not null,
   pts numeric, reb numeric, ast numeric, stl numeric, blk numeric, star boolean, season int, ovr numeric not null, ht int, shoot boolean, fit text);
 create table rtt.coaches (id int primary key, mode text, name text, eras text[], prime text, rate int[]);
-create table rtt.combos (mode text, team text, era text, daily boolean, coach int, sys int, primary key (mode,team,era));
+create table rtt.combos (mode text, team text, era text, daily boolean, coach int, sys int, real numeric not null default 0, primary key (mode,team,era));
 
 -- ---------- helpers ----------
 create or replace function rtt.ms() returns bigint language sql volatile as $$ select (extract(epoch from clock_timestamp())*1000)::bigint $$;
@@ -203,7 +203,18 @@ begin
 end $$;
 
 create or replace function rtt.rate(p jsonb, m text) returns numeric language sql stable as $$
-  select rtt.strength(rtt.ids(p->'roster'),m,(p->>'sys')::int)+rtt.plan(rtt.ids(p->'roster'),p) $$;
+  select rtt.strength(rtt.ids(p->'roster'),m,(p->>'sys')::int)+rtt.plan(rtt.ids(p->'roster'),p)+coalesce((p->>'real')::numeric,0) $$;
+-- Matchups: every system beats two others and loses to two. The edge grows with how many of its own three demands a team hits. Same list as BEATS in js/engine.js
+create or replace function rtt.beats(a int, b int) returns boolean language sql immutable as $$ select (a*10+b) in (3,6,14,15,26,27,32,35,40,42,50,57,61,64,71,73) $$;
+create or replace function rtt.edge(sa int, ha int, sb int, hb int) returns float language sql immutable as $$
+  select case when sa is null or sb is null then 0 when rtt.beats(sa,sb) then 0.3228*ha/3 when rtt.beats(sb,sa) then -0.3228*hb/3 else 0 end $$;
+create or replace function rtt.hits(p jsonb, m text) returns int language sql stable as $$ select case when p->>'sys' is null then 0 else rtt.asks(p->'roster',(p->>'sys')::int,m) end $$;
+-- AI teams run whatever suits their five and their coach best, and stick with what they're known for (k) when it's close
+create or replace function rtt.best_sys(ro jsonb, co int, m text, k int) returns int language sql stable as $$
+  select s from generate_series(0,7) s order by rtt.rate(jsonb_build_object('roster',ro,'sys',s,'coach',co),m)+case when s=k then 1.5 else 0 end desc, s limit 1 $$;
+-- ...and they're as good as that team really was. A great team loses a third of that for each star who got drafted away
+create or replace function rtt.real_for(r numeric, m text, t text, e text, ro jsonb, taken int[]) returns numeric language sql stable as $$
+  select case when r<=0 then r else round(r*greatest(0,3-(select count(*) from rtt.pool where mode=m and team=t and era=e and person=any(taken) and ovr>=(select min(ovr) from rtt.pool where id=any(rtt.ids(ro)))))/3,1) end $$;
 
 -- ---------- league: 16 teams, 82 games, top 8 in best-of-7 playoffs. Same rules as playLeague() in js/engine.js ----------
 create or replace function rtt.squad(m text, t text, e text, taken int[]) returns jsonb language plpgsql stable as $$
@@ -223,42 +234,42 @@ end $$;
 create or replace function rtt.league(st jsonb) returns jsonb language plpgsql volatile as $$
 declare x jsonb:=st->'settings'; m text:=x->>'mode'; luck text:=coalesce(x->>'luck','real'); dupes boolean:=(x->>'dupes')::boolean; hascoach boolean:=(x->>'coach')::boolean; sh numeric:=rtt.shift(x); n int:=jsonb_array_length(st->'players');
   taken int[]:='{}'; hired int[]:=rtt.hired(st); er text[]:=array(select jsonb_array_elements_text(x->'eras')); ai jsonb:='[]'; c record; ro jsonb; co int; t jsonb; s numeric[]:='{}'; e float[]:='{}'; v numeric; pr float;
-  lft int[]:=array_fill(0,array[256]); tot int[]:=array_fill(0,array[256]); w int[]:=array_fill(0,array[16]); vs int[]:=array_fill(0,array[256]); d int; k int; a int; b int; lo int; hi int; q int; z int; g int; i int; won boolean; days text:=''; byte int;
+  lft int[]:=array_fill(0,array[256]); tot int[]:=array_fill(0,array[256]); w int[]:=array_fill(0,array[16]); vs int[]:=array_fill(0,array[256]); d int; k int; a int; b int; lo int; hi int; q int; z int; g int; i int; won boolean; days text:=''; byte int; sy int[]:='{}'; ht int[]:='{}'; ex float; kn int;
   seeds int[]; po jsonb:='[]'; qf int[]:='{}'; f int[]:='{}'; sr text; pairs int[][]:=array[[1,8],[4,5],[2,7],[3,6]]; rws jsonb; champ text;
 begin
   if not dupes then taken:=array(select o.person from jsonb_array_elements(st->'players') pl, jsonb_each_text(pl->'roster') r join rtt.pool o on o.id=r.value::int); end if;
   for c in select r.* from rtt.combos r, generate_series(1,2) pass where mode=m and era<>'LEG' order by pass, (cardinality(er)=0 or era=any(er)) desc, random() loop
     exit when n+jsonb_array_length(ai)=16; ro:=rtt.squad(m,c.team,c.era,taken); continue when ro is null;
-    co:=case when hascoach and c.coach>0 and c.coach<>all(hired) then c.coach else 0 end; t:=jsonb_build_object('t',c.team,'e',c.era,'roster',ro);
-    if hascoach then t:=t||jsonb_build_object('coach',co,'sys',coalesce((select array_position(array['S7','PS','MO','TR','PO','GG','RP','ST'],prime)-1 from rtt.coaches where id=co),c.sys)); end if;
+    co:=case when hascoach and c.coach>0 and c.coach<>all(hired) then c.coach else 0 end; t:=jsonb_build_object('t',c.team,'e',c.era,'roster',ro,'real',rtt.real_for(c.real,m,c.team,c.era,ro,taken));
+    if hascoach then kn:=coalesce((select array_position(array['S7','PS','MO','TR','PO','GG','RP','ST'],prime)-1 from rtt.coaches where id=co),c.sys); t:=t||jsonb_build_object('coach',co,'sys',case when m='star' then c.sys else rtt.best_sys(ro,co,m,kn) end); end if;
     if not dupes then taken:=taken||array(select person from rtt.pool where id=any(rtt.ids(ro))); if co>0 then hired:=hired||co; end if; end if; ai:=ai||jsonb_build_array(t); end loop;
-  for t in select * from jsonb_array_elements((st->'players')||ai) loop v:=round(rtt.rate(t,m),2); pr:=rtt.winp(v,m,sh); s:=s||v; e:=e||ln(pr/(1-pr)); end loop;
+  for t in select * from jsonb_array_elements((st->'players')||ai) loop v:=round(rtt.rate(t,m),2); pr:=rtt.winp(v,m,sh); s:=s||v; e:=e||ln(pr/(1-pr)); sy:=sy||(t->>'sys')::int; ht:=ht||rtt.hits(t,m); end loop;
   for d in 0..81 loop for k in 0..7 loop
     a:=case when k=0 then d%15 else (d%15+k)%15 end; b:=case when k=0 then 15 else (d%15-k+15)%15 end; q:=least(a,b)*16+greatest(a,b)+1; tot[q]:=tot[q]+1; end loop; end loop;
   for lo in 0..14 loop for hi in lo+1..15 loop
-    q:=lo*16+hi+1; g:=tot[q]; pr:=1/(1+exp(e[hi+1]-e[lo+1])); z:=0; for i in 1..g loop if random()<pr then z:=z+1; end if; end loop;
+    q:=lo*16+hi+1; g:=tot[q]; pr:=1/(1+exp(e[hi+1]-e[lo+1]-rtt.edge(sy[lo+1],ht[lo+1],sy[hi+1],ht[hi+1]))); z:=0; for i in 1..g loop if random()<pr then z:=z+1; end if; end loop;
     if luck='none' then z:=round((g*pr)::numeric); elsif luck='low' then z:=round((g*pr+(z-g*pr)/2)::numeric); end if; lft[q]:=z; end loop; end loop;
   for d in 0..81 loop byte:=0; for k in 0..7 loop
     a:=case when k=0 then d%15 else (d%15+k)%15 end; b:=case when k=0 then 15 else (d%15-k+15)%15 end; lo:=least(a,b); hi:=greatest(a,b); q:=lo*16+hi+1;
     won:=random()<lft[q]::float/tot[q]; tot[q]:=tot[q]-1; if won then lft[q]:=lft[q]-1; w[lo+1]:=w[lo+1]+1; vs[q]:=vs[q]+1; else w[hi+1]:=w[hi+1]+1; vs[hi*16+lo+1]:=vs[hi*16+lo+1]+1; end if;
     if won=(a<b) then byte:=byte|(1<<k); end if; end loop; days:=days||lpad(to_hex(byte),2,'0'); end loop;
   select array_agg(t1 order by w[t1+1] desc, h desc, e[t1+1] desc, t1) into seeds from (select t1,(select coalesce(sum(vs[t1*16+j+1]-vs[j*16+t1+1]),0) from generate_series(0,15) j where j<>t1 and w[j+1]=w[t1+1]) h from generate_series(0,15) t1) y;
-  for i in 1..4 loop a:=seeds[pairs[i][1]]; b:=seeds[pairs[i][2]]; sr:=rtt.series(1/(1+exp(e[b+1]-e[a+1])),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); qf:=qf||case when right(sr,1)='1' then a else b end; end loop;
+  for i in 1..4 loop a:=seeds[pairs[i][1]]; b:=seeds[pairs[i][2]]; sr:=rtt.series(1/(1+exp(1.2*(e[b+1]-e[a+1]-rtt.edge(sy[a+1],ht[a+1],sy[b+1],ht[b+1])))),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); qf:=qf||case when right(sr,1)='1' then a else b end; end loop;
   for i in 1..3 loop
     if i<3 then a:=qf[i*2-1]; b:=qf[i*2]; else a:=f[1]; b:=f[2]; end if; if array_position(seeds,b)<array_position(seeds,a) then z:=a; a:=b; b:=z; end if;
-    sr:=rtt.series(1/(1+exp(e[b+1]-e[a+1])),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); f:=f||case when right(sr,1)='1' then a else b end; end loop;
+    sr:=rtt.series(1/(1+exp(1.2*(e[b+1]-e[a+1]-rtt.edge(sy[a+1],ht[a+1],sy[b+1],ht[b+1])))),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); f:=f||case when right(sr,1)='1' then a else b end; end loop;
   -- how far each person went: 0 missed the playoffs, 1 first round, 2 semifinals, 3 final, 4 champion
   select jsonb_agg(jsonb_build_object('id',pl->>'id','w',w[i1],'l',82-w[i1],'s',s[i1],'seed',sd,'r',rr) order by rr desc, sd) into rws from (
     select pl, o::int i1, array_position(seeds,o::int-1) sd, case when f[3]=o-1 then 4 when o-1=any(f[1:2]) then 3 when o-1=any(qf) then 2 when array_position(seeds,o::int-1)<=8 then 1 else 0 end rr from jsonb_array_elements(st->'players') with ordinality y(pl,o)) u;
   champ:=rws->0->>'id';
   st:=st||jsonb_build_object('phase','done','deadline',null,'tally',(st->'tally')||jsonb_build_object(champ,coalesce((st->'tally'->>champ)::int,0)+1),
     'results',jsonb_build_object('at',rtt.ms()+1500,'rows',rws,'ties','[]'::jsonb,'champ',champ,'order',(select jsonb_agg(y->'id' order by o) from jsonb_array_elements(rws) with ordinality u(y,o)),
-      'lg',jsonb_build_object('days',days,'seeds',to_jsonb(seeds),'po',po,'s',to_jsonb(s),'ai',ai)));
+      'lg',jsonb_build_object('days',days,'seeds',to_jsonb(seeds),'po',po,'s',to_jsonb(s),'ai',ai,'mx',1)));
   perform rtt.record(st); return st;
 end $$;
 create or replace function rtt.finish(st jsonb) returns jsonb language plpgsql volatile as $$
 declare tank boolean:=(st->'settings'->>'tank')::boolean; sg int:=case when tank then -1 else 1 end; m text:=st->'settings'->>'mode';
-  p jsonb; g text; w int; s numeric; luck text:=coalesce(st->'settings'->>'luck','real'); rws jsonb:='[]'; top jsonb; nxt jsonb; ties jsonb:='[]'; i int; a jsonb; b jsonb; aw boolean; hi int; lo int; champ text; pr float;
+  p jsonb; q jsonb; ex float; g text; w int; s numeric; luck text:=coalesce(st->'settings'->>'luck','real'); rws jsonb:='[]'; top jsonb; nxt jsonb; ties jsonb:='[]'; i int; a jsonb; b jsonb; aw boolean; hi int; lo int; champ text; pr float;
 begin
   if coalesce((st->'settings'->>'league')::boolean,false) and not tank then return rtt.league(st); end if;
   for p in select * from jsonb_array_elements(st->'players') loop
@@ -275,7 +286,7 @@ begin
     while i<jsonb_array_length(top) loop
       a:=top->i; b:=top->(i+1);
       if b is null then nxt:=nxt||a; else
-        aw:=case when luck='none' and a->'s'<>b->'s' then (a->>'s')::numeric>(b->>'s')::numeric else random()<1/(1+exp(-((a->>'s')::float-(b->>'s')::float)/case luck when 'low' then 3 else 6 end)) end; hi:=100+floor(random()*28)::int; lo:=hi-1-floor(random()*12)::int;
+        p:=st->'players'->rtt.idx(st,a->>'id'); q:=st->'players'->rtt.idx(st,b->>'id'); ex:=((a->>'s')::float-(b->>'s')::float)/6+rtt.edge((p->>'sys')::int,rtt.hits(p,m),(q->>'sys')::int,rtt.hits(q,m)); aw:=case when luck='none' and ex<>0 then ex>0 else random()<1/(1+exp(-ex*case luck when 'low' then 2 else 1 end)) end; hi:=100+floor(random()*28)::int; lo:=hi-1-floor(random()*12)::int;
         ties:=ties||jsonb_build_object('a',a->>'id','b',b->>'id','sa',case when aw then hi else lo end,'sb',case when aw then lo else hi end);
         nxt:=nxt||case when aw<>tank then a else b end;
       end if; i:=i+2;
@@ -733,368 +744,368 @@ do $$ begin alter publication supabase_realtime add table public.rooms; exceptio
 do $$ begin alter publication supabase_realtime add table public.invites; exception when others then null; end $$;
 
 -- ---------- players (must match data/players.js, so always update both files together) ----------
-insert into rtt.combos select a[1],a[2],a[3],a[4]='1',a[5]::int,a[6]::int from (select string_to_array(l,'|') a from regexp_split_to_table($d$nba|ATL|1960|1|7|5
-nba|ATL|1970|1|24|6
-nba|ATL|1980|1|38|5
-nba|ATL|1990|1|19|4
-nba|ATL|2000|1|67|3
-nba|ATL|2010|1|69|4
-nba|ATL|2020|1|73|4
-nba|BKN|1970|1|0|6
-nba|BKN|1980|1|31|3
-nba|BKN|1990|1|23|3
-nba|BKN|2000|1|60|3
-nba|BKN|2010|1|76|4
-nba|BKN|2020|1|0|1
-nba|BOS|1960|0|1|6
-nba|BOS|1970|1|21|6
-nba|BOS|1980|1|22|4
-nba|BOS|1990|1|51|6
-nba|BOS|2000|1|54|6
-nba|BOS|2010|1|74|2
-nba|BOS|2020|1|84|1
-nba|CHA|1980|1|0|0
-nba|CHA|1990|1|0|3
-nba|CHA|2000|1|42|6
-nba|CHA|2010|1|31|4
-nba|CHA|2020|1|0|4
-nba|CHI|1960|1|10|3
-nba|CHI|1970|1|10|4
-nba|CHI|1980|1|41|5
-nba|CHI|1990|1|40|4
-nba|CHI|2000|1|52|3
-nba|CHI|2010|1|70|3
-nba|CHI|2020|1|0|7
-nba|CLE|1970|1|23|3
-nba|CLE|1980|1|19|4
-nba|CLE|1990|1|38|4
-nba|CLE|2000|1|63|5
-nba|CLE|2010|1|77|1
-nba|CLE|2020|1|83|2
-nba|DAL|1980|1|10|3
-nba|DAL|1990|1|28|3
-nba|DAL|2000|1|28|2
-nba|DAL|2010|1|57|5
-nba|DAL|2020|1|82|4
-nba|DEN|1970|1|31|6
-nba|DEN|1980|1|25|3
-nba|DEN|1990|1|42|4
-nba|DEN|2000|1|43|7
-nba|DEN|2010|1|78|6
-nba|DEN|2020|1|78|1
-nba|DET|1960|1|17|5
-nba|DET|1970|1|13|6
-nba|DET|1980|1|36|4
-nba|DET|1990|1|55|5
-nba|DET|2000|1|50|7
-nba|DET|2010|1|58|4
-nba|DET|2020|1|66|4
-nba|GSW|1960|1|2|7
-nba|GSW|1970|1|20|4
-nba|GSW|1980|1|20|0
-nba|GSW|1990|1|28|6
-nba|GSW|2000|1|28|3
-nba|GSW|2010|1|68|6
-nba|GSW|2020|1|68|3
-nba|HOU|1960|1|16|5
-nba|HOU|1970|1|29|0
-nba|HOU|1980|1|23|5
-nba|HOU|1990|1|44|6
-nba|HOU|2000|1|45|7
-nba|HOU|2010|1|53|4
-nba|HOU|2020|1|87|3
-nba|IND|1970|1|0|6
-nba|IND|1980|1|8|4
-nba|IND|1990|1|31|2
-nba|IND|2000|1|57|3
-nba|IND|2010|1|71|4
-nba|IND|2020|1|57|3
-nba|LAC|1970|1|8|5
-nba|LAC|1980|1|5|5
-nba|LAC|1990|1|23|5
-nba|LAC|2000|1|55|4
-nba|LAC|2010|1|54|4
-nba|LAC|2020|1|77|1
-nba|LAL|1960|1|4|7
-nba|LAL|1970|1|12|4
-nba|LAL|1980|1|35|3
-nba|LAL|1990|1|33|3
-nba|LAL|2000|1|40|5
-nba|LAL|2010|1|60|4
-nba|LAL|2020|1|88|7
-nba|MEM|1990|1|56|0
-nba|MEM|2000|1|27|4
-nba|MEM|2010|1|75|4
-nba|MEM|2020|1|81|4
-nba|MIA|1980|1|0|5
-nba|MIA|1990|1|35|4
-nba|MIA|2000|1|35|3
-nba|MIA|2010|1|64|5
-nba|MIA|2020|1|64|7
-nba|MIL|1960|1|11|0
-nba|MIL|1970|1|11|6
-nba|MIL|1980|1|28|6
-nba|MIL|1990|1|33|6
-nba|MIL|2000|1|43|3
-nba|MIL|2010|1|82|0
-nba|MIL|2020|1|69|3
-nba|MIN|1980|1|0|5
-nba|MIN|1990|1|50|6
-nba|MIN|2000|1|50|6
-nba|MIN|2010|1|39|1
-nba|MIN|2020|1|86|4
-nba|NOP|2000|1|60|7
-nba|NOP|2010|1|55|6
-nba|NOP|2020|1|0|7
-nba|NYK|1960|1|3|7
-nba|NYK|1970|1|3|5
-nba|NYK|1980|1|27|6
-nba|NYK|1990|1|45|6
-nba|NYK|2000|1|45|4
-nba|NYK|2010|1|53|4
-nba|NYK|2020|1|70|2
-nba|OKC|2000|1|65|5
-nba|OKC|2010|1|65|0
-nba|OKC|2020|1|85|4
-nba|ORL|1980|1|0|3
-nba|ORL|1990|1|36|0
-nba|ORL|2000|1|54|7
-nba|ORL|2010|1|71|4
-nba|ORL|2020|1|90|4
-nba|PHI|1960|1|2|7
-nba|PHI|1970|1|5|6
-nba|PHI|1980|1|30|4
-nba|PHI|1990|1|31|6
-nba|PHI|2000|1|31|6
-nba|PHI|2010|1|41|3
-nba|PHI|2020|0|54|3
-nba|PHX|1960|1|14|5
-nba|PHX|1970|1|26|6
-nba|PHX|1980|1|26|4
-nba|PHX|1990|1|24|6
-nba|PHX|2000|1|53|3
-nba|PHX|2010|1|55|0
-nba|PHX|2020|1|80|4
-nba|POR|1970|1|8|4
-nba|POR|1980|1|8|3
-nba|POR|1990|1|39|6
-nba|POR|2000|1|61|4
-nba|POR|2010|1|67|4
-nba|POR|2020|1|0|4
-nba|SAC|1960|0|16|5
-nba|SAC|1970|1|24|6
-nba|SAC|1980|1|24|3
-nba|SAC|1990|1|10|4
-nba|SAC|2000|1|39|6
-nba|SAC|2010|1|75|6
-nba|SAC|2020|1|63|7
-nba|SAS|1970|1|25|1
-nba|SAS|1980|1|24|4
-nba|SAS|1990|1|46|6
-nba|SAS|2000|1|46|7
-nba|SAS|2010|1|46|7
-nba|SAS|2020|1|46|3
-nba|SEA|1960|1|19|7
-nba|SEA|1970|1|19|6
-nba|SEA|1980|1|42|6
-nba|SEA|1990|1|43|4
-nba|SEA|2000|1|61|3
-nba|TOR|1990|1|0|6
-nba|TOR|2000|1|19|4
-nba|TOR|2010|1|66|3
-nba|TOR|2020|1|72|2
-nba|UTA|1970|1|13|4
-nba|UTA|1980|1|37|6
-nba|UTA|1990|1|32|0
-nba|UTA|2000|1|32|4
-nba|UTA|2010|1|73|4
-nba|UTA|2020|1|89|4
-nba|WAS|1960|1|5|7
-nba|WAS|1970|1|10|5
-nba|WAS|1980|1|5|5
-nba|WAS|1990|1|42|7
-nba|WAS|2000|1|62|3
-nba|WAS|2010|1|65|4
-nba|WAS|2020|1|0|7
-star|EAST|1960|1|0|5
-star|EAST|1970|1|0|4
-star|EAST|1980|1|0|4
-star|EAST|1990|1|0|5
-star|EAST|2000|1|0|3
-star|EAST|2010|1|0|4
-star|EAST|2020|1|0|3
-star|WEST|1960|1|0|4
-star|WEST|1970|1|0|4
-star|WEST|1980|1|0|4
-star|WEST|1990|1|0|4
-star|WEST|2000|1|0|4
-star|WEST|2010|1|0|4
-star|WEST|2020|1|0|1
-col|ALA|2000|1|0|3
-col|ALA|2010|1|0|6
-col|ALA|2020|1|138|6
-col|ALA|LEG|0|0|6
-col|ARIZ|2000|1|99|3
-col|ARIZ|2010|1|0|5
-col|ARIZ|2020|1|0|4
-col|ARIZ|LEG|0|99|6
-col|ARK|2000|1|0|6
-col|ARK|2020|1|142|6
-col|ARK|LEG|0|97|3
-col|AUB|2000|1|0|6
-col|AUB|2010|1|131|7
-col|AUB|2020|1|131|4
-col|AUB|LEG|0|0|3
-col|BAY|2000|1|136|6
-col|BAY|2010|1|136|4
-col|BAY|2020|1|136|6
-col|BYU|2000|1|0|4
-col|BYU|2010|0|0|7
-col|BYU|2020|1|0|3
-col|BYU|LEG|0|0|3
-col|CIN|2000|1|0|4
-col|CIN|2010|1|140|6
-col|CIN|2020|1|0|3
-col|CIN|LEG|0|0|0
-col|CONN|2000|1|102|4
-col|CONN|2010|1|0|6
-col|CONN|2020|1|139|5
-col|CONN|LEG|0|102|6
-col|CUSE|2000|1|98|3
-col|CUSE|2010|1|98|6
-col|CUSE|2020|1|98|3
-col|CUSE|LEG|0|98|6
-col|DAV|2000|1|129|6
-col|DAV|2020|1|129|3
-col|DUKE|2000|1|94|6
-col|DUKE|2010|1|94|7
-col|DUKE|2020|1|146|4
-col|DUKE|LEG|0|94|6
-col|FLA|2000|1|119|4
-col|FLA|2010|1|119|2
-col|FLA|2020|1|147|4
-col|FLA|LEG|0|119|0
-col|GONZ|2000|1|121|4
-col|GONZ|2010|1|121|4
-col|GONZ|2020|1|121|4
-col|GONZ|LEG|0|121|4
-col|GT|2000|1|0|6
-col|GT|2010|1|0|5
-col|GT|2020|0|0|0
-col|GT|LEG|0|116|6
-col|GTWN|2000|1|133|4
-col|GTWN|2010|1|133|4
-col|GTWN|2020|0|0|6
-col|GTWN|LEG|0|95|5
-col|ILL|2000|1|0|0
-col|ILL|2010|1|0|3
-col|ILL|2020|1|141|3
-col|ILL|LEG|0|0|3
-col|ISU|2000|1|0|4
-col|ISU|2010|1|0|6
-col|ISU|2020|1|148|6
-col|ISU|LEG|0|0|7
-col|IU|2000|1|0|4
-col|IU|2010|1|132|5
-col|IU|2020|1|0|4
-col|IU|LEG|0|93|3
-col|KU|2000|1|118|4
-col|KU|2010|1|118|4
-col|KU|2020|1|118|4
-col|KU|LEG|0|107|3
-col|LOU|2000|1|96|3
-col|LOU|2010|1|96|6
-col|LOU|2020|0|0|7
-col|LOU|LEG|0|101|0
-col|LSU|2000|1|0|4
-col|LSU|2020|1|0|3
-col|LSU|LEG|0|105|6
-col|MARQ|2000|1|132|6
-col|MARQ|2010|1|0|3
-col|MARQ|2020|1|144|6
-col|MEMP|2000|1|117|3
-col|MEMP|2010|0|0|5
-col|MEMP|LEG|0|0|4
-col|MICH|2000|1|0|6
-col|MICH|2010|1|124|2
-col|MICH|2020|1|0|4
-col|MICH|LEG|0|112|6
-col|MSU|2000|1|106|0
-col|MSU|2010|1|106|4
-col|MSU|2020|1|106|3
-col|MSU|LEG|0|106|3
-col|ND|2000|1|145|7
-col|ND|2010|1|145|6
-col|ND|2020|1|145|4
-col|ND|LEG|0|0|4
-col|NOVA|2000|1|120|3
-col|NOVA|2010|1|120|7
-col|NOVA|2020|1|120|5
-col|NOVA|LEG|0|111|3
-col|ORE|2000|1|0|2
-col|ORE|2010|1|137|6
-col|ORE|2020|1|137|6
-col|OSU|2000|1|125|6
-col|OSU|2010|1|125|4
-col|OSU|2020|1|0|1
-col|OSU|LEG|0|0|3
-col|OU|2000|1|135|6
-col|OU|2010|1|0|2
-col|OU|2020|1|0|3
-col|OU|LEG|0|135|3
-col|PUR|2000|1|134|6
-col|PUR|2010|1|134|4
-col|PUR|2020|1|134|4
-col|PUR|LEG|0|113|3
-col|SJU|2000|1|0|6
-col|SJU|2010|1|0|6
-col|SJU|2020|1|96|6
-col|SJU|LEG|0|103|0
-col|STAN|2000|1|0|3
-col|STAN|2010|1|0|4
-col|STAN|2020|1|0|7
-col|TENN|2000|1|131|3
-col|TENN|2010|1|126|6
-col|TENN|2020|1|126|2
-col|TEX|2000|1|126|6
-col|TEX|2010|1|126|4
-col|TEX|2020|1|0|1
-col|TEX|LEG|0|0|7
-col|UCLA|2000|1|127|2
-col|UCLA|2010|1|0|6
-col|UCLA|2020|1|140|3
-col|UCLA|LEG|0|91|3
-col|UH|2000|0|0|6
-col|UH|2010|1|135|0
-col|UH|2020|1|135|0
-col|UH|LEG|0|104|6
-col|UK|2000|1|130|4
-col|UK|2010|0|117|6
-col|UK|2020|1|117|6
-col|UK|LEG|0|96|3
-col|UMD|2000|1|128|6
-col|UMD|2010|1|0|4
-col|UMD|2020|1|0|6
-col|UMD|LEG|0|128|6
-col|UNC|2000|1|107|6
-col|UNC|2010|1|107|4
-col|UNC|2020|1|149|4
-col|UNC|LEG|0|92|5
-col|USC|2000|1|0|3
-col|USC|2010|0|0|4
-col|USC|2020|1|0|4
-col|UVA|2000|1|0|3
-col|UVA|2010|1|122|4
-col|UVA|2020|1|122|4
-col|UVA|LEG|0|0|4
-col|WAKE|2000|1|0|6
-col|WAKE|2010|1|0|3
-col|WAKE|2020|1|0|6
-col|WAKE|LEG|0|0|7
-col|WIS|2000|1|123|6
-col|WIS|2010|1|123|7
-col|WIS|2020|1|0|3
-col|WIS|LEG|0|0|1$d$,E'\n') l) q;
+insert into rtt.combos select a[1],a[2],a[3],a[4]='1',a[5]::int,a[6]::int,a[7]::numeric from (select string_to_array(l,'|') a from regexp_split_to_table($d$nba|ATL|1960|1|7|5|-3.9
+nba|ATL|1970|1|24|6|-7
+nba|ATL|1980|1|38|5|2.1
+nba|ATL|1990|1|19|4|-1.1
+nba|ATL|2000|1|67|3|-3.3
+nba|ATL|2010|1|69|4|-1
+nba|ATL|2020|1|73|4|-8
+nba|BKN|1970|1|0|6|-6.3
+nba|BKN|1980|1|31|3|-0.9
+nba|BKN|1990|1|23|3|-3.6
+nba|BKN|2000|1|60|3|-1.1
+nba|BKN|2010|1|76|4|-1.8
+nba|BKN|2020|1|0|1|-6.7
+nba|BOS|1960|0|1|6|5.8
+nba|BOS|1970|1|21|6|-1.3
+nba|BOS|1980|1|22|4|4.8
+nba|BOS|1990|1|51|6|-5.2
+nba|BOS|2000|1|54|6|4.3
+nba|BOS|2010|1|74|2|1.7
+nba|BOS|2020|1|84|1|4.4
+nba|CHA|1980|1|0|0|-7.3
+nba|CHA|1990|1|0|3|-1.1
+nba|CHA|2000|1|42|6|-4.9
+nba|CHA|2010|1|31|4|-1.3
+nba|CHA|2020|1|0|4|-5.1
+nba|CHI|1960|1|10|3|-6.5
+nba|CHI|1970|1|10|4|3
+nba|CHI|1980|1|41|5|-4
+nba|CHI|1990|1|40|4|5
+nba|CHI|2000|1|52|3|3.5
+nba|CHI|2010|1|70|3|-1
+nba|CHI|2020|1|0|7|-8
+nba|CLE|1970|1|23|3|-1.2
+nba|CLE|1980|1|19|4|0.9
+nba|CLE|1990|1|38|4|5.9
+nba|CLE|2000|1|63|5|1.2
+nba|CLE|2010|1|77|1|-3.7
+nba|CLE|2020|1|83|2|2.3
+nba|DAL|1980|1|10|3|0
+nba|DAL|1990|1|28|3|-8
+nba|DAL|2000|1|28|2|0.9
+nba|DAL|2010|1|57|5|0
+nba|DAL|2020|1|82|4|-5.7
+nba|DEN|1970|1|31|6|6.1
+nba|DEN|1980|1|25|3|-1.9
+nba|DEN|1990|1|42|4|-8
+nba|DEN|2000|1|43|7|-2.7
+nba|DEN|2010|1|78|6|0.8
+nba|DEN|2020|1|78|1|1
+nba|DET|1960|1|17|5|-3.7
+nba|DET|1970|1|13|6|-7.5
+nba|DET|1980|1|36|4|4.7
+nba|DET|1990|1|55|5|5.2
+nba|DET|2000|1|50|7|-0.9
+nba|DET|2010|1|58|4|-7
+nba|DET|2020|1|66|4|2
+nba|GSW|1960|1|2|7|-8
+nba|GSW|1970|1|20|4|-4.7
+nba|GSW|1980|1|20|0|-8
+nba|GSW|1990|1|28|6|-6.5
+nba|GSW|2000|1|28|3|-8
+nba|GSW|2010|1|68|6|0
+nba|GSW|2020|1|68|3|0
+nba|HOU|1960|1|16|5|-1.2
+nba|HOU|1970|1|29|0|-8
+nba|HOU|1980|1|23|5|-7.4
+nba|HOU|1990|1|44|6|-4.4
+nba|HOU|2000|1|45|7|0.8
+nba|HOU|2010|1|53|4|2.6
+nba|HOU|2020|1|87|3|-1.5
+nba|IND|1970|1|0|6|-7.2
+nba|IND|1980|1|8|4|-3.6
+nba|IND|1990|1|31|2|1.6
+nba|IND|2000|1|57|3|-1
+nba|IND|2010|1|71|4|0
+nba|IND|2020|1|57|3|-8
+nba|LAC|1970|1|8|5|-7.2
+nba|LAC|1980|1|5|5|-7.7
+nba|LAC|1990|1|23|5|-7.3
+nba|LAC|2000|1|55|4|-2.5
+nba|LAC|2010|1|54|4|1.7
+nba|LAC|2020|1|77|1|-4.7
+nba|LAL|1960|1|4|7|-1.8
+nba|LAL|1970|1|12|4|-1.3
+nba|LAL|1980|1|35|3|0
+nba|LAL|1990|1|33|3|0.6
+nba|LAL|2000|1|40|5|-1
+nba|LAL|2010|1|60|4|-0.9
+nba|LAL|2020|1|88|7|-8
+nba|MEM|1990|1|56|0|-8
+nba|MEM|2000|1|27|4|0
+nba|MEM|2010|1|75|4|2.7
+nba|MEM|2020|1|81|4|3.8
+nba|MIA|1980|1|0|5|-8
+nba|MIA|1990|1|35|4|-2.2
+nba|MIA|2000|1|35|3|-1.2
+nba|MIA|2010|1|64|5|-3.9
+nba|MIA|2020|1|64|7|-4.9
+nba|MIL|1960|1|11|0|-2.8
+nba|MIL|1970|1|11|6|3.6
+nba|MIL|1980|1|28|6|2.4
+nba|MIL|1990|1|33|6|-1.8
+nba|MIL|2000|1|43|3|-1.3
+nba|MIL|2010|1|82|0|1.5
+nba|MIL|2020|1|69|3|-5.4
+nba|MIN|1980|1|0|5|3.1
+nba|MIN|1990|1|50|6|-5.1
+nba|MIN|2000|1|50|6|1.6
+nba|MIN|2010|1|39|1|-8
+nba|MIN|2020|1|86|4|-1.5
+nba|NOP|2000|1|60|7|-0.8
+nba|NOP|2010|1|55|6|-8
+nba|NOP|2020|1|0|7|-1.3
+nba|NYK|1960|1|3|7|-2.7
+nba|NYK|1970|1|3|5|-6.2
+nba|NYK|1980|1|27|6|-2.3
+nba|NYK|1990|1|45|6|4.2
+nba|NYK|2000|1|45|4|-7.5
+nba|NYK|2010|1|53|4|-5.3
+nba|NYK|2020|1|70|2|0
+nba|OKC|2000|1|65|5|0
+nba|OKC|2010|1|65|0|-3.6
+nba|OKC|2020|1|85|4|8
+nba|ORL|1980|1|0|3|-4
+nba|ORL|1990|1|36|0|-2.1
+nba|ORL|2000|1|54|7|-2
+nba|ORL|2010|1|71|4|-6.6
+nba|ORL|2020|1|90|4|-4.8
+nba|PHI|1960|1|2|7|2.2
+nba|PHI|1970|1|5|6|-1.2
+nba|PHI|1980|1|30|4|-1.1
+nba|PHI|1990|1|31|6|-4
+nba|PHI|2000|1|31|6|-0.9
+nba|PHI|2010|1|41|3|0
+nba|PHI|2020|0|54|3|-7.1
+nba|PHX|1960|1|14|5|-4.8
+nba|PHX|1970|1|26|6|-3.4
+nba|PHX|1980|1|26|4|2.2
+nba|PHX|1990|1|24|6|-2.7
+nba|PHX|2000|1|53|3|-0.8
+nba|PHX|2010|1|55|0|-4.8
+nba|PHX|2020|1|80|4|-1.3
+nba|POR|1970|1|8|4|2.7
+nba|POR|1980|1|8|3|-3
+nba|POR|1990|1|39|6|3.1
+nba|POR|2000|1|61|4|8
+nba|POR|2010|1|67|4|-3.9
+nba|POR|2020|1|0|4|-4.2
+nba|SAC|1960|0|16|5|-3
+nba|SAC|1970|1|24|6|-6
+nba|SAC|1980|1|24|3|-2.6
+nba|SAC|1990|1|10|4|-5.7
+nba|SAC|2000|1|39|6|2.4
+nba|SAC|2010|1|75|6|-7.2
+nba|SAC|2020|1|63|7|-2.7
+nba|SAS|1970|1|25|1|-1.9
+nba|SAS|1980|1|24|4|-7
+nba|SAS|1990|1|46|6|-1.5
+nba|SAS|2000|1|46|7|6.8
+nba|SAS|2010|1|46|7|5.1
+nba|SAS|2020|1|46|3|-6.6
+nba|SEA|1960|1|19|7|-8
+nba|SEA|1970|1|19|6|1.7
+nba|SEA|1980|1|42|6|2.6
+nba|SEA|1990|1|43|4|3.2
+nba|SEA|2000|1|61|3|-1.2
+nba|TOR|1990|1|0|6|-5.2
+nba|TOR|2000|1|19|4|-0.7
+nba|TOR|2010|1|66|3|3.8
+nba|TOR|2020|1|72|2|-8
+nba|UTA|1970|1|13|4|-5.8
+nba|UTA|1980|1|37|6|-3.1
+nba|UTA|1990|1|32|0|5
+nba|UTA|2000|1|32|4|0.5
+nba|UTA|2010|1|73|4|0
+nba|UTA|2020|1|89|4|-1.3
+nba|WAS|1960|1|5|7|0.9
+nba|WAS|1970|1|10|5|-3.8
+nba|WAS|1980|1|5|5|-6.2
+nba|WAS|1990|1|42|7|-3
+nba|WAS|2000|1|62|3|-4.7
+nba|WAS|2010|1|65|4|-5.6
+nba|WAS|2020|1|0|7|-8
+star|EAST|1960|1|0|5|0
+star|EAST|1970|1|0|4|0
+star|EAST|1980|1|0|4|0
+star|EAST|1990|1|0|5|0
+star|EAST|2000|1|0|3|0
+star|EAST|2010|1|0|4|0
+star|EAST|2020|1|0|3|0
+star|WEST|1960|1|0|4|0
+star|WEST|1970|1|0|4|0
+star|WEST|1980|1|0|4|0
+star|WEST|1990|1|0|4|0
+star|WEST|2000|1|0|4|0
+star|WEST|2010|1|0|4|0
+star|WEST|2020|1|0|1|0
+col|ALA|2000|1|0|3|-3.5
+col|ALA|2010|1|0|6|-6.3
+col|ALA|2020|1|138|6|0
+col|ALA|LEG|0|0|6|0
+col|ARIZ|2000|1|99|3|-7.2
+col|ARIZ|2010|1|0|5|1.6
+col|ARIZ|2020|1|0|4|5.3
+col|ARIZ|LEG|0|99|6|0
+col|ARK|2000|1|0|6|-2.2
+col|ARK|2020|1|142|6|-2.8
+col|ARK|LEG|0|97|3|0
+col|AUB|2000|1|0|6|-5.5
+col|AUB|2010|1|131|7|-2
+col|AUB|2020|1|131|4|7.5
+col|AUB|LEG|0|0|3|0
+col|BAY|2000|1|136|6|-5.5
+col|BAY|2010|1|136|4|-5.7
+col|BAY|2020|1|136|6|6.6
+col|BYU|2000|1|0|4|-2.3
+col|BYU|2010|0|0|7|-7.7
+col|BYU|2020|1|0|3|1.9
+col|BYU|LEG|0|0|3|0
+col|CIN|2000|1|0|4|-3.7
+col|CIN|2010|1|140|6|-2.3
+col|CIN|2020|1|0|3|-2.3
+col|CIN|LEG|0|0|0|0
+col|CONN|2000|1|102|4|-3.8
+col|CONN|2010|1|0|6|-0.8
+col|CONN|2020|1|139|5|1.8
+col|CONN|LEG|0|102|6|0
+col|CUSE|2000|1|98|3|-7.2
+col|CUSE|2010|1|98|6|-6.1
+col|CUSE|2020|1|98|3|-8
+col|CUSE|LEG|0|98|6|0
+col|DAV|2000|1|129|6|-6.9
+col|DAV|2020|1|129|3|-8
+col|DUKE|2000|1|94|6|-0.7
+col|DUKE|2010|1|94|7|0
+col|DUKE|2020|1|146|4|1.1
+col|DUKE|LEG|0|94|6|0
+col|FLA|2000|1|119|4|3.2
+col|FLA|2010|1|119|2|3.9
+col|FLA|2020|1|147|4|4.6
+col|FLA|LEG|0|119|0|0
+col|GONZ|2000|1|121|4|-7.9
+col|GONZ|2010|1|121|4|0
+col|GONZ|2020|1|121|4|0
+col|GONZ|LEG|0|121|4|0
+col|GT|2000|1|0|6|-4.2
+col|GT|2010|1|0|5|-8
+col|GT|2020|0|0|0|-8
+col|GT|LEG|0|116|6|0
+col|GTWN|2000|1|133|4|-5.5
+col|GTWN|2010|1|133|4|-1
+col|GTWN|2020|0|0|6|-8
+col|GTWN|LEG|0|95|5|0
+col|ILL|2000|1|0|0|0.7
+col|ILL|2010|1|0|3|-3.5
+col|ILL|2020|1|141|3|-0.8
+col|ILL|LEG|0|0|3|0
+col|ISU|2000|1|0|4|-8
+col|ISU|2010|1|0|6|-6.7
+col|ISU|2020|1|148|6|2.8
+col|ISU|LEG|0|0|7|0
+col|IU|2000|1|0|4|-1.8
+col|IU|2010|1|132|5|3.8
+col|IU|2020|1|0|4|-8
+col|IU|LEG|0|93|3|0
+col|KU|2000|1|118|4|-1.5
+col|KU|2010|1|118|4|-3.1
+col|KU|2020|1|118|4|-2.6
+col|KU|LEG|0|107|3|0
+col|LOU|2000|1|96|3|-0.6
+col|LOU|2010|1|96|6|2.3
+col|LOU|2020|0|0|7|5.1
+col|LOU|LEG|0|101|0|0
+col|LSU|2000|1|0|4|-3.9
+col|LSU|2020|1|0|3|-5.2
+col|LSU|LEG|0|105|6|0
+col|MARQ|2000|1|132|6|0
+col|MARQ|2010|1|0|3|-2.9
+col|MARQ|2020|1|144|6|0
+col|MEMP|2000|1|117|3|7.3
+col|MEMP|2010|0|0|5|-5.7
+col|MEMP|LEG|0|0|4|0
+col|MICH|2000|1|0|6|-3.4
+col|MICH|2010|1|124|2|-2.5
+col|MICH|2020|1|0|4|2.9
+col|MICH|LEG|0|112|6|0
+col|MSU|2000|1|106|0|3.6
+col|MSU|2010|1|106|4|-2
+col|MSU|2020|1|106|3|4.7
+col|MSU|LEG|0|106|3|0
+col|ND|2000|1|145|7|-7.3
+col|ND|2010|1|145|6|-1.9
+col|ND|2020|1|145|4|-5.3
+col|ND|LEG|0|0|4|0
+col|NOVA|2000|1|120|3|1.8
+col|NOVA|2010|1|120|7|1.8
+col|NOVA|2020|1|120|5|-0.8
+col|NOVA|LEG|0|111|3|0
+col|ORE|2000|1|0|2|-8
+col|ORE|2010|1|137|6|-1.9
+col|ORE|2020|1|137|6|-4.5
+col|OSU|2000|1|125|6|-2.1
+col|OSU|2010|1|125|4|2.2
+col|OSU|2020|1|0|1|0
+col|OSU|LEG|0|0|3|0
+col|OU|2000|1|135|6|-4.4
+col|OU|2010|1|0|2|-5.2
+col|OU|2020|1|0|3|1.9
+col|OU|LEG|0|135|3|0
+col|PUR|2000|1|134|6|5.1
+col|PUR|2010|1|134|4|-1.4
+col|PUR|2020|1|134|4|-2.8
+col|PUR|LEG|0|113|3|0
+col|SJU|2000|1|0|6|-8
+col|SJU|2010|1|0|6|-7.3
+col|SJU|2020|1|96|6|-7.7
+col|SJU|LEG|0|103|0|0
+col|STAN|2000|1|0|3|-6.9
+col|STAN|2010|1|0|4|0
+col|STAN|2020|1|0|7|-8
+col|TENN|2000|1|131|3|0
+col|TENN|2010|1|126|6|-2
+col|TENN|2020|1|126|2|2
+col|TEX|2000|1|126|6|-8
+col|TEX|2010|1|126|4|-2.3
+col|TEX|2020|1|0|1|0.7
+col|TEX|LEG|0|0|7|0
+col|UCLA|2000|1|127|2|3.6
+col|UCLA|2010|1|0|6|-6.7
+col|UCLA|2020|1|140|3|4.3
+col|UCLA|LEG|0|91|3|0
+col|UH|2000|0|0|6|-7.8
+col|UH|2010|1|135|0|5
+col|UH|2020|1|135|0|8
+col|UH|LEG|0|104|6|0
+col|UK|2000|1|130|4|-2.2
+col|UK|2010|0|117|6|2.1
+col|UK|2020|1|117|6|-0.9
+col|UK|LEG|0|96|3|0
+col|UMD|2000|1|128|6|-3.1
+col|UMD|2010|1|0|4|-4.6
+col|UMD|2020|1|0|6|1
+col|UMD|LEG|0|128|6|0
+col|UNC|2000|1|107|6|3.2
+col|UNC|2010|1|107|4|2.6
+col|UNC|2020|1|149|4|2.8
+col|UNC|LEG|0|92|5|0
+col|USC|2000|1|0|3|-6
+col|USC|2010|0|0|4|-5.5
+col|USC|2020|1|0|4|-3.6
+col|UVA|2000|1|0|3|-8
+col|UVA|2010|1|122|4|5.6
+col|UVA|2020|1|122|4|0
+col|UVA|LEG|0|0|4|0
+col|WAKE|2000|1|0|6|-5.6
+col|WAKE|2010|1|0|3|-8
+col|WAKE|2020|1|0|6|-3.8
+col|WAKE|LEG|0|0|7|0
+col|WIS|2000|1|123|6|3.7
+col|WIS|2010|1|123|7|1.9
+col|WIS|2020|1|0|3|1.5
+col|WIS|LEG|0|0|1|0$d$,E'\n') l) q;
 insert into rtt.pool select a[1]::int,a[2]::int,a[3],a[4],a[5],a[6]::int,a[7]::numeric,a[8]::numeric,a[9]::numeric,a[10]::numeric,a[11]::numeric,a[12]='1',a[13]::int,a[14]::numeric,a[15]::int,a[16]='1',a[17] from (select string_to_array(l,'|') a from regexp_split_to_table($d$1|1|nba|ATL|1960|24|31.1|18.7|3.7|1|1|1|1962|91|81|0|85579989
 2|2|nba|ATL|1960|1|20|5.3|8.3|1.8|0.2|1|1968|86.2|73|0|75761599
 3|3|nba|ATL|1960|16|21.5|11.1|1.8|0.8|1.7|1|1969|85.8|81|0|63249945

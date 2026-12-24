@@ -53,7 +53,7 @@ drop table if exists rtt.pool; drop table if exists rtt.combos; drop table if ex
 create table rtt.pool (id int primary key, person int not null, mode text not null, team text not null, era text not null, mask int not null,
   pts numeric, reb numeric, ast numeric, stl numeric, blk numeric, star boolean, season int, ovr numeric not null, ht int, shoot boolean, fit text);
 create table rtt.coaches (id int primary key, mode text, name text, eras text[], prime text, rate int[]);
-create table rtt.combos (mode text, team text, era text, daily boolean, coach int, sys int, primary key (mode,team,era));
+create table rtt.combos (mode text, team text, era text, daily boolean, coach int, sys int, real numeric not null default 0, primary key (mode,team,era));
 
 -- ---------- helpers ----------
 create or replace function rtt.ms() returns bigint language sql volatile as $$ select (extract(epoch from clock_timestamp())*1000)::bigint $$;
@@ -204,7 +204,18 @@ begin
 end $$;
 
 create or replace function rtt.rate(p jsonb, m text) returns numeric language sql stable as $$
-  select rtt.strength(rtt.ids(p->'roster'),m,(p->>'sys')::int)+rtt.plan(rtt.ids(p->'roster'),p) $$;
+  select rtt.strength(rtt.ids(p->'roster'),m,(p->>'sys')::int)+rtt.plan(rtt.ids(p->'roster'),p)+coalesce((p->>'real')::numeric,0) $$;
+-- Matchups: every system beats two others and loses to two. The edge grows with how many of its own three demands a team hits. Same list as BEATS in js/engine.js
+create or replace function rtt.beats(a int, b int) returns boolean language sql immutable as $$ select (a*10+b) in (3,6,14,15,26,27,32,35,40,42,50,57,61,64,71,73) $$;
+create or replace function rtt.edge(sa int, ha int, sb int, hb int) returns float language sql immutable as $$
+  select case when sa is null or sb is null then 0 when rtt.beats(sa,sb) then 0.3228*ha/3 when rtt.beats(sb,sa) then -0.3228*hb/3 else 0 end $$;
+create or replace function rtt.hits(p jsonb, m text) returns int language sql stable as $$ select case when p->>'sys' is null then 0 else rtt.asks(p->'roster',(p->>'sys')::int,m) end $$;
+-- AI teams run whatever suits their five and their coach best, and stick with what they're known for (k) when it's close
+create or replace function rtt.best_sys(ro jsonb, co int, m text, k int) returns int language sql stable as $$
+  select s from generate_series(0,7) s order by rtt.rate(jsonb_build_object('roster',ro,'sys',s,'coach',co),m)+case when s=k then 1.5 else 0 end desc, s limit 1 $$;
+-- ...and they're as good as that team really was. A great team loses a third of that for each star who got drafted away
+create or replace function rtt.real_for(r numeric, m text, t text, e text, ro jsonb, taken int[]) returns numeric language sql stable as $$
+  select case when r<=0 then r else round(r*greatest(0,3-(select count(*) from rtt.pool where mode=m and team=t and era=e and person=any(taken) and ovr>=(select min(ovr) from rtt.pool where id=any(rtt.ids(ro)))))/3,1) end $$;
 
 -- ---------- league: 16 teams, 82 games, top 8 in best-of-7 playoffs. Same rules as playLeague() in js/engine.js ----------
 create or replace function rtt.squad(m text, t text, e text, taken int[]) returns jsonb language plpgsql stable as $$
@@ -224,42 +235,42 @@ end $$;
 create or replace function rtt.league(st jsonb) returns jsonb language plpgsql volatile as $$
 declare x jsonb:=st->'settings'; m text:=x->>'mode'; luck text:=coalesce(x->>'luck','real'); dupes boolean:=(x->>'dupes')::boolean; hascoach boolean:=(x->>'coach')::boolean; sh numeric:=rtt.shift(x); n int:=jsonb_array_length(st->'players');
   taken int[]:='{}'; hired int[]:=rtt.hired(st); er text[]:=array(select jsonb_array_elements_text(x->'eras')); ai jsonb:='[]'; c record; ro jsonb; co int; t jsonb; s numeric[]:='{}'; e float[]:='{}'; v numeric; pr float;
-  lft int[]:=array_fill(0,array[256]); tot int[]:=array_fill(0,array[256]); w int[]:=array_fill(0,array[16]); vs int[]:=array_fill(0,array[256]); d int; k int; a int; b int; lo int; hi int; q int; z int; g int; i int; won boolean; days text:=''; byte int;
+  lft int[]:=array_fill(0,array[256]); tot int[]:=array_fill(0,array[256]); w int[]:=array_fill(0,array[16]); vs int[]:=array_fill(0,array[256]); d int; k int; a int; b int; lo int; hi int; q int; z int; g int; i int; won boolean; days text:=''; byte int; sy int[]:='{}'; ht int[]:='{}'; ex float; kn int;
   seeds int[]; po jsonb:='[]'; qf int[]:='{}'; f int[]:='{}'; sr text; pairs int[][]:=array[[1,8],[4,5],[2,7],[3,6]]; rws jsonb; champ text;
 begin
   if not dupes then taken:=array(select o.person from jsonb_array_elements(st->'players') pl, jsonb_each_text(pl->'roster') r join rtt.pool o on o.id=r.value::int); end if;
   for c in select r.* from rtt.combos r, generate_series(1,2) pass where mode=m and era<>'LEG' order by pass, (cardinality(er)=0 or era=any(er)) desc, random() loop
     exit when n+jsonb_array_length(ai)=16; ro:=rtt.squad(m,c.team,c.era,taken); continue when ro is null;
-    co:=case when hascoach and c.coach>0 and c.coach<>all(hired) then c.coach else 0 end; t:=jsonb_build_object('t',c.team,'e',c.era,'roster',ro);
-    if hascoach then t:=t||jsonb_build_object('coach',co,'sys',coalesce((select array_position(array['S7','PS','MO','TR','PO','GG','RP','ST'],prime)-1 from rtt.coaches where id=co),c.sys)); end if;
+    co:=case when hascoach and c.coach>0 and c.coach<>all(hired) then c.coach else 0 end; t:=jsonb_build_object('t',c.team,'e',c.era,'roster',ro,'real',rtt.real_for(c.real,m,c.team,c.era,ro,taken));
+    if hascoach then kn:=coalesce((select array_position(array['S7','PS','MO','TR','PO','GG','RP','ST'],prime)-1 from rtt.coaches where id=co),c.sys); t:=t||jsonb_build_object('coach',co,'sys',case when m='star' then c.sys else rtt.best_sys(ro,co,m,kn) end); end if;
     if not dupes then taken:=taken||array(select person from rtt.pool where id=any(rtt.ids(ro))); if co>0 then hired:=hired||co; end if; end if; ai:=ai||jsonb_build_array(t); end loop;
-  for t in select * from jsonb_array_elements((st->'players')||ai) loop v:=round(rtt.rate(t,m),2); pr:=rtt.winp(v,m,sh); s:=s||v; e:=e||ln(pr/(1-pr)); end loop;
+  for t in select * from jsonb_array_elements((st->'players')||ai) loop v:=round(rtt.rate(t,m),2); pr:=rtt.winp(v,m,sh); s:=s||v; e:=e||ln(pr/(1-pr)); sy:=sy||(t->>'sys')::int; ht:=ht||rtt.hits(t,m); end loop;
   for d in 0..81 loop for k in 0..7 loop
     a:=case when k=0 then d%15 else (d%15+k)%15 end; b:=case when k=0 then 15 else (d%15-k+15)%15 end; q:=least(a,b)*16+greatest(a,b)+1; tot[q]:=tot[q]+1; end loop; end loop;
   for lo in 0..14 loop for hi in lo+1..15 loop
-    q:=lo*16+hi+1; g:=tot[q]; pr:=1/(1+exp(e[hi+1]-e[lo+1])); z:=0; for i in 1..g loop if random()<pr then z:=z+1; end if; end loop;
+    q:=lo*16+hi+1; g:=tot[q]; pr:=1/(1+exp(e[hi+1]-e[lo+1]-rtt.edge(sy[lo+1],ht[lo+1],sy[hi+1],ht[hi+1]))); z:=0; for i in 1..g loop if random()<pr then z:=z+1; end if; end loop;
     if luck='none' then z:=round((g*pr)::numeric); elsif luck='low' then z:=round((g*pr+(z-g*pr)/2)::numeric); end if; lft[q]:=z; end loop; end loop;
   for d in 0..81 loop byte:=0; for k in 0..7 loop
     a:=case when k=0 then d%15 else (d%15+k)%15 end; b:=case when k=0 then 15 else (d%15-k+15)%15 end; lo:=least(a,b); hi:=greatest(a,b); q:=lo*16+hi+1;
     won:=random()<lft[q]::float/tot[q]; tot[q]:=tot[q]-1; if won then lft[q]:=lft[q]-1; w[lo+1]:=w[lo+1]+1; vs[q]:=vs[q]+1; else w[hi+1]:=w[hi+1]+1; vs[hi*16+lo+1]:=vs[hi*16+lo+1]+1; end if;
     if won=(a<b) then byte:=byte|(1<<k); end if; end loop; days:=days||lpad(to_hex(byte),2,'0'); end loop;
   select array_agg(t1 order by w[t1+1] desc, h desc, e[t1+1] desc, t1) into seeds from (select t1,(select coalesce(sum(vs[t1*16+j+1]-vs[j*16+t1+1]),0) from generate_series(0,15) j where j<>t1 and w[j+1]=w[t1+1]) h from generate_series(0,15) t1) y;
-  for i in 1..4 loop a:=seeds[pairs[i][1]]; b:=seeds[pairs[i][2]]; sr:=rtt.series(1/(1+exp(e[b+1]-e[a+1])),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); qf:=qf||case when right(sr,1)='1' then a else b end; end loop;
+  for i in 1..4 loop a:=seeds[pairs[i][1]]; b:=seeds[pairs[i][2]]; sr:=rtt.series(1/(1+exp(1.2*(e[b+1]-e[a+1]-rtt.edge(sy[a+1],ht[a+1],sy[b+1],ht[b+1])))),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); qf:=qf||case when right(sr,1)='1' then a else b end; end loop;
   for i in 1..3 loop
     if i<3 then a:=qf[i*2-1]; b:=qf[i*2]; else a:=f[1]; b:=f[2]; end if; if array_position(seeds,b)<array_position(seeds,a) then z:=a; a:=b; b:=z; end if;
-    sr:=rtt.series(1/(1+exp(e[b+1]-e[a+1])),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); f:=f||case when right(sr,1)='1' then a else b end; end loop;
+    sr:=rtt.series(1/(1+exp(1.2*(e[b+1]-e[a+1]-rtt.edge(sy[a+1],ht[a+1],sy[b+1],ht[b+1])))),luck); po:=po||jsonb_build_object('a',a,'b',b,'g',sr); f:=f||case when right(sr,1)='1' then a else b end; end loop;
   -- how far each person went: 0 missed the playoffs, 1 first round, 2 semifinals, 3 final, 4 champion
   select jsonb_agg(jsonb_build_object('id',pl->>'id','w',w[i1],'l',82-w[i1],'s',s[i1],'seed',sd,'r',rr) order by rr desc, sd) into rws from (
     select pl, o::int i1, array_position(seeds,o::int-1) sd, case when f[3]=o-1 then 4 when o-1=any(f[1:2]) then 3 when o-1=any(qf) then 2 when array_position(seeds,o::int-1)<=8 then 1 else 0 end rr from jsonb_array_elements(st->'players') with ordinality y(pl,o)) u;
   champ:=rws->0->>'id';
   st:=st||jsonb_build_object('phase','done','deadline',null,'tally',(st->'tally')||jsonb_build_object(champ,coalesce((st->'tally'->>champ)::int,0)+1),
     'results',jsonb_build_object('at',rtt.ms()+1500,'rows',rws,'ties','[]'::jsonb,'champ',champ,'order',(select jsonb_agg(y->'id' order by o) from jsonb_array_elements(rws) with ordinality u(y,o)),
-      'lg',jsonb_build_object('days',days,'seeds',to_jsonb(seeds),'po',po,'s',to_jsonb(s),'ai',ai)));
+      'lg',jsonb_build_object('days',days,'seeds',to_jsonb(seeds),'po',po,'s',to_jsonb(s),'ai',ai,'mx',1)));
   perform rtt.record(st); return st;
 end $$;
 create or replace function rtt.finish(st jsonb) returns jsonb language plpgsql volatile as $$
 declare tank boolean:=(st->'settings'->>'tank')::boolean; sg int:=case when tank then -1 else 1 end; m text:=st->'settings'->>'mode';
-  p jsonb; g text; w int; s numeric; luck text:=coalesce(st->'settings'->>'luck','real'); rws jsonb:='[]'; top jsonb; nxt jsonb; ties jsonb:='[]'; i int; a jsonb; b jsonb; aw boolean; hi int; lo int; champ text; pr float;
+  p jsonb; q jsonb; ex float; g text; w int; s numeric; luck text:=coalesce(st->'settings'->>'luck','real'); rws jsonb:='[]'; top jsonb; nxt jsonb; ties jsonb:='[]'; i int; a jsonb; b jsonb; aw boolean; hi int; lo int; champ text; pr float;
 begin
   if coalesce((st->'settings'->>'league')::boolean,false) and not tank then return rtt.league(st); end if;
   for p in select * from jsonb_array_elements(st->'players') loop
@@ -276,7 +287,7 @@ begin
     while i<jsonb_array_length(top) loop
       a:=top->i; b:=top->(i+1);
       if b is null then nxt:=nxt||a; else
-        aw:=case when luck='none' and a->'s'<>b->'s' then (a->>'s')::numeric>(b->>'s')::numeric else random()<1/(1+exp(-((a->>'s')::float-(b->>'s')::float)/case luck when 'low' then 3 else 6 end)) end; hi:=100+floor(random()*28)::int; lo:=hi-1-floor(random()*12)::int;
+        p:=st->'players'->rtt.idx(st,a->>'id'); q:=st->'players'->rtt.idx(st,b->>'id'); ex:=((a->>'s')::float-(b->>'s')::float)/6+rtt.edge((p->>'sys')::int,rtt.hits(p,m),(q->>'sys')::int,rtt.hits(q,m)); aw:=case when luck='none' and ex<>0 then ex>0 else random()<1/(1+exp(-ex*case luck when 'low' then 2 else 1 end)) end; hi:=100+floor(random()*28)::int; lo:=hi-1-floor(random()*12)::int;
         ties:=ties||jsonb_build_object('a',a->>'id','b',b->>'id','sa',case when aw then hi else lo end,'sb',case when aw then lo else hi end);
         nxt:=nxt||case when aw<>tank then a else b end;
       end if; i:=i+2;
