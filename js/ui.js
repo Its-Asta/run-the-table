@@ -36,45 +36,28 @@
   const busy = new Set();
   async function run(key, f) { if (busy.has(key)) return; busy.add(key); try { return await f(); } catch (e) { if (e.message === 'TAKEN' || e.message === 'HIRED') { SFX.taken(); toast(e.message === 'HIRED' ? 'Too late, someone just hired him' : 'Too late, he just got taken. Pick again!', true); } else if (!e.shown) toast(e.message, true); } finally { busy.delete(key); } }
 
+  let off = false, hoop = null, crew = store.get('crew', null), pbots = store.get('pbots', 0);   // off = no connection right now
   let room = null, view = '', A = {}, settings = { ...DEFAULTS, ...store.get('settings', {}) }, bots = store.get('bots', 3);
-  const me = () => Net.user?.name ? { id: Net.user.id, name: Net.user.name } : { id: 'me', name: store.get('name', 'You') };
+  const who = () => Net.user?.name ? Net.user : off ? store.get('user', null) : null;   // offline, we still know who you are
+  const me = () => who() ? { id: who().id, name: who().name } : { id: 'me', name: store.get('name', 'You') };
   const today = () => new Date().toISOString().slice(0, 10);   // the daily challenge flips at midnight UTC for everyone
 
   /* ---------- home ---------- */
   const MI = { crew: '<g fill="currentColor"><circle cx="8" cy="8" r="4"/><circle cx="17.5" cy="9.5" r="3"/><path d="M1 21c0-5 3-8 7-8s7 3 7 8zM16.5 21h6.5c0-4-2-7-5.5-7-.8 0-1.5.2-2 .4 1 1.8 1.5 4 1 6.6z"/></g>', join: '<path fill="currentColor" d="M3 6h18v4a2 2 0 000 4v4H3v-4a2 2 0 000-4z"/><path d="M14 7.5v9" stroke="#f5f7ff" stroke-width="2" stroke-dasharray="2 2"/>', solo: '<path fill="currentColor" d="M11 2h2v3h5a3 3 0 013 3v9a3 3 0 01-3 3H6a3 3 0 01-3-3V8a3 3 0 013-3h5z"/><g fill="#f5f7ff"><circle cx="8.5" cy="11" r="2"/><circle cx="15.5" cy="11" r="2"/><path d="M8 15h8v2H8z"/></g>', daily: '<path fill="currentColor" d="M6 2h3v2h6V2h3v2h3v17H3V4h3z"/><path d="M12 8.5l1.3 2.8 3 .4-2.2 2.1.6 3-2.7-1.5-2.7 1.5.6-3-2.2-2.1 3-.4z" fill="#f5f7ff"/>' };
   const mi = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${MI[k]}</svg>`;
-  let shot = [0, 0], flying = false;
   function home() {
     room = null; view = 'home'; closeSheet(); colors(); stage('home'); store.set('room', null); const u = Net.user, box = Net.box, invites = box.requests || 0;
-    const mine = store.get('daily.' + today());
-    if (!$('#hm')) { shot = [0, 0]; flying = false; app.innerHTML = `<div class="home"><header id="hh"></header>${HOOP}<p class="tag">Pick a system. Hire a coach. Draft five. Win it all.</p><div class="menu" id="hm"></div></div>`; }
-    if (store.get('tip', 0)) $('#tip')?.remove(); $('#hm').removeAttribute('aria-hidden');
+    if (!$('#hm')) { hoop = null; app.innerHTML = `<div class="home"><header id="hh"></header>${HOOP}<p class="tag">Pick a system. Hire a coach. Draft five. Win it all.</p><div class="menu" id="hm"></div></div>`; }
+    hoop ||= window.Hoop.attach($('#hoop'), { best: store.get('streak', 0), save: n => store.set('streak', n), burst, confetti }); $('#hm').removeAttribute('aria-hidden'); homeBits();
+  }
+  function homeBits() { // the parts of the home screen that change, without closing whatever is open on top
+    if (!$('#hm')) return; const u = who(), invites = Net.box.requests || 0, mine = store.get('daily.' + today());
     paint('hh', `${u?.name ? `<span class="row grow" style="gap:9px;padding-left:6px">${ava(u.name, u.id)}<b style="overflow:hidden;text-overflow:ellipsis">${esc(u.name)}</b></span>` : ''}${icon('help', 'help', 'How to play')}${soundBtn()}${icon('user', 'account', 'Your account')}`);
     paint('hm', `<button class="btn go wide" data-act="new-room">${mi('crew')}Play with friends</button><button class="btn" data-act="join">${mi('join')}Join a room</button><button class="btn" data-act="solo">${mi('solo')}Solo vs bots</button>
       <button class="btn" data-act="daily">${mi('daily')}Daily${mine?.w != null ? ` <b class="small">${mine.w}-${82 - mine.w}</b>` : ''}</button><button class="btn" data-act="friends">${mi('crew')}Friends${invites ? ` <span class="dot">${invites}</span>` : ''}</button>`);
   }
   function intro() { // the scoreboard counts up to a perfect season
-    const el = $('#hl'), t0 = performance.now(); if (calm || !el) return; const f = t => { if (!el.isConnected || shot[0] + shot[1]) return; const x = Math.min(1, (t - t0) / 1300); el.textContent = Math.round(82 * (1 - (1 - x) ** 3)) + '-0'; if (x < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
-  }
-  /* Shoot around on the home screen. The ball is always dribbling, and letting go near the top of the bounce is what makes it drop. */
-  async function shoot(b) {
-    if (flying) return; flying = true; const H = $('#hoop'), net = $('.net', H), w = H.offsetWidth, bob = $('.bob', b).getAnimations?.()[0], ph = bob ? (bob.currentTime % 950) / 950 : .5, high = 1 - (2 * ph - 1) ** 2, made = calm || high > .5 || Math.random() < .12, dy = w * .773 + 15 - H.offsetHeight, side = Math.random() < .5 ? -1 : 1, on_ = () => b.isConnected;
-    const done = [], go = (from, to, ms, ease) => { const a = b.animate([{ transform: from }, { transform: to }], { duration: calm ? 1 : ms, easing: ease, fill: 'forwards' }); done.push(a); return a.finished.catch(() => { }); }, at = (x, y, k = 1, r = 0) => `translate(${x * w}px,${y}px) scale(${k}) rotate(${r}deg)`, up = 'cubic-bezier(.15,.7,.4,1)', down = 'cubic-bezier(.6,0,.9,.5)';
-    b.classList.add('air', 'oh'); SFX.jump(); await go(at(0, -high * w * .2), at(0, dy - w * .34, .74, 300), 440, up); if (!on_()) return;
-    const hit = () => { $('.bb', H).classList.remove('hit'); void H.offsetWidth; $('.bb', H).classList.add('hit'); };
-    if (made) {
-      b.classList.add('in'); await go(at(0, dy - w * .34, .74, 300), at(0, dy, .74, 330), 190, down); if (!on_()) return; net.classList.remove('go'); void net.getBoundingClientRect(); net.classList.add('go'); SFX.swish(); count_(true, high); b.classList.replace('oh', 'ha');
-      await go(at(0, dy, .74, 330), at(0, dy + w * .22, .74, 345), 150, 'linear'); await go(at(0, dy + w * .22, .74, 345), at(0, 0, 1, 360), 260, down);
-    } else {
-      await go(at(0, dy - w * .34, .74, 300), at(side * .15, dy - w * .08, .74, 320), 200, down); if (!on_()) return; hit(); SFX.clank(); count_(false); b.classList.replace('oh', 'sa');
-      await go(at(side * .15, dy - w * .08, .74, 320), at(side * .27, dy - w * .2, .8, 320 + side * 90), 170, up); await go(at(side * .27, dy - w * .2, .8, 320 + side * 90), at(side * .4, 0, 1, 360 + side * 200), 360, down); SFX.bounce(); await go(at(side * .4, 0, 1, 360 + side * 200), at(0, 0, 1, 360), 420, 'ease-in-out');
-    }
-    if (!on_()) return; done.forEach(a => a.cancel()); b.classList.remove('air', 'in', 'oh'); if (made) SFX.bounce(); flying = false; const k = shot.join(); setTimeout(() => { if (shot.join() === k) b.classList.remove('ha', 'sa'); }, 900);
-  }
-  function count_(ok, high) {
-    shot[ok ? 0 : 1]++; const H = $('#hoop'), n = shot[0]; $('#hl').textContent = shot.join('-'); if (ok || shot[1] > 1) { $('#tip')?.remove(); store.set('tip', 1); } else if ($('#tip')) $('#tip').textContent = 'Tap at the top of the bounce';
-    const c = document.createElement('b'); c.className = 'call'; c.textContent = ok ? (high > .93 ? 'Swish!' : pickOne(['Cash!', 'Count it!', 'Wet!', 'Bucket!'])) : pickOne(['Brick!', 'Clank!', 'Rim out!']); H.append(c); c.animate([{ transform: 'translate(-50%,0) scale(2)', opacity: 0 }, { transform: 'translate(-50%,0)', opacity: 1, offset: .16 }, { transform: 'translate(-48%,0)', opacity: 1, offset: .72 }, { transform: 'translate(-20%,0)', opacity: 0 }], { duration: 950, easing: 'ease-out' }).onfinish = () => c.remove();
-    if (ok) { const r = H.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.width * .64 + 15, high > .93 ? 26 : 14); } if (ok && n === 82) { SFX.roar(); confetti(); } else if (ok && n % 10 === 0) { SFX.crowd(); confetti(70); }
+    const el = $('#hl'), t0 = performance.now(); if (calm || !el) return; const f = t => { if (!el.isConnected || hoop?.shots) return; const x = Math.min(1, (t - t0) / 1300); el.textContent = Math.round(82 * (1 - (1 - x) ** 3)) + '-0'; if (x < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
   }
   const pickOne = a => a[Math.floor(Math.random() * a.length)];
   const HELP = `<div class="row"><h2 class="grow">How to play</h2>${icon('x', 'close', 'Close')}</div><div class="stack"><p><b>Choose a system</b> to run, like Motion or Post-Centric. Each one asks your team for three things, like 4 shooters or 46+ points inside. Hit them for a boost, miss them and you pay.</p><p><b>Spin for a coach.</b> You land on an era and see four coaches with the systems they know. His card lists every system he makes better. If yours isn't on it, he makes your team worse.</p><p><b>Spin.</b> You land on a random team and era. Everyone spins their own.</p><p><b>Draft.</b> Pick one player from that team for an open spot. Five rounds, one player at each position. Tap two spots on the court to swap players.</p><p><b>Once a player is drafted, he's gone</b> for the whole room, from every team and era.</p><p><b>Fit.</b> Every player gets a grade from A to F for your system.</p><p><b>Respin.</b> You get one team respin, one era respin and one coach respin per game. If nobody left fits your lineup, the next spin is free.</p><p><b>Win.</b> Everyone joins a 16-team league. The other teams are real squads like the 1990s Bulls, built from players nobody drafted. You play 82 games, 5 or 6 against each team, and the top 8 go to best-of-7 playoffs. The host can switch to a simple best-record season, or turn the luck down or off.</p><p><b>Build a team, not just a list of scorers.</b> You get a boost for things like a playmaker, a shot blocker or 4 shooters. You lose points for no spacing, being too small, or five players who all need the ball. Tap any bonus on the results screen to see what it means.</p><p class="dim small">Stats are a player's best season for that team in that era. Steals and blocks weren't counted before 1973-74, so older players show an estimate marked with ~.</p></div>`;
@@ -406,7 +389,7 @@
     r.on(s => { const p = s.players[0], sv = { picks: p.picks.map(k => k.id), roster: p.roster, sys: p.sys, coach: p.coach }; if (s.results) { sv.w = s.results.rows[0].w; if (r.err) toast(r.err, true); } store.set(key, sv); }); enter(r);
   }
   async function dailyBoard() {
-    const el = $('#dboard'); if (!el) return; if (!Net.ready || !Net.user || Net.user.guest) { el.innerHTML = `<p class="dim">${Net.ready ? 'Sign in to put your score on the leaderboard.' : 'The leaderboard switches on once online play is set up.'}</p>`; return; }
+    const el = $('#dboard'); if (!el) return; if (off && Net.ready) { el.innerHTML = `<p>${who() && !who().guest ? 'You\'re offline. Your score goes on the leaderboard when you connect again today.' : 'You\'re offline. Connect and sign in today to put your score on the leaderboard.'}</p>`; return; } if (!Net.ready || !Net.user || Net.user.guest) { el.innerHTML = `<p class="dim">${Net.ready ? 'Sign in to put your score on the leaderboard.' : 'The leaderboard switches on once online play is set up.'}</p>`; return; }
     try { const b = await Net.rpc('daily_board', { d: today() }); el.innerHTML = `<h3 style="margin-bottom:6px">Today's leaderboard</h3><table>${b.top.map(x => `<tr class="${x.me ? 'me' : ''}"><td>${x.rank}</td><td><b>${esc(x.name)}</b>${x.friend ? ' <span class="dim small">friend</span>' : ''}</td><td class="led">${x.w}-${82 - x.w}</td></tr>`).join('')}</table>`; } catch (e) { el.innerHTML = `<p class="dim">${esc(e.message)}</p>`; }
   }
 
@@ -466,7 +449,7 @@
   const copyLink = async () => { const link = location.origin + location.pathname + '?room=' + room.s.code; try { if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'Run The Table', text: 'Join my room: ' + room.s.code, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast('Send them this code: ' + room.s.code); } };
   const doPick = (id, l) => run('pick', async () => { await room.pick(id, l); SFX.pick(); A.sel = null; });
   const ACT = {
-    home, close: closeSheet, shoot, eye, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
+    home, close: closeSheet, eye, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
     solo: () => { closeSheet(); setup(true); }, 'new-room': () => needUser(() => setup(false)), join: joinSheet, daily: () => run('daily', openDaily), 'go-daily': () => startDaily({}), friends: () => { A.inviting = false; needUser(() => friends()); },
     account: () => { if (!Net.ready) return preview ? auth('in', null) : notReady(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
     auth: b => auth(b.dataset.t), signout: () => run('out', async () => { await Net.signOut(); closeSheet(); home(); }),

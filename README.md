@@ -72,6 +72,11 @@ In Supabase, go to **Authentication > URL Configuration**. Put your link in **Si
 
 **Updating later.** Running `setup.sql` again keeps accounts, friends and stats. `data/players.js`, `data/coaches.js` and `supabase/setup.sql` belong together, so always replace all three.
 
+
+## The hoop on the home screen
+
+Swipe up to shoot. The direction of your swipe is your aim and its speed is your power, so the same swipe always gives the same shot. There's no luck in it. After 5 makes in a row the hoop starts moving, and it gets faster as your streak grows. On a keyboard, hold Enter to build power and let go to shoot.
+
 ## Files
 
 | File | What it does |
@@ -80,6 +85,7 @@ In Supabase, go to **Authentication > URL Configuration**. Put your link in **Si
 | `index.html`, `styles.css`, `img`, `fonts` | The page and its look |
 | `js/engine.js` | Game rules, solo mode and bots |
 | `js/ui.js` | All the screens |
+| `js/hoop.js` | The hoop on the home screen |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/sound.js`, `js/card.js` | Sound effects and the share picture |
 | `lib/supabase.js` | Supabase's own code for talking to the database |
