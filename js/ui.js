@@ -48,9 +48,33 @@
     room = null; view = 'home'; closeSheet(); colors(); stage('home'); store.set('room', null); const u = Net.user, box = Net.box, invites = box.requests || 0;
     const mine = store.get('daily.' + today());
     if (!$('#hm')) { shot = [0, 0]; flying = false; app.innerHTML = `<div class="home"><header id="hh"></header>${HOOP}<p class="tag">Pick a system. Hire a coach. Draft five. Win it all.</p><div class="menu" id="hm"></div></div>`; }
+    if (store.get('tip', 0)) $('#tip')?.remove(); $('#hm').removeAttribute('aria-hidden');
     paint('hh', `${u?.name ? `<span class="row grow" style="gap:9px;padding-left:6px">${ava(u.name, u.id)}<b style="overflow:hidden;text-overflow:ellipsis">${esc(u.name)}</b></span>` : ''}${icon('help', 'help', 'How to play')}${soundBtn()}${icon('user', 'account', 'Your account')}`);
     paint('hm', `<button class="btn go wide" data-act="new-room">${mi('crew')}Play with friends</button><button class="btn" data-act="join">${mi('join')}Join a room</button><button class="btn" data-act="solo">${mi('solo')}Solo vs bots</button>
       <button class="btn" data-act="daily">${mi('daily')}Daily${mine?.w != null ? ` <b class="small">${mine.w}-${82 - mine.w}</b>` : ''}</button><button class="btn" data-act="friends">${mi('crew')}Friends${invites ? ` <span class="dot">${invites}</span>` : ''}</button>`);
+  }
+  function intro() { // the scoreboard counts up to a perfect season
+    const el = $('#hl'), t0 = performance.now(); if (calm || !el) return; const f = t => { if (!el.isConnected || shot[0] + shot[1]) return; const x = Math.min(1, (t - t0) / 1300); el.textContent = Math.round(82 * (1 - (1 - x) ** 3)) + '-0'; if (x < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
+  }
+  /* Shoot around on the home screen. The ball is always dribbling, and letting go near the top of the bounce is what makes it drop. */
+  async function shoot(b) {
+    if (flying) return; flying = true; const H = $('#hoop'), net = $('.net', H), w = H.offsetWidth, bob = $('.bob', b).getAnimations?.()[0], ph = bob ? (bob.currentTime % 950) / 950 : .5, high = 1 - (2 * ph - 1) ** 2, made = calm || high > .5 || Math.random() < .12, dy = w * .773 + 15 - H.offsetHeight, side = Math.random() < .5 ? -1 : 1, on_ = () => b.isConnected;
+    const done = [], go = (from, to, ms, ease) => { const a = b.animate([{ transform: from }, { transform: to }], { duration: calm ? 1 : ms, easing: ease, fill: 'forwards' }); done.push(a); return a.finished.catch(() => { }); }, at = (x, y, k = 1, r = 0) => `translate(${x * w}px,${y}px) scale(${k}) rotate(${r}deg)`, up = 'cubic-bezier(.15,.7,.4,1)', down = 'cubic-bezier(.6,0,.9,.5)';
+    b.classList.add('air', 'oh'); SFX.jump(); await go(at(0, -high * w * .2), at(0, dy - w * .34, .74, 300), 440, up); if (!on_()) return;
+    const hit = () => { $('.bb', H).classList.remove('hit'); void H.offsetWidth; $('.bb', H).classList.add('hit'); };
+    if (made) {
+      b.classList.add('in'); await go(at(0, dy - w * .34, .74, 300), at(0, dy, .74, 330), 190, down); if (!on_()) return; net.classList.remove('go'); void net.getBoundingClientRect(); net.classList.add('go'); SFX.swish(); count_(true, high); b.classList.replace('oh', 'ha');
+      await go(at(0, dy, .74, 330), at(0, dy + w * .22, .74, 345), 150, 'linear'); await go(at(0, dy + w * .22, .74, 345), at(0, 0, 1, 360), 260, down);
+    } else {
+      await go(at(0, dy - w * .34, .74, 300), at(side * .15, dy - w * .08, .74, 320), 200, down); if (!on_()) return; hit(); SFX.clank(); count_(false); b.classList.replace('oh', 'sa');
+      await go(at(side * .15, dy - w * .08, .74, 320), at(side * .27, dy - w * .2, .8, 320 + side * 90), 170, up); await go(at(side * .27, dy - w * .2, .8, 320 + side * 90), at(side * .4, 0, 1, 360 + side * 200), 360, down); SFX.bounce(); await go(at(side * .4, 0, 1, 360 + side * 200), at(0, 0, 1, 360), 420, 'ease-in-out');
+    }
+    if (!on_()) return; done.forEach(a => a.cancel()); b.classList.remove('air', 'in', 'oh'); if (made) SFX.bounce(); flying = false; const k = shot.join(); setTimeout(() => { if (shot.join() === k) b.classList.remove('ha', 'sa'); }, 900);
+  }
+  function count_(ok, high) {
+    shot[ok ? 0 : 1]++; const H = $('#hoop'), n = shot[0]; $('#hl').textContent = shot.join('-'); if (ok || shot[1] > 1) { $('#tip')?.remove(); store.set('tip', 1); } else if ($('#tip')) $('#tip').textContent = 'Tap at the top of the bounce';
+    const c = document.createElement('b'); c.className = 'call'; c.textContent = ok ? (high > .93 ? 'Swish!' : pickOne(['Cash!', 'Count it!', 'Wet!', 'Bucket!'])) : pickOne(['Brick!', 'Clank!', 'Rim out!']); H.append(c); c.animate([{ transform: 'translate(-50%,0) scale(2)', opacity: 0 }, { transform: 'translate(-50%,0)', opacity: 1, offset: .16 }, { transform: 'translate(-48%,0)', opacity: 1, offset: .72 }, { transform: 'translate(-20%,0)', opacity: 0 }], { duration: 950, easing: 'ease-out' }).onfinish = () => c.remove();
+    if (ok) { const r = H.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.width * .64 + 15, high > .93 ? 26 : 14); } if (ok && n === 82) { SFX.roar(); confetti(); } else if (ok && n % 10 === 0) { SFX.crowd(); confetti(70); }
   }
   const pickOne = a => a[Math.floor(Math.random() * a.length)];
   const HELP = `<div class="row"><h2 class="grow">How to play</h2>${icon('x', 'close', 'Close')}</div><div class="stack"><p><b>Choose a system</b> to run, like Motion or Post-Centric. Each one asks your team for three things, like 4 shooters or 46+ points inside. Hit them for a boost, miss them and you pay.</p><p><b>Spin for a coach.</b> You land on an era and see four coaches with the systems they know. His card lists every system he makes better. If yours isn't on it, he makes your team worse.</p><p><b>Spin.</b> You land on a random team and era. Everyone spins their own.</p><p><b>Draft.</b> Pick one player from that team for an open spot. Five rounds, one player at each position. Tap two spots on the court to swap players.</p><p><b>Once a player is drafted, he's gone</b> for the whole room, from every team and era.</p><p><b>Fit.</b> Every player gets a grade from A to F for your system.</p><p><b>Respin.</b> You get one team respin, one era respin and one coach respin per game. If nobody left fits your lineup, the next spin is free.</p><p><b>Win.</b> Everyone joins a 16-team league. The other teams are real squads like the 1990s Bulls, built from players nobody drafted. You play 82 games, 5 or 6 against each team, and the top 8 go to best-of-7 playoffs. The host can switch to a simple best-record season, or turn the luck down or off.</p><p><b>Build a team, not just a list of scorers.</b> You get a boost for things like a playmaker, a shot blocker or 4 shooters. You lose points for no spacing, being too small, or five players who all need the ball. Tap any bonus on the results screen to see what it means.</p><p class="dim small">Stats are a player's best season for that team in that era. Steals and blocks weren't counted before 1973-74, so older players show an estimate marked with ~.</p></div>`;
@@ -76,6 +100,7 @@
   async function changeSetting(ch) {
     const cur = room && !room.solo ? room.s.settings : settings, next = { ...cur, ...ch }; if (ch.mode && ch.mode !== cur.mode) next.eras = [];
     if (room) { if (room.s.phase === 'lobby') await run('set', () => room.setSettings(next)); } else { settings = next; store.set('settings', settings); $('#form').innerHTML = form(settings, A.solo); }
+    SFX.pop(); Object.keys(ch).forEach(k => bump($(`[data-set="${k}"][aria-pressed=true]`)));
   }
 
   /* ---------- room plumbing ---------- */
@@ -334,6 +359,7 @@
       <div><h3 style="margin-bottom:4px">Playoffs</h3>${[2, 1, 0].map(r => roundHTML(s, r)).join('')}</div>
       <div><h3 style="margin-bottom:8px">Final standings</h3><p class="dim small" style="margin-bottom:6px">Tap a team to see its players and coach.</p><div class="ft">${L.seeds.map((i, k) => `<button data-act="lt" data-i="${i}" class="${i < n ? isMe(s.players[i].id) ? 'me' : 'pal' : ''} ${k === 7 ? 'cut' : ''}"><i>${k + 1}</i><b>${esc(tName(s, i))}</b><span>${w(i)}</span></button>`).join('')}</div></div><div id="tally"></div><div id="below"></div></div>${room.solo ? '' : REACT}`;
     colors(teamInfo(b.mode, b.team)); if (mineTop) { SFX.roar(); confetti(); } else SFX.crowd();
+    pop($('.champ h1'), 120); pop($('.champ .led'), 260);
     if (!room.solo && Net.user && !Net.user.guest) badgeCheck(); paintDone(s);
   }
   function leagueTeam(i) {
@@ -349,9 +375,10 @@
     paint('below', room.solo || host ? '<button class="btn line" style="width:100%;margin-top:6px" data-act="lobby">Change settings</button>' : '');
   }
   async function badgeCheck() { try { const b = (await Net.rpc('stats_get', { who: null })).badges, old = store.get('badges.' + Net.user.id, null); store.set('badges.' + Net.user.id, b); if (old) b.filter(x => !old.includes(x)).forEach((x, i) => setTimeout(() => { SFX.pick(); toast('New badge: ' + (BADGES[x]?.[0] || x)); }, 700 + i * 1500)); } catch { } }
+  /* one small particle loop for everything that flies: confetti falls, bursts pop out from a point */
   let bits = [], fxOn = false;
   function fly(add) {
-    if (calm) return; const c = $('#fx'), x = c.getContext('2d'); c.hidden = false; c.width = innerWidth; c.height = innerHeight; let last = performance.now();
+    if (calm) return; const c = $('#fx'), x = c.getContext('2d'); bits.push(...add); if (fxOn) return; fxOn = true; c.hidden = false; c.width = innerWidth; c.height = innerHeight; let last = performance.now();
     (function go(t) { const k = Math.min(3, Math.max(.2, (t - last) / 16.7)); last = t; x.clearRect(0, 0, c.width, c.height); bits = bits.filter(q => q.y < c.height + 20 && (q.life -= k) > 0); for (const q of bits) { q.vy = Math.min(q.max, q.vy + q.g * k); q.vx *= .985; q.x += (q.vx + (q.g < .1 ? Math.sin(q.a) : 0)) * k; q.y += q.vy * k; q.a += q.sp * k; const co = Math.cos(q.a), si = Math.sin(q.a); x.setTransform(co, si, -si, co, q.x, q.y); x.fillStyle = q.c; x.globalAlpha = Math.min(1, q.life / 14); if (q.o) { x.beginPath(); x.arc(0, 0, q.s / 2, 0, 7); x.fill(); } else x.fillRect(-q.s / 2, -q.s / 4, q.s, q.s / 2); } x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; if (bits.length) requestAnimationFrame(go); else { fxOn = false; c.hidden = true; } })(last);
   }
   const confetti = (n = 170) => fly(Array.from({ length: n }, () => ({ x: Math.random() * innerWidth, y: -Math.random() * innerHeight * .8 - 10, vx: 0, vy: 2 + Math.random() * 3, g: .01, max: 6, s: 7 + Math.random() * 8, a: Math.random() * 6, sp: .08, life: 600, c: pickOne(PARTY), o: false })));
@@ -410,10 +437,10 @@
       if (kind === 'friend') { toast(await Net.rpc('friend_request', { name: v('f-friend') })); f.reset(); return friends(); }
       if (kind === 'forgot') { await Net.forgot(v('f-email')); closeSheet(); return toast('Reset email sent'); }
       if (kind === 'in') await Net.signIn(v('f-email'), $('#f-pass', f).value); if (kind === 'up') await Net.signUp(v('f-user'), v('f-email'), $('#f-pass', f).value); if (kind === 'guest') await Net.guest(v('f-user')); if (kind === 'name') await Net.setName(v('f-user')); if (kind === 'pw') await Net.newPassword($('#f-pass', f).value);
-      if (Net.user && !Net.user.name) return auth('name'); closeSheet(); const n = A.next; A.next = null; if (n) n(); else home();
+      if (Net.user && !Net.user.name) return auth('name'); document.activeElement?.blur(); face('yes ha'); SFX.swish(); if (!calm && $('.auth')) await new Promise(r => setTimeout(r, 650)); closeSheet(); const n = A.next; A.next = null; if (n) n(); else home();
     });
   }
-  const needUser = (next, guestOk) => { if (!Net.ready) return notReady(); if (Net.user?.name && (guestOk || !Net.user.guest)) return next(); auth(Net.user && !Net.user.name ? 'name' : guestOk ? 'guest' : 'in', next); };
+  const needUser = (next, guestOk) => { if (!Net.ready) return preview ? auth(guestOk ? 'guest' : 'in', next) : notReady(); if (Net.user?.name && (guestOk || !Net.user.guest)) return next(); auth(Net.user && !Net.user.name ? 'name' : guestOk ? 'guest' : 'in', next); };
   const joinCode = code => needUser(() => run('join', async () => { const r = await Net.join(code); closeSheet(); enter(r); }), true);
   function joinSheet() { if (!Net.ready) return notReady(); sheet(`<div class="row"><h2 class="grow">Join a room</h2>${icon('x', 'close', 'Close')}</div><form class="stack" data-form="join"><label>Room code<input id="f-code" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" style="font:400 50px Sofia,sans-serif;text-align:center;letter-spacing:.12em;text-transform:uppercase"></label><button class="btn go">Join</button></form>`); }
   async function friends(pickForRoom) {
@@ -435,9 +462,9 @@
   const copyLink = async () => { const link = location.origin + location.pathname + '?room=' + room.s.code; try { if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'Run The Table', text: 'Join my room: ' + room.s.code, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast('Send them this code: ' + room.s.code); } };
   const doPick = (id, l) => run('pick', async () => { await room.pick(id, l); SFX.pick(); A.sel = null; });
   const ACT = {
-    home, close: closeSheet, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
+    home, close: closeSheet, shoot, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
     solo: () => { closeSheet(); setup(true); }, 'new-room': () => needUser(() => setup(false)), join: joinSheet, daily: () => run('daily', openDaily), 'go-daily': () => startDaily({}), friends: () => { A.inviting = false; needUser(() => friends()); },
-    account: () => { if (!Net.ready) return notReady(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
+    account: () => { if (!Net.ready) return preview ? auth('in', null) : notReady(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
     auth: b => auth(b.dataset.t), signout: () => run('out', async () => { await Net.signOut(); closeSheet(); home(); }),
     'go-solo': () => { const r = new LocalRoom(me(), settings, bots); r.start(); enter(r); }, 'go-room': () => run('create', async () => enter(await Net.create(settings))),
     leave: () => leave(), quit: () => { if (view === 'done' || !mine(room.s)) return leave(); sheet(`<h2>Leave this game?</h2><p>${room.s.daily ? 'Your picks are saved, so you can finish later today.' : room.solo ? 'This game will be lost.' : 'You lose your team and the others keep playing. If your phone just drops the connection, you can come back.'}</p><button class="btn bad" data-act="leave">Leave</button><button class="btn go" data-act="close">Keep playing</button>`); },
@@ -451,7 +478,7 @@
     steal: b => run('pick', async () => { const id = +b.dataset.id, l = seat(mine(room.s).roster, id); await room.steal(b.dataset.v, id, l); closeSheet(); }),
     'react-open': b => b.parentElement.classList.toggle('open'), react: b => { b.parentElement.classList.remove('open'); if (Date.now() - (A.rt0 || 0) > 700) { A.rt0 = Date.now(); room.react(b.dataset.e); } },
     styles: b => stylesSheet(b.dataset.id), lt: b => leagueTeam(+b.dataset.i), 'skip-season': () => final(room.s),
-    sys: b => { A.pick = +b.dataset.id; SFX.tick(); paintSystem(room.s); }, 'sys-go': () => run('plan', async () => { await room.system(A.pick); SFX.lock(); }),
+    sys: b => { A.pick = +b.dataset.id; SFX.squeak(); paintSystem(room.s); }, 'sys-go': () => run('plan', async () => { await room.system(A.pick); SFX.lock(); }),
     cspin: () => run('plan', () => room.coachSpin()), hire: b => run('plan', async () => { const id = +b.dataset.id, m = mine(room.s); await room.hire(id); if (!room.s.settings.stats || coachBoost(COACH[id].rate[m.sys]) >= 0) SFX.pick(); else SFX.taken(); }),
     card: () => run('card', shareCard), 'share-file': () => navigator.share({ files: [new File([A.blob], 'run-the-table.png', { type: 'image/png' })], text: 'Can you beat this?' }).catch(() => { }),
     'f-yes': b => run('fr', async () => { await Net.rpc('friend_respond', { who: b.dataset.id, yes: true }); Net.refresh?.(); friends(); }), 'f-no': b => run('fr', async () => { await Net.rpc('friend_respond', { who: b.dataset.id, yes: false }); closeSheet(); friends(); }), 'f-block': b => run('fr', async () => { await Net.rpc('friend_block', { who: b.dataset.id, block: true }); closeSheet(); friends(); }), 'f-unblock': b => run('fr', async () => { await Net.rpc('friend_block', { who: b.dataset.id, block: false }); friends(); }),
@@ -461,7 +488,7 @@
   document.addEventListener('click', e => {
     SFX.wake(); const b = e.target.closest('button,a,summary,.sheet'); if (!b) return;
     if (b.dataset.act === 'close-bg') { if (e.target === b) closeSheet(); return; }
-    if (b.dataset.set) { const v = JSON.parse(b.dataset.v); if (b.dataset.set === 'bots') { bots = v; store.set('bots', v); $('#form').innerHTML = form(settings, true); } else changeSetting({ [b.dataset.set]: v }); return; }
+    if (b.dataset.set) { const v = JSON.parse(b.dataset.v); if (b.dataset.set === 'bots') { bots = v; store.set('bots', v); $('#form').innerHTML = form(settings, true); SFX.pop(); bump($('[data-set=bots][aria-pressed=true]')); } else changeSetting({ [b.dataset.set]: v }); return; }
     if (b.dataset.preset) { const t = { ...DEFAULTS, ...PRESETS[b.dataset.preset] }; return void changeSetting(Object.fromEntries(RULES.map(k => [k, t[k]]))); }
     if (b.dataset.era) { const cur = (room ? room.s.settings : settings), er = cur.eras.includes(b.dataset.era) ? cur.eras.filter(x => x !== b.dataset.era) : [...cur.eras, b.dataset.era]; return void changeSetting({ eras: er.length === erasFor(cur.mode).length ? [] : er }); }
     const f = ACT[b.dataset.act]; if (f) f(b);
