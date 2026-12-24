@@ -2,16 +2,17 @@
 (function () {
   const cfg = window.RTT_CONFIG || {}, ready = !!(cfg.url && cfg.key);
   let sb = null, loading = null;   // the Supabase library loads after the page is up, and only if online play is set up
-  const lib = () => loading ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/supabase.js'; s.onload = () => { sb = window.supabase.createClient(cfg.url.trim().replace(/\/$/, ''), cfg.key.trim()); ok(); }; s.onerror = () => { loading = null; no(Error('No connection. Check your internet.')); }; document.head.append(s); });
+  const lib = () => loading ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/supabase.js'; s.onload = () => { sb = window.supabase.createClient(cfg.url.trim().replace(/\/$/, ''), cfg.key.trim()); ok(); }; s.onerror = () => { loading = null; s.remove(); no(fail('Failed to fetch')); }; document.head.append(s); });
+  const fail = m => Object.assign(Error(nice(m)), { off: /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(m) });
   const nice = m => /Failed to fetch|NetworkError|Load failed/i.test(m) ? 'No connection. Check your internet.' : /Invalid login/i.test(m) ? 'Wrong email or password' : /already registered/i.test(m) ? 'That email already has an account. Sign in instead.' : /Anonymous sign-ins are disabled/i.test(m) ? 'Guest play is switched off in Supabase' : /Could not find the function/i.test(m) ? 'The database is not set up yet. Run setup.sql in Supabase.' : m;
-  async function rpc(fn, args) { await lib(); const { data, error } = await sb.rpc(fn, args); if (error) throw Error(nice(error.message)); return data; }
+  async function rpc(fn, args) { await lib(); const { data, error } = await sb.rpc(fn, args); if (error) throw fail(error.message); return data; }
   const Net = {
     ready, user: null, box: { invites: [], requests: 0 }, onInbox() { }, onRecovery() { },
     rpc,
     async boot() {
-      if (!ready) return null; await lib();
-      sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(() => Net.onRecovery(), 0); });
-      const { data } = await sb.auth.getSession(); if (data.session) await Net.load(); return Net.user;
+      if (!ready) return null; if (navigator.onLine === false) throw fail('Failed to fetch'); await lib();
+      if (!Net.heard) Net.heard = sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(() => Net.onRecovery(), 0); });
+      const { data, error } = await sb.auth.getSession(); if (data.session) await Net.load(); else if (error && /fetch|network/i.test(error.message)) throw fail('Failed to fetch'); return Net.user;
     },
     async load() {
       Net.user = await rpc('me');
@@ -21,14 +22,14 @@
     async signUp(username, email, password) {
       const bad = await rpc('username_check', { name: username }); if (bad) throw Error(bad);
       if (Net.user?.guest) await Net.signOut();
-      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: location.origin + location.pathname } }); if (error) throw Error(nice(error.message));
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: location.origin + location.pathname } }); if (error) throw fail(error.message);
       if (!data.session) throw Error('Check your email to confirm your account, then sign in');
       return Net.load();
     },
-    async signIn(email, password) { await lib(); const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw Error(nice(error.message)); return Net.load(); },
-    async guest(name) { await lib(); if (!Net.user) { const { error } = await sb.auth.signInAnonymously(); if (error) throw Error(nice(error.message)); } Net.user = await rpc('set_guest', { name }); Net.watch(); return Net.user; },
-    async forgot(email) { await lib(); const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }); if (error) throw Error(nice(error.message)); },
-    async newPassword(password) { await lib(); const { error } = await sb.auth.updateUser({ password }); if (error) throw Error(nice(error.message)); return Net.load(); },
+    async signIn(email, password) { await lib(); const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw fail(error.message); return Net.load(); },
+    async guest(name) { await lib(); if (!Net.user) { const { error } = await sb.auth.signInAnonymously(); if (error) throw fail(error.message); } Net.user = await rpc('set_guest', { name }); Net.watch(); return Net.user; },
+    async forgot(email) { await lib(); const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }); if (error) throw fail(error.message); },
+    async newPassword(password) { await lib(); const { error } = await sb.auth.updateUser({ password }); if (error) throw fail(error.message); return Net.load(); },
     async setName(name) { return Net.user = await rpc('set_username', { name }); },
     async signOut() { clearInterval(Net.beat); if (Net.ch) sb.removeChannel(Net.ch); Net.ch = null; await sb.auth.signOut(); Net.user = null; Net.box = { invites: [], requests: 0 }; },
     watch() {

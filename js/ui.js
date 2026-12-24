@@ -7,7 +7,7 @@
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rtt.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rtt.' + k, JSON.stringify(v)); } catch { } } };
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const MODES = { nba: 'NBA', col: 'College', star: 'All-Stars' };
-  const ICON = { back: '<path d="M15 5l-7 7 7 7"/>', sound: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 9l4 6M21 9l-4 6"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .8-1.5 1.2-1.5 2.5M12 17v.1"/>', out: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>' };
+  const ICON = { back: '<path d="M15 5l-7 7 7 7"/>', sound: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 9l4 6M21 9l-4 6"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .8-1.5 1.2-1.5 2.5M12 17v.1"/>', out: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>', get: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>' };
   const icon = (n, act, label) => `<button class="icon" data-act="${act}" aria-label="${label}"><svg viewBox="0 0 24 24">${ICON[n]}</svg></button>`;
   const soundBtn = () => icon(SFX.on ? 'sound' : 'mute', 'mute', SFX.on ? 'Turn sound off' : 'Turn sound on');
   const top = (title, act = 'home') => `<div class="top">${icon('back', act, 'Back')}<h2>${title}</h2></div>`;
@@ -18,7 +18,7 @@
   const INK = '#0c1330', on = h => { const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b > .19 ? INK : '#f5f7ff'; };   // readable text for any team colour
   const colors = t => { const st = document.body.style; if (!t) return ['--t1', '--t2', '--on1'].forEach(k => st.removeProperty(k)); st.setProperty('--t1', t.c1); st.setProperty('--t2', t.c2); st.setProperty('--on1', on(t.c1)); };
   window.RTT.on = on; const tint = c => `--c:${c};--f:${on(c)}`;
-  const stage = v => { document.body.dataset.view = v; };   // flies the camera to this screen's spot on the court
+  const stage = v => { if (document.body.dataset.view !== v) scrollTo(0, 0); document.body.dataset.view = v; };   // flies the camera to this screen's spot on the court
   function splash(t) { // the court floods with the colours of the team you landed on
     const e = $('#splash'); if (calm) return colors(t); e.style.background = t.c1; const a = e.animate([{ transform: 'scale(0)' }, { transform: 'scale(9)' }], { duration: 620, easing: 'cubic-bezier(.5,0,.3,1)' }); a.onfinish = () => { if (view === 'draft') colors(t); };
   }
@@ -46,13 +46,13 @@
   const MI = { crew: '<g fill="currentColor"><circle cx="8" cy="8" r="4"/><circle cx="17.5" cy="9.5" r="3"/><path d="M1 21c0-5 3-8 7-8s7 3 7 8zM16.5 21h6.5c0-4-2-7-5.5-7-.8 0-1.5.2-2 .4 1 1.8 1.5 4 1 6.6z"/></g>', join: '<path fill="currentColor" d="M3 6h18v4a2 2 0 000 4v4H3v-4a2 2 0 000-4z"/><path d="M14 7.5v9" stroke="#f5f7ff" stroke-width="2" stroke-dasharray="2 2"/>', solo: '<path fill="currentColor" d="M11 2h2v3h5a3 3 0 013 3v9a3 3 0 01-3 3H6a3 3 0 01-3-3V8a3 3 0 013-3h5z"/><g fill="#f5f7ff"><circle cx="8.5" cy="11" r="2"/><circle cx="15.5" cy="11" r="2"/><path d="M8 15h8v2H8z"/></g>', daily: '<path fill="currentColor" d="M6 2h3v2h6V2h3v2h3v17H3V4h3z"/><path d="M12 8.5l1.3 2.8 3 .4-2.2 2.1.6 3-2.7-1.5-2.7 1.5.6-3-2.2-2.1 3-.4z" fill="#f5f7ff"/>' };
   const mi = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${MI[k]}</svg>`;
   function home() {
-    room = null; view = 'home'; closeSheet(); colors(); stage('home'); store.set('room', null); const u = Net.user, box = Net.box, invites = box.requests || 0;
+    room = null; view = 'home'; closeSheet(); colors(); stage('home'); store.set('room', null);
     if (!$('#hm')) { hoop = null; app.innerHTML = `<div class="home"><header id="hh"></header>${HOOP}<p class="tag">Pick a system. Hire a coach. Draft five. Win it all.</p><div class="menu" id="hm"></div></div>`; }
     hoop ||= window.Hoop.attach($('#hoop'), { best: store.get('streak', 0), save: n => store.set('streak', n), burst, confetti }); $('#hm').removeAttribute('aria-hidden'); homeBits();
   }
   function homeBits() { // the parts of the home screen that change, without closing whatever is open on top
     if (!$('#hm')) return; const u = who(), invites = Net.box.requests || 0, mine = store.get('daily.' + today());
-    paint('hh', `${u?.name ? `<span class="row grow" style="gap:9px;padding-left:6px">${ava(u.name, u.id)}<b style="overflow:hidden;text-overflow:ellipsis">${esc(u.name)}</b></span>` : ''}${icon('help', 'help', 'How to play')}${soundBtn()}${icon('user', 'account', 'Your account')}`);
+    paint('hh', `${u?.name ? `<span class="row grow" style="gap:9px;padding-left:6px">${ava(u.name, u.id)}<b style="overflow:hidden;text-overflow:ellipsis">${esc(u.name)}</b></span>` : ''}${off ? '<b class="offl">Offline</b>' : ''}${canGet() ? icon('get', 'install', 'Add to Home Screen') : ''}${icon('help', 'help', 'How to play')}${soundBtn()}${icon('user', 'account', 'Your account')}`);
     paint('hm', `<button class="btn go wide" data-act="new-room">${mi('crew')}Play with friends</button><button class="btn" data-act="join">${mi('join')}Join a room</button><button class="btn" data-act="solo">${mi('solo')}Solo vs bots</button>
       <button class="btn" data-act="daily">${mi('daily')}Daily${mine?.w != null ? ` <b class="small">${mine.w}-${82 - mine.w}</b>` : ''}</button><button class="btn" data-act="friends">${mi('crew')}Friends${invites ? ` <span class="dot">${invites}</span>` : ''}</button>`);
   }
@@ -61,6 +61,30 @@
   }
   const pickOne = a => a[Math.floor(Math.random() * a.length)];
   const HELP = `<div class="row"><h2 class="grow">How to play</h2>${icon('x', 'close', 'Close')}</div><div class="stack"><p><b>Choose a system</b> to run, like Motion or Post-Centric. Each one asks your team for three things, like 4 shooters or 46+ points inside. Hit them for a boost, miss them and you pay.</p><p><b>Spin for a coach.</b> You land on an era and see four coaches with the systems they know. His card lists every system he makes better. If yours isn't on it, he makes your team worse.</p><p><b>Spin.</b> You land on a random team and era. Everyone spins their own.</p><p><b>Draft.</b> Pick one player from that team for an open spot. Five rounds, one player at each position. Tap two spots on the court to swap players.</p><p><b>Once a player is drafted, he's gone</b> for the whole room, from every team and era.</p><p><b>Fit.</b> Every player gets a grade from A to F for your system.</p><p><b>Respin.</b> You get one team respin, one era respin and one coach respin per game. If nobody left fits your lineup, the next spin is free.</p><p><b>Win.</b> Everyone joins a 16-team league. The other teams are real squads like the 1990s Bulls, built from players nobody drafted. You play 82 games, 5 or 6 against each team, and the top 8 go to best-of-7 playoffs. The host can switch to a simple best-record season, or turn the luck down or off.</p><p><b>Build a team, not just a list of scorers.</b> You get a boost for things like a playmaker, a shot blocker or 4 shooters. You lose points for no spacing, being too small, or five players who all need the ball. Tap any bonus on the results screen to see what it means.</p><p class="dim small">Stats are a player's best season for that team in that era. Steals and blocks weren't counted before 1973-74, so older players show an estimate marked with ~.</p></div>`;
+
+  /* ---------- offline and Home Screen ---------- */
+  let ask = null; const web = !preview && /^http/.test(location.protocol), apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), asApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const canGet = () => web && !asApp && !!(ask || apple);
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; homeBits(); }); addEventListener('appinstalled', () => { ask = null; keep(); homeBits(); });
+  async function keep() { try { if (web && navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch { } }   // ask the browser not to clear the saved copy
+  async function install() {
+    if (ask) { const a = ask; a.prompt(); if ((await a.userChoice).outcome === 'accepted') { ask = null; homeBits(); } return; }
+    sheet(`<div class="row"><h2 class="grow">Add to Home Screen</h2>${icon('x', 'close', 'Close')}</div><ol class="steps"><li>Tap your browser's <b>Share</b> button.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open the game from its new icon once while you have internet. After that it works offline too.</li></ol><p class="dim small">The Home Screen version keeps its own sign-in, so you'll sign in once more there.</p>`);
+  }
+  const offSheet = () => sheet(`<div class="row"><h2 class="grow">You're offline</h2>${icon('x', 'close', 'Close')}</div><p>Rooms, friends and accounts need internet. Everything here still works:</p><button class="btn go" data-act="solo">Solo vs bots</button><button class="btn line" data-act="retry">Try to connect again</button>`);
+  async function connect() { // sign back in, or find out that there's no internet
+    if (!Net.ready) return; try { await Net.boot(); off = false; if (Net.user?.name) store.set('user', { id: Net.user.id, name: Net.user.name, guest: !!Net.user.guest }); else store.set('user', null); sendDaily(); } catch (e) { if (e.off) off = true; else toast(e.message, true); }
+    homeBits();
+  }
+  addEventListener('offline', () => { off = Net.ready; homeBits(); }); addEventListener('online', () => { if (off) connect(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && off && navigator.onLine !== false) connect(); });
+  async function sendDaily() { // a daily played without a connection goes on the leaderboard once there is one
+    if (!Net.user?.name || Net.user.guest) return;
+    for (const back of [0, 1]) { const d = new Date(Date.now() - back * 864e5).toISOString().slice(0, 10), k = 'daily.' + d, v = store.get(k, null); if (!v?.unsent || v.w == null) continue; try { await Net.rpc('daily_submit', { d, ids: v.picks, lineup: v.roster, sys: v.sys, coach: v.coach }); store.set(k, { ...v, unsent: false }); toast('Your daily score is on the leaderboard'); if (view === 'dailyb') dailyBoard(); } catch (e) { if (!e.off) store.set(k, { ...v, unsent: false }); } }
+  }
+  const DATA = Object.keys(P).length + ':' + combos.length;
+  const saveLocal = r => { if (r.solo && !r.s.daily) store.set('local', r.s.phase === 'done' || r.s.phase === 'lobby' ? null : { ...r.save(), data: DATA, at: Date.now() }); };
+  const savedGame = () => { const d = store.get('local', null); return d && d.data === DATA && Date.now() - d.at < 432e5 ? d : null; };
 
   /* ---------- settings form ---------- */
   const seg = (k, opts, cur, dis) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${k}" data-v='${JSON.stringify(v)}' aria-pressed="${JSON.stringify(v) === JSON.stringify(cur)}" ${dis ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
@@ -92,7 +116,7 @@
     if (!r.solo) { store.set('room', r.s.code); r.reacts = flyReact; r.gone = () => { toast('That room closed or the host removed you', true); home(); }; if (history.replaceState && !preview) history.replaceState(null, '', location.pathname); }
     r.on(s => { if (room === r) onState(s); });
   }
-  async function leave() { const r = room; room = null; await r?.leave(); home(); }
+  async function leave() { const r = room; room = null; if (r?.solo) store.set('local', null); await r?.leave(); home(); }
   const isMe = id => room && id === room.me, mine = s => s.players.find(p => p.id === room.me), nameOf = (s, id) => isMe(id) ? 'You' : (s.players.find(p => p.id === id) || s.watchers.find(p => p.id === id))?.name || 'Someone';
   const paint = (id, html) => { const e = $('#' + id); if (e && e._h !== html) { e._h = html; e.innerHTML = html; } };
   function onState(s) {
@@ -385,8 +409,8 @@
     startDaily(saved);
   }
   function startDaily(saved) {
-    closeSheet(); const d = today(), key = 'daily.' + d, online = Net.user && !Net.user.guest && Net.user.name, r = new DailyRoom(me(), d, saved, online ? (ids, lineup, sys, coach) => Net.rpc('daily_submit', { d, ids, lineup, sys, coach }) : null);
-    r.on(s => { const p = s.players[0], sv = { picks: p.picks.map(k => k.id), roster: p.roster, sys: p.sys, coach: p.coach }; if (s.results) { sv.w = s.results.rows[0].w; if (r.err) toast(r.err, true); } store.set(key, sv); }); enter(r);
+    closeSheet(); const d = today(), key = 'daily.' + d, online = Net.user && !Net.user.guest && Net.user.name, r = new DailyRoom(me(), d, saved, online ? async (ids, lineup, sys, coach) => { const b = await Net.rpc('daily_submit', { d, ids, lineup, sys, coach }).catch(e => { if (e.off) { off = true; return null; } throw e; }); sent = !!b; return b; } : null); let sent = false;
+    r.on(s => { const p = s.players[0], sv = { picks: p.picks.map(k => k.id), roster: p.roster, sys: p.sys, coach: p.coach }; if (s.results) { sv.w = s.results.rows[0].w; sv.unsent = !sent && !r.err; if (r.err) toast(r.err, true); } store.set(key, sv); }); enter(r);
   }
   async function dailyBoard() {
     const el = $('#dboard'); if (!el) return; if (off && Net.ready) { el.innerHTML = `<p>${who() && !who().guest ? 'You\'re offline. Your score goes on the leaderboard when you connect again today.' : 'You\'re offline. Connect and sign in today to put your score on the leaderboard.'}</p>`; return; } if (!Net.ready || !Net.user || Net.user.guest) { el.innerHTML = `<p class="dim">${Net.ready ? 'Sign in to put your score on the leaderboard.' : 'The leaderboard switches on once online play is set up.'}</p>`; return; }
@@ -424,12 +448,12 @@
       if (kind === 'friend') { toast(await Net.rpc('friend_request', { name: v('f-friend') })); f.reset(); return friends(); }
       if (kind === 'forgot') { await Net.forgot(v('f-email')); closeSheet(); return toast('Reset email sent'); }
       if (kind === 'in') await Net.signIn(v('f-email'), $('#f-pass', f).value); if (kind === 'up') await Net.signUp(v('f-user'), v('f-email'), $('#f-pass', f).value); if (kind === 'guest') await Net.guest(v('f-user')); if (kind === 'name') await Net.setName(v('f-user')); if (kind === 'pw') await Net.newPassword($('#f-pass', f).value);
-      if (Net.user && !Net.user.name) return auth('name'); document.activeElement?.blur(); face('yes ha'); SFX.swish(); if (!calm && $('.auth')) await new Promise(r => setTimeout(r, 650)); closeSheet(); const n = A.next; A.next = null; if (n) n(); else home();
+      if (Net.user && !Net.user.name) return auth('name'); document.activeElement?.blur(); face('yes ha'); SFX.swish(); if (!calm && $('.auth')) await new Promise(r => setTimeout(r, 650)); store.set('user', { id: Net.user.id, name: Net.user.name, guest: !!Net.user.guest }); sendDaily(); closeSheet(); const n = A.next; A.next = null; if (n) n(); else home();
     } catch (e) { const er = $('#err'); if (er) { er.textContent = e.message; e.shown = true; SFX.taken(); } face('no sa'); setTimeout(face, 1150); throw e; } }); } finally { go?.classList.remove('load'); }
   }
-  const needUser = (next, guestOk) => { if (!Net.ready) return preview ? auth(guestOk ? 'guest' : 'in', next) : notReady(); if (Net.user?.name && (guestOk || !Net.user.guest)) return next(); auth(Net.user && !Net.user.name ? 'name' : guestOk ? 'guest' : 'in', next); };
+  const needUser = (next, guestOk) => { if (!Net.ready) return preview ? auth(guestOk ? 'guest' : 'in', next) : notReady(); if (off) return offSheet(); if (Net.user?.name && (guestOk || !Net.user.guest)) return next(); auth(Net.user && !Net.user.name ? 'name' : guestOk ? 'guest' : 'in', next); };
   const joinCode = code => needUser(() => run('join', async () => { const r = await Net.join(code); closeSheet(); enter(r); }), true);
-  function joinSheet() { if (!Net.ready) return notReady(); sheet(`<div class="row"><h2 class="grow">Join a room</h2>${icon('x', 'close', 'Close')}</div><form class="stack" data-form="join"><label>Room code<input id="f-code" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" style="font:400 50px Sofia,sans-serif;text-align:center;letter-spacing:.12em;text-transform:uppercase"></label><button class="btn go">Join</button></form>`); }
+  function joinSheet() { if (!Net.ready) return notReady(); if (off) return offSheet(); sheet(`<div class="row"><h2 class="grow">Join a room</h2>${icon('x', 'close', 'Close')}</div><form class="stack" data-form="join"><label>Room code<input id="f-code" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" style="font:400 50px Sofia,sans-serif;text-align:center;letter-spacing:.12em;text-transform:uppercase"></label><button class="btn go">Join</button></form>`); }
   async function friends(pickForRoom) {
     const inRoom = pickForRoom || A.inviting; A.inviting = !!inRoom; if (!inRoom) { view = 'friends'; stage('friends'); if (!$('#fl')) app.innerHTML = `<div class="page">${top('Friends')}<form class="stack" data-form="friend"><label>Add by username<div class="row"><input id="f-friend" type="text" autocapitalize="none" autocomplete="off"><button class="btn go">Add</button></div></label></form><div id="fl" class="stack"></div></div>`; }
     let d; try { d = await Net.rpc('friends_list'); } catch (e) { return toast(e.message, true); }
@@ -449,11 +473,12 @@
   const copyLink = async () => { const link = location.origin + location.pathname + '?room=' + room.s.code; try { if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'Run The Table', text: 'Join my room: ' + room.s.code, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast('Send them this code: ' + room.s.code); } };
   const doPick = (id, l) => run('pick', async () => { await room.pick(id, l); SFX.pick(); A.sel = null; });
   const ACT = {
+    home, close: closeSheet, eye, install, retry: () => run('retry', async () => { await connect(); if (off) toast('Still no connection', true); else { closeSheet(); toast('You\'re back online'); } }),
     home, close: closeSheet, eye, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
-    solo: () => { closeSheet(); setup(true); }, 'new-room': () => needUser(() => setup(false)), join: joinSheet, daily: () => run('daily', openDaily), 'go-daily': () => startDaily({}), friends: () => { A.inviting = false; needUser(() => friends()); },
-    account: () => { if (!Net.ready) return preview ? auth('in', null) : notReady(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
-    auth: b => auth(b.dataset.t), signout: () => run('out', async () => { await Net.signOut(); closeSheet(); home(); }),
-    'go-solo': () => { const r = new LocalRoom(me(), settings, bots); r.start(); enter(r); }, 'go-room': () => run('create', async () => enter(await Net.create(settings))),
+    solo: () => { closeSheet(); setup(true); }, 'new-room': () => needUser(() => setup(false)), join: joinSheet, daily: () => run('daily', openDaily), 'go-daily': () => { keep(); startDaily({}); }, friends: () => { A.inviting = false; needUser(() => friends()); },
+    account: () => { if (!Net.ready) return preview ? auth('in', null) : notReady(); if (off) return offSheet(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
+    auth: b => auth(b.dataset.t), signout: () => run('out', async () => { await Net.signOut(); store.set('user', null); closeSheet(); home(); }),
+    'go-solo': () => { keep(); const r = new LocalRoom(me(), settings, bots); r.start(); enter(r); }, 'go-room': () => run('create', async () => enter(await Net.create(settings))),
     leave: () => leave(), quit: () => { if (view === 'done' || !mine(room.s)) return leave(); sheet(`<h2>Leave this game?</h2><p>${room.s.daily ? 'Your picks are saved, so you can finish later today.' : room.solo ? 'This game will be lost.' : 'You lose your team and the others keep playing. If your phone just drops the connection, you can come back.'}</p><button class="btn bad" data-act="leave">Leave</button><button class="btn go" data-act="close">Keep playing</button>`); },
     copy: copyLink, invite: () => friends(true), 'send-invite': b => run('inv', async () => { await room.invite(b.dataset.id); b.textContent = 'Sent'; b.disabled = true; }),
     start: () => run('start', () => room.start()), rematch: () => run('start', () => room.rematch()), lobby: () => room.solo ? (room.close(), room = null, setup(true)) : run('lobby', () => room.lobby()), kick: b => run('kick', () => room.kick(b.dataset.id)), skip: b => run('skip', () => room.skip(b.dataset.id)),
@@ -492,14 +517,14 @@
   /* ---------- start ---------- */
   if (Net.ready) {
     Net.onRecovery = () => auth('pw', null); const shown = new Set();
-    Net.onInbox = b => { if (view === 'home') { const d = $('[data-act=friends] .dot'); if ((d ? +d.textContent : 0) !== b.requests) home(); } b.invites.filter(i => !shown.has(i.id) && room?.s.code !== i.code).forEach(i => { shown.add(i.id); SFX.pick(); const d = document.createElement('div'); d.className = 'invite'; d.innerHTML = `<span>${esc(i.from)} invited you to ${MODES[i.mode]}</span><button class="btn sm" data-act="join-invite" data-c="${esc(i.code)}">Join</button><button class="icon" data-act="no-invite" data-id="${i.id}" aria-label="Dismiss" style="width:36px"><svg viewBox="0 0 24 24">${ICON.x}</svg></button>`; $('#toasts').append(d); setTimeout(() => d.remove(), 60000); }); };
+    Net.onInbox = b => { if (view === 'home') { const d = $('[data-act=friends] .dot'); if ((d ? +d.textContent : 0) !== b.requests) homeBits(); } b.invites.filter(i => !shown.has(i.id) && room?.s.code !== i.code).forEach(i => { shown.add(i.id); SFX.pick(); const d = document.createElement('div'); d.className = 'invite'; d.innerHTML = `<span>${esc(i.from)} invited you to ${MODES[i.mode]}</span><button class="btn sm" data-act="join-invite" data-c="${esc(i.code)}">Join</button><button class="icon" data-act="no-invite" data-id="${i.id}" aria-label="Dismiss" style="width:36px"><svg viewBox="0 0 24 24">${ICON.x}</svg></button>`; $('#toasts').append(d); setTimeout(() => d.remove(), 60000); }); };
   }
   window.__last = store.get('room', null); home(); intro(); window.__ready = performance.now();
   (async () => {
-    const code = new URLSearchParams(location.search).get('room'), last = store.get('room', null); const back = window.__last ?? last;
+    const code = new URLSearchParams(location.search).get('room'), back = window.__last ?? store.get('room', null), old = savedGame(); ACT.rejoin = () => joinCode(back);
     try { await Net.boot(); } catch (e) { toast(e.message, true); } if (view === 'home') home(); if (!Net.ready) return;
-    if (code) joinCode(code); else if (back && Net.user?.name) sheet(`<h2>Go back to your room?</h2><p>You were in room ${esc(back)}.</p><button class="btn go" data-act="rejoin">Rejoin</button><button class="btn line" data-act="close">No thanks</button>`); else if (Net.user && !Net.user.name) auth('name', null);
-    ACT.rejoin = () => joinCode(back);
+    if (code) joinCode(code); else if (off) return; else if (back && Net.user?.name) sheet(`<h2>Go back to your room?</h2><p>You were in room ${esc(back)}.</p><button class="btn go" data-act="rejoin">Rejoin</button><button class="btn line" data-act="close">No thanks</button>`); else if (Net.user && !Net.user.name) auth('name', null);
   })();
+  if (web && 'serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { if (asApp) keep(); if (!store.get('saved', 0)) { store.set('saved', 1); toast('Saved to this device. You can play offline now.'); } }).catch(() => { }));
   window.__rtt = { get room() { return room; }, get view() { return view; }, get A() { return A; } };
 })();

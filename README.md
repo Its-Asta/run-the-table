@@ -72,6 +72,14 @@ In Supabase, go to **Authentication > URL Configuration**. Put your link in **Si
 
 **Updating later.** Running `setup.sql` again keeps accounts, friends and stats. `data/players.js`, `data/coaches.js` and `supabase/setup.sql` belong together, so always replace all three.
 
+## Playing offline
+
+Open the site once with internet and wait for **Saved to this device**. After that it opens without internet, about 850 KB in total.
+
+- **How long it lasts:** the site asks the browser to protect its saved copy. Browsers can say no, and clearing your browsing data always removes it. On iPhone, Safari can delete it after 7 days of using Safari without opening the site.
+- **To make it last:** add it to the Home Screen. On iPhone, tap Share, then **Add to Home Screen**. On Android, use **Install app** in the browser menu. Open it once from there while you have internet, because the Home Screen version can keep its own copy.
+- **Daily challenge:** a result played offline only counts if you reconnect the same day. Days change at midnight UTC.
+- **Updates:** phones pick up a new version when the site is next opened with internet. If you edit a file yourself, players see the change the second time they open the site.
 
 ## The hoop on the home screen
 
@@ -88,6 +96,8 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `js/hoop.js` | The hoop on the home screen |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/sound.js`, `js/card.js` | Sound effects and the share picture |
+| `sw.js` | Keeps the offline copy. It has to stay next to `index.html` |
+| `manifest.webmanifest` | Name and icon for the Home Screen |
 | `lib/supabase.js` | Supabase's own code for talking to the database |
 | `data/players.js` | Players and stats |
 | `data/coaches.js` | Coaches and their systems |

@@ -1,0 +1,16 @@
+{
+  "name": "Run The Table",
+  "short_name": "Run The Table",
+  "description": "Pick a system, hire a coach, draft five legends and win the league.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101a4c",
+  "theme_color": "#101a4c",
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
