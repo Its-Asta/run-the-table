@@ -1,12 +1,12 @@
 /* The shareable result image */
-window.makeCard = async function ({ name, ids, w, l, line, sub, plan }) {
+window.makeCard = async function ({ name, ids, w, l, line, sub, plan, color }) {
   const { P, comboOf, teamInfo, eraLabel, SLOTS } = window.RTT, W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   await Promise.all(['60px Sofia', '700 30px Barlow', '600 30px BarlowC', '60px LED'].map(f => document.fonts.load(f, name + SLOTS.map(s => P[ids[s]].name).join('') + 'aA0').catch(() => { })));
   const best = SLOTS.map(s => P[ids[s]]).sort((a, b) => b.ovr - a.ovr)[0], t = teamInfo(best.mode, best.team);
   // sunset over the court, painted in the colours of your best player's team
   const poly = (c, ...p) => { x.fillStyle = c; x.beginPath(); p.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.fill(); }, HZ = 520, sky = x.createLinearGradient(0, 0, 0, HZ); [[0, '#101a4c'], [.4, '#24408f'], [.66, '#6d5a9c'], [.86, '#e2704d'], [1, '#ffb562']].forEach(a => sky.addColorStop(...a)); x.fillStyle = sky; x.fillRect(0, 0, W, HZ);
   x.fillStyle = '#101a4a'; [[0, 90, 120], [90, 120, 70], [210, 80, 150], [790, 90, 130], [880, 110, 85], [990, 90, 160], [0, W, 46]].forEach(([a, b, c]) => x.fillRect(a, HZ - c, b, c));
-  x.fillStyle = t.c1; x.fillRect(0, HZ, W, H - HZ); poly('#0002', [330, HZ], [750, HZ], [980, H], [100, H]); x.strokeStyle = '#f5f7ff8c'; x.lineWidth = 10; [[330, 100], [750, 980], [120, -420], [960, 1500]].forEach(([a, b]) => { x.beginPath(); x.moveTo(a, HZ); x.lineTo(b, H); x.stroke(); }); const sh = x.createLinearGradient(0, HZ, 0, H); sh.addColorStop(0, '#050a2400'); sh.addColorStop(1, '#050a24b0'); x.fillStyle = sh; x.fillRect(0, HZ, W, H - HZ);
+  x.fillStyle = color || t.c1; x.fillRect(0, HZ, W, H - HZ); poly('#0002', [330, HZ], [750, HZ], [980, H], [100, H]); x.strokeStyle = '#f5f7ff8c'; x.lineWidth = 10; [[330, 100], [750, 980], [120, -420], [960, 1500]].forEach(([a, b]) => { x.beginPath(); x.moveTo(a, HZ); x.lineTo(b, H); x.stroke(); }); const sh = x.createLinearGradient(0, HZ, 0, H); sh.addColorStop(0, '#050a2400'); sh.addColorStop(1, '#050a24b0'); x.fillStyle = sh; x.fillRect(0, HZ, W, H - HZ);
   const plate = (c, y, h, k = 14) => { x.fillStyle = c; x.beginPath(); x.moveTo(90 + k, y); x.lineTo(990 + k, y); x.lineTo(990 - k, y + h); x.lineTo(90 - k, y + h); x.closePath(); x.fill(); };
   const fit = (s, max, size, font) => { do { x.font = font.replace('#', size); size -= 2; } while (x.measureText(s).width > max && size > 14); };
   x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(90, 60, 900, 434, 22); x.fill();

@@ -364,8 +364,8 @@
     }
     finishLeague() { // the regular season. If somebody in the room made the playoffs, they play them round by round
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach }) => ({ id, name, tn, tc, bot, human, roster, sys, coach }));
-      const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired());
-      const all = [...s.players, ...ai], rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playLeague(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, pl, mx: 1 };
+      const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai];
+      const rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playLeague(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, pl, mx: 1 };
       s.results = { at: this.now() + 1200, lg }; s.deadline = null;
       if (set.moves !== false && this.alive(0).length) { s.phase = 'po'; s.po = { r: 0, mv: {}, at: s.results.at + TIME.race + TIME.gap }; lg.rt = []; s.deadline = this.poDl(s.po.at); } else this.endLeague();
     }
