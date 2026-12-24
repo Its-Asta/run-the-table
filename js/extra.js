@@ -7,6 +7,16 @@
   const teamAt = (lg, i) => { const pl = lg.pl; return i < pl.length ? pl[i] : lg.ai[i - pl.length]; }, five = t => SLOTS.map(x => P[t.roster[x]]);
   const share = (t, cap = 100, pow = .7) => Math.min(1, cap / five(t).reduce((a, p) => a + p.pts, 0)) ** pow;   // five scorers can't all get their usual shots
   const value = x => x.pts + .7 * x.reb + 1.1 * x.ast + 1.7 * (x.stl + x.blk), f1 = x => x.toFixed(1), plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+  /* ---------- awards ---------- */
+  function awards(lg, col) {
+    const w = table(lg.days).w, r = rng(hash(lg.days) * 7 + 1), all = [];
+    for (let i = 0; i < 16; i++) { const t = teamAt(lg, i), k = share(t); five(t).forEach(p => { const v = () => .94 + .12 * r(); all.push({ i, p, pts: p.pts * k * v(), reb: p.reb * v(), ast: p.ast * v(), stl: p.stl * v(), blk: p.blk * v() }); }); }
+    const top = f => all.reduce((a, b) => f(b) > f(a) ? b : a), line = x => `${f1(x.pts)} pts, ${f1(x.reb)} reb, ${f1(x.ast)} ast`, m = top(x => value(x) + w[x.i] * .32), s = top(x => x.pts), d = top(x => x.stl * 2 + x.blk * 1.7 + x.reb * .22 + w[x.i] * .05), out = [[col ? 'Player of the Year' : 'MVP', m, line(m)]];
+    if (lg.po.length === 7) { const g = games(lg, 6, col), c = won(lg.po[6]), sum = {}; g.forEach(x => x.lines.filter(l => l.i === c).forEach(l => { const q = sum[l.p.id] ||= { i: c, p: l.p, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0 }; ['pts', 'reb', 'ast', 'stl', 'blk'].forEach(k => q[k] += l[k] / g.length); })); const b = Object.values(sum).sort((a, z) => value(z) - value(a))[0]; out.push([col ? 'Best player of the final' : 'Finals MVP', b, line(b)]); }
+    out.push(['Top scorer', s, f1(s.pts) + ' points a game'], ['Best defender', d, `${f1(d.stl)} steals, ${f1(d.blk)} blocks`]); return out;
+  }
+  /* ---------- playoff box scores ---------- */
   function games(lg, k, col) { // every game of playoff series k, with a line for all ten starters
     const m = lg.po[k], r = rng(hash(lg.days.slice(k * 9) + m.a + '.' + m.b) * 13 + k), A = teamAt(lg, m.a), B = teamAt(lg, m.b);
     return [...m.g].map(x => {
@@ -58,5 +68,5 @@
     return { head, sum, good: good.slice(0, 5), bad: bad.slice(0, 5), tips };
   }
   function moveName(lg, m, k) { const v = m.m[k], o = teamAt(lg, k ? m.a : m.b); return v === 1 ? `Doubling ${short(five(o).sort((a, b) => b.pts - a.pts || a.id - b.id)[0].name)}` : v === 2 ? 'Slowing it down' : `Switching to ${SYSTEMS[v - 10].n}`; }
-  window.Extra = { games, moment, report, moveName, teamAt, expWins, short };
+  window.Extra = { awards, games, moment, report, moveName, teamAt, expWins, short };
 })();
