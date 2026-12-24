@@ -56,11 +56,12 @@
 
   /* ---------- settings form ---------- */
   const seg = (k, opts, cur, dis) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${k}" data-v='${JSON.stringify(v)}' aria-pressed="${JSON.stringify(v) === JSON.stringify(cur)}" ${dis ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
+  const MODEI = { nba: '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#e0601a"/><path d="M3 20h34M20 3v34M8 8c8 7 8 17 0 24M32 8c-8 7-8 17 0 24" stroke="#0c1330" stroke-width="2.4" fill="none"/></svg>', col: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 3v34" stroke="#b4c0e8" stroke-width="4" stroke-linecap="round"/><path d="M9 7l29 9-29 10z" fill="#e5352b"/><path d="M14 12.5v8M19 14v5" stroke="#f5f7ff" stroke-width="2.6"/></svg>', star: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2l5.4 11.6 12.6 1.5-9.3 8.7 2.4 12.6L20 30.2 8.9 36.4l2.4-12.6L2 15.1l12.6-1.5z" fill="#ffc247"/><path d="M20 2l3.9 13.500L20 20zM20 20l9 16.4L20 30.2z" fill="#0c133033"/></svg>' };
   const RULES = ['stats', 'respins', 'timer', 'ban', 'steal', 'tank', 'dupes'];
   const presetOf = s => Object.keys(PRESETS).find(k => { const t = { ...DEFAULTS, ...PRESETS[k] }; return RULES.every(r => t[r] === s[r]); });
   function form(s, solo) {
     const o = (t, d, body) => `<div class="opt"><b>${t}<span>${d}</span></b>${body}</div>`, yn = [[false, 'Off'], [true, 'On']], er = s.eras || [];
-    return o('Players', '', seg('mode', Object.entries(MODES), s.mode)) +
+    return o('Players', '', seg('mode', Object.entries(MODES).map(([k, v]) => [k, MODEI[k] + v]), s.mode)) +
       o('Style', { Classic: 'the normal rules', 'Ball Knowledge': 'no stats shown', 'No Mercy': 'no stats, no respins, 15 seconds', Chaos: 'bans, steals and unlimited respins', Tank: 'worst record wins' }[presetOf(s)] || 'your own mix', `<div class="seg">${Object.keys(PRESETS).map(k => `<button data-preset="${k}" aria-pressed="${presetOf(s) === k}">${k}</button>`).join('')}</div>`) +
       (solo ? o('Bots', '', seg('bots', [[1, '1'], [3, '3'], [5, '5'], [7, '7']], bots)) : '') +
       o('Eras', er.length ? '' : 'all of them', `<div class="seg">${erasFor(s.mode).map(e => `<button data-era="${e}" aria-pressed="${er.includes(e)}">${eraLabel(e)}</button>`).join('')}</div>`) +
@@ -94,7 +95,7 @@
   function news(s) {
     if (!s.log.length) A.seen = 0;
     s.log.filter(l => l.n > A.seen).forEach(l => {
-      A.seen = l.n; if (l.k === 'hire') { if (!isMe(l.u)) toast(`${nameOf(s, l.u)} hired ${COACH[l.a].name}`); return; } const p = P[l.a]; if (!p) return;
+      A.seen = l.n; if (l.k === 'hire') { if (!isMe(l.u) && mine(s) && !mine(s).coach && mine(s).cs?.c.includes(l.a)) toast(`${nameOf(s, l.u)} hired ${COACH[l.a].name}`); return; } const p = P[l.a]; if (!p) return;
       if (l.k === 'steal') { SFX.steal(); toast(`${nameOf(s, l.u)} stole ${p.name} from ${isMe(l.b) ? 'you' : nameOf(s, l.b)}`, isMe(l.b)); }
       else if (l.k === 'ban' && !isMe(l.u)) toast(`${nameOf(s, l.u)} banned ${p.name}`);
       else if (l.k === 'pick' && !isMe(l.u)) { const m = mine(s), mySpin = m?.spin && comboOf(s.settings.mode, m.spin.t, m.spin.e); if (mySpin && !s.settings.dupes && mySpin.ids.some(i => P[i].person === p.person)) { SFX.taken(); toast(`${nameOf(s, l.u)} just took ${p.name}`, true); } }
@@ -102,20 +103,21 @@
   }
 
   /* ---------- lobby ---------- */
-  function lobby() { colors(); app.innerHTML = `<div class="page">${top('Room', 'leave')}<div><div class="code">${esc(room.s.code)}</div></div><div class="row"><button class="btn grow" data-act="copy">Copy invite link</button><button class="btn go grow" data-act="invite">Invite friends</button></div><div><h3 id="pc"></h3><div class="people" id="people"></div></div><div class="stack" id="form" style="gap:20px"></div><div id="start"></div></div>`; }
+  function lobby() { colors(); app.innerHTML = `<div class="page">${top('Room', 'leave')}<div class="code" role="img" aria-label="Room code ${esc(room.s.code)}">${[...String(room.s.code)].map(c => `<span>${esc(c)}</span>`).join('')}</div><div class="row"><button class="btn grow" data-act="copy">Copy invite link</button><button class="btn go grow" data-act="invite">Invite friends</button></div><div class="stack"><h3 id="pc"></h3><div class="seats" id="seats"></div><div class="people" id="people"></div></div><div class="stack" id="form" style="gap:20px"></div><div id="start"></div></div>`; }
   function paintLobby(s) {
-    const host = s.host === room.me; paint('pc', `${s.players.length} of 8 players`);
-    paint('people', [...s.players, ...s.watchers.map(w => ({ ...w, w: 1 }))].map(p => `<div><i class="${p.away ? 'off' : 'on'}"></i><b class="grow">${esc(p.name)}${isMe(p.id) ? ' <span class="dim">(you)</span>' : ''}</b><span class="dim small">${p.id === s.host ? 'Host' : p.guest ? 'Guest' : ''}${s.tally[p.id] ? ` ${s.tally[p.id]} won` : ''}</span>${host && !isMe(p.id) ? `<button class="btn sm bad line" data-act="kick" data-id="${esc(p.id)}">Remove</button>` : ''}</div>`).join(''));
+    const host = s.host === room.me; paint('pc', `${s.players.length} of 8 players`); paint('seats', Array.from({ length: 8 }, (_, i) => s.players[i] ? ava(s.players[i].name, s.players[i].id) : '<span></span>').join(''));
+    paint('people', [...s.players, ...s.watchers.map(w => ({ ...w, w: 1 }))].map(p => `<div>${ava(p.name, p.id, p.away ? 'off' : 'on')}<b class="grow">${esc(p.name)}${isMe(p.id) ? ' <span class="dim">(you)</span>' : ''}</b><span class="dim small">${p.id === s.host ? 'Host' : p.guest ? 'Guest' : ''}${s.tally[p.id] ? ` ${s.tally[p.id]} won` : ''}</span>${host && !isMe(p.id) ? `<button class="btn sm bad line" data-act="kick" data-id="${esc(p.id)}">Remove</button>` : ''}</div>`).join(''));
+    s.players.forEach((p, i) => { if (fresh('seat', s.game + p.id)) { pop($$('#seats>*')[i], 300); pop($$('#people .av')[i], 380); if (!isMe(p.id)) SFX.join(); } });
     paint('form', host ? form(s.settings) : `<p>${esc(summary(s.settings))}</p>`);
-    paint('start', host ? `<button class="btn go" style="width:100%" data-act="start" ${s.players.length < 2 ? 'disabled' : ''}>${s.players.length < 2 ? 'Waiting for one more player' : 'Tip off'}</button>` : `<p class="dim" style="text-align:center">${drib}<p style="padding-top:8px"><b>Waiting for ${esc(nameOf(s, s.host))} to start</p>`);
+    paint('start', host ? `<button class="btn go" style="width:100%" data-act="start" ${s.players.length < 2 ? 'disabled' : ''}>${s.players.length < 2 ? 'Waiting for one more player' : 'Tip off'}</button>` : `<div style="text-align:center">${drib}<p style="padding-top:8px"><b>Waiting for ${esc(nameOf(s, s.host))} to start</b></p></div>`);
   }
 
   /* ---------- ban ---------- */
   function banView(s) { colors(); A.q = ''; app.innerHTML = `<div class="page"><div class="top" style="margin:0"><h2>Ban one player</h2><span class="led clock" id="clock"></span></div><p>Nobody can draft him this game, on any team.</p><input type="text" id="q" placeholder="Search players" autocomplete="off" aria-label="Search players"><div id="bl" class="people"></div><div id="bw"></div></div>`; }
   function paintBan(s) {
     const m = mine(s), done = !m || m.ban !== undefined;
-    paint('bw', (done ? `<p class="dim">Waiting for ${esc(s.players.filter(p => p.ban === undefined).map(p => p.name).join(', '))}</p>` : '<button class="btn line" style="width:100%" data-act="ban" data-id="0">Skip my ban</button>') + skipBtns(s, p => p.ban === undefined));
-    if (done) { $('#q').hidden = true; paint('bl', s.players.map(p => `<div><b class="grow">${esc(p.name)}</b><span>${p.ban === undefined ? '<span class="dim">Choosing</span>' : p.ban ? esc(P[p.ban].name) : '<span class="dim">No ban</span>'}</span></div>`).join('')); return; }
+    paint('bw', (done ? `<p style="text-align:center;font-weight:700">Waiting for ${esc(s.players.filter(p => p.ban === undefined).map(p => p.name).join(', '))}</p>` : '<button class="btn line" style="width:100%" data-act="ban" data-id="0">Skip my ban</button>') + skipBtns(s, p => p.ban === undefined));
+    if (done) { $('#q').hidden = true; paint('bl', s.players.map(p => `<div>${ava(p.name, p.id)}<b class="grow">${esc(p.name)}</b><span>${p.ban === undefined ? '<span class="dim">Choosing</span>' : p.ban ? esc(P[p.ban].name) : '<span class="dim">No ban</span>'}</span></div>`).join('')); return; }
     const q = A.q.trim().toLowerCase(), seen = new Set(), er = s.settings.eras; A.pool ||= {}; const all = A.pool[s.settings.mode + er] ||= Object.values(P).filter(p => p.mode === s.settings.mode && (!er.length || er.includes(p.era))).sort((a, b) => b.ovr - a.ovr);
     paint('bl', all.filter(p => !seen.has(p.person) && (!q || p.name.toLowerCase().includes(q)) && seen.add(p.person)).slice(0, 12).map(p => { const b = s.bans.includes(p.person); return `<div><b class="grow">${esc(p.name)}</b><button class="btn sm bad line" data-act="ban" data-id="${p.id}" ${b ? 'disabled' : ''}>${b ? 'Banned' : 'Ban'}</button></div>`; }).join('') || '<p class="dim">No player with that name in this mode</p>');
   }
@@ -125,19 +127,24 @@
   const planTop = t => `<div class="top" style="margin:0"><h2>${t}</h2><span class="led clock" id="clock"></span>${soundBtn()}${icon('out', 'quit', 'Leave the game')}</div>`;
   const signed = v => (v > 0 ? '+' : '') + v;
   const verdict = v => v >= 3 ? 'Perfect match' : v >= 1 ? 'He can make it work' : v > -1 ? 'Not really his thing' : v > -3 ? 'He\'s out of his depth' : 'This is going to be ugly';
-  const waitFor = (s, need) => { const l = s.players.filter(need).map(p => p.name); return l.length ? `<p class="dim">Waiting for ${esc(l.join(', '))}</p>` : ''; };
+  const waitFor = (s, need) => { const l = s.players.filter(need).map(p => p.name); return l.length ? `<p style="text-align:center;font-weight:700">Waiting for ${esc(l.join(', '))}</p>` : ''; };
+  const PLAYS = [ // five spots, two cuts, the ball's route (a half court, 100 wide, hoop at the top)
+    ['50,55 20,46 80,46 10,24 90,24', 'M20 41L15 18M80 41L85 18', 'M50 53L50 13'], ['50,53 17,40 83,40 8,16 92,16', '', 'M8 16L17 40L50 53L83 40L92 16'], ['50,52 24,38 76,38 30,16 70,16', 'M55 54Q73 54 76 43M73 33Q76 20 70 21', 'M50 52Q24 54 24 38Q24 24 30 16Q50 30 70 16Q80 28 76 38Q74 54 50 52'], ['14,16 40,24 27,47 68,48 86,24', 'M64 46Q56 38 45 27', 'M27 47L14 16L40 24L50 11'], ['37,20 15,40 50,54 84,40 66,20', 'M80 37Q72 30 69 25', 'M15 40L37 20L49 11'],
+    ['34,22 50,27 66,22 41,41 59,41', '', 'M50 57L50 50L34 54L50 57', 1], ['22,52 42,44 58,44 78,52 50,24', 'M27 53L41 56M73 53L59 56', 'M50 57L43 45L50 13', 1], ['50,44 8,16 92,16 12,42 88,42', '', 'M50 44Q70 34 52 12']];
+  const playSVG = (i, run) => { const [pts, cuts, ball, d] = PLAYS[i], q = pts.split(' ').map(x => x.split(',')); return `<svg viewBox="0 0 100 62" aria-hidden="true"><path d="M36 0h28v29H36z" fill="#c5472b"/><g fill="none" stroke="#eef2ff" stroke-opacity=".85" stroke-width="1.3"><path d="M36 0v29h28V0M39 29a11 11 0 0022 0M7 0v11C11 52 89 52 93 11V0M45 5h10"/><circle cx="50" cy="8.6" r="2.6"/></g><path d="${ball}" fill="none" stroke="#ffc247" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray=".1 3.8"/>${cuts ? `<path d="${cuts}" fill="none" stroke="#f5f7ff" stroke-width="1.7" stroke-linecap="round"/>` : ''}${q.map(([x, y], k) => d ? `<path d="M${x - 3.2} ${y - 3.2}l6.4 6.4m0-6.4l-6.4 6.4" stroke="#f5f7ff" stroke-width="2.4" stroke-linecap="round"/>` : `<circle cx="${x}" cy="${y}" r="${i === 7 && !k ? 5.6 : 3.7}" fill="${i === 7 && !k ? '#ffc247' : '#0c1330'}" stroke="#f5f7ff" stroke-width="1.7"/>`).join('')}<circle r="3.2" fill="#ff8a34" stroke="#0c1330" stroke-width="1.2" ${run && !calm ? `><animateMotion dur="1.7s" repeatCount="indefinite" path="${ball}"/></circle>` : `transform="translate(${ball.slice(1).split(/[LQ]/)[0]})"/>`}</svg>`; };
   function systemView() { colors(); A.pick = null; app.innerHTML = `<div class="page">${planTop('Pick a system')}<p>Each one asks your five for three things. Hit them for a boost, miss them and you pay for it.</p><div id="sl"></div><div id="sw" class="stick"></div></div>`; }
   function paintSystem(s) {
     const m = mine(s), done = !m || m.sys !== undefined && m.sys !== null, none = p => p.sys === undefined || p.sys === null;
-    if (done) { paint('sl', `<div class="people">${s.players.map(p => `<div><b class="grow">${isMe(p.id) ? 'You' : esc(p.name)}</b><span class="${none(p) ? 'dim' : ''}">${none(p) ? 'Choosing' : SYSTEMS[p.sys].n}</span></div>`).join('')}</div>`); return paint('sw', waitFor(s, none) + skipBtns(s, none)); }
-    paint('sl', `<div class="sys">${SYSTEMS.map((x, i) => `<button data-act="sys" data-id="${i}" aria-pressed="${A.pick === i}"><b>${x.n}</b>${asks({}, i, s.settings.mode).map(a => `<span>${askText(a)}</span>`).join('')}</button>`).join('')}</div>`);
-    paint('sw', A.pick == null ? '<p class="dim">Tap one to choose it</p>' : `<p>${SYSTEMS[A.pick].d}.</p><button class="btn go" data-act="sys-go">Run ${SYSTEMS[A.pick].n}</button>`);
+    if (done) { paint('sl', `${s.players.some(none) ? drib : ''}<div class="people" style="margin-top:14px">${s.players.map(p => `<div>${ava(p.name, p.id)}<b class="grow">${isMe(p.id) ? 'You' : esc(p.name)}</b><span class="${none(p) ? 'dim' : ''}">${none(p) ? 'Choosing' : SYSTEMS[p.sys].n}</span></div>`).join('')}</div>`); return paint('sw', waitFor(s, none) + skipBtns(s, none)); }
+    paint('sl', `<div class="sys">${SYSTEMS.map((x, i) => `<button data-act="sys" data-id="${i}" aria-pressed="${A.pick === i}">${playSVG(i, A.pick === i)}<b>${x.n}</b>${asks({}, i, s.settings.mode).map(a => `<span>${askText(a)}</span>`).join('')}</button>`).join('')}</div>`);
+    if (fresh('sy', s.game)) deal($$('.sys button'), 45);
+    paint('sw', A.pick == null ? '' : `<p>${SYSTEMS[A.pick].d}.</p><button class="btn go" data-act="sys-go">Run ${SYSTEMS[A.pick].n}</button>`);
   }
   function coachView() { colors(); A.cKey = null; A.cAnim = 0; app.innerHTML = `<div class="page">${planTop('Hire a coach')}<p id="cp"></p><div class="board" id="cb" style="margin:0"></div><div id="cl"></div><div id="cw"></div></div>`; }
   function paintCoach(s) {
     const m = mine(s), hide = !s.settings.stats, free = c => s.settings.dupes || !s.players.some(p => p.coach === c), none = p => !p.coach;
     paint('cp', !m ? 'You\'re watching. You\'ll be in the next game.' : `You're running <b>${SYSTEMS[m.sys].n}</b>. ${m.coach ? '' : 'The coaches you land on could know anything.'}`);
-    const all = s.players.some(p => p.coach) ? `<div class="people">${s.players.filter(p => p.coach).map(p => { const v = coachBoost(COACH[p.coach].rate[p.sys]); return `<div><span class="grow"><b>${isMe(p.id) ? 'You' : esc(p.name)}</b><br><span class="dim small">${esc(COACH[p.coach].name)} running ${SYSTEMS[p.sys].n}</span></span>${hide ? '' : `<b class="${v < 0 ? 'neg' : ''}">${signed(v)}</b>`}</div>`; }).join('')}</div>` : '';
+    const all = s.players.some(p => p.coach) ? `<div class="people">${s.players.filter(p => p.coach).map(p => { const v = coachBoost(COACH[p.coach].rate[p.sys]); return `<div>${ava(p.name, p.id)}<span class="grow"><b>${isMe(p.id) ? 'You' : esc(p.name)}</b><br><span class="dim small">${esc(COACH[p.coach].name)} running ${SYSTEMS[p.sys].n}</span></span>${hide ? '' : `<b class="${v < 0 ? 'neg' : ''}">${signed(v)}</b>`}</div>`; }).join('')}</div>` : '';
     if (!m || m.coach) {
       if (m) { const c = COACH[m.coach], q = c.rate[m.sys], v = coachBoost(q); paint('cb', `<div class="reel ${v < 0 ? 'badfit' : ''}" style="height:auto;padding:16px 10px"><span>${esc(c.name)}</span></div>${hide ? '' : `<span class="${v >= 1 ? 'ha' : v < 0 ? 'sa' : ''}">${drib}</span>`}<p style="text-align:center">${hide ? 'You find out how well he fits at the end.' : `<b>${verdict(v)}.</b> He's ${q} out of 100 at ${SYSTEMS[m.sys].n}, so your team gets <b class="${v < 0 ? 'neg' : ''}">${signed(v)}</b>.`}</p>`); } else $('#cb').hidden = true;
       paint('cl', all); return paint('cw', waitFor(s, none) + skipBtns(s, none));
