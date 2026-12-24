@@ -21,9 +21,12 @@
   const tile = n => { const x = esc(short(n)); return x.length > 11 ? `<small class="tiny">${x}</small>` : x; };
   const busy = new Set();
   async function run(key, f) { if (busy.has(key)) return; busy.add(key); try { return await f(); } catch (e) { if (e.message === 'TAKEN' || e.message === 'HIRED') { SFX.taken(); toast(e.message === 'HIRED' ? 'Too late, someone just hired him' : 'Too late, he just got taken. Pick again!', true); } else toast(e.message, true); } finally { busy.delete(key); } }
+
   let room = null, view = '', A = {}, settings = { ...DEFAULTS, ...store.get('settings', {}) }, bots = store.get('bots', 3);
   const me = () => Net.user?.name ? { id: Net.user.id, name: Net.user.name } : { id: 'me', name: store.get('name', 'You') };
   const today = () => new Date().toISOString().slice(0, 10);   // the daily challenge flips at midnight UTC for everyone
+
+  /* ---------- home ---------- */
   const scene = $('.scene').outerHTML;   // drawn once in index.html so it shows before any script loads
   function home() {
     room = null; view = 'home'; closeSheet(); colors(app, null); store.set('room', null); const u = Net.user, box = Net.box, invites = box.requests || 0;
@@ -34,6 +37,8 @@
       <button class="btn" data-act="daily">Daily${mine?.w != null ? ` <span class="dim">${mine.w}-${82 - mine.w}</span>` : ''}</button><button class="btn" data-act="friends">Friends${invites ? ` <span class="dot">${invites}</span>` : ''}</button></div></div>`;
   }
   const HELP = `<div class="row"><h2 class="grow">How to play</h2>${icon('x', 'close', 'Close')}</div><div class="stack"><p><b>Choose a system</b> to run, like Motion or Post-Centric. Each one asks your team for three things, like 4 shooters or 46+ points inside. Hit them for a boost, miss them and you pay.</p><p><b>Spin for a coach.</b> You land on an era and see four coaches with the systems they know. His card lists every system he makes better. If yours isn't on it, he makes your team worse.</p><p><b>Spin.</b> You land on a random team and era. Everyone spins their own.</p><p><b>Draft.</b> Pick one player from that team for an open spot. Five rounds, one player at each position. Tap two spots on the court to swap players.</p><p><b>Once a player is drafted, he's gone</b> for the whole room, from every team and era.</p><p><b>Fit.</b> Every player gets a grade from A to F for your system.</p><p><b>Respin.</b> You get one team respin, one era respin and one coach respin per game. If nobody left fits your lineup, the next spin is free.</p><p><b>Win.</b> Everyone joins a 16-team league. The other teams are real squads like the 1990s Bulls, built from players nobody drafted. You play 82 games, 5 or 6 against each team, and the top 8 go to best-of-7 playoffs. The host can switch to a simple best-record season, or turn the luck down or off.</p><p><b>Build a team, not just a list of scorers.</b> You get a boost for things like a playmaker, a shot blocker or 4 shooters. You lose points for no spacing, being too small, or five players who all need the ball. Tap any bonus on the results screen to see what it means.</p><p class="dim small">Stats are a player's best season for that team in that era. Steals and blocks weren't counted before 1973-74, so older players show an estimate marked with ~.</p></div>`;
+
+  /* ---------- settings form ---------- */
   const seg = (k, opts, cur, dis) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${k}" data-v='${JSON.stringify(v)}' aria-pressed="${JSON.stringify(v) === JSON.stringify(cur)}" ${dis ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
   const RULES = ['stats', 'respins', 'timer', 'ban', 'steal', 'tank', 'dupes'];
   const presetOf = s => Object.keys(PRESETS).find(k => { const t = { ...DEFAULTS, ...PRESETS[k] }; return RULES.every(r => t[r] === s[r]); });
@@ -54,6 +59,8 @@
     const cur = room && !room.solo ? room.s.settings : settings, next = { ...cur, ...ch }; if (ch.mode && ch.mode !== cur.mode) next.eras = [];
     if (room) { if (room.s.phase === 'lobby') await run('set', () => room.setSettings(next)); } else { settings = next; store.set('settings', settings); $('#form').innerHTML = form(settings, A.solo); }
   }
+
+  /* ---------- room plumbing ---------- */
   function enter(r) {
     room = r; A = { seen: r.s.log.at(-1)?.n || 0, sel: null, anim: 0, spinKey: '', roundBeep: 0 }; view = '';
     if (!r.solo) { store.set('room', r.s.code); r.reacts = flyReact; r.gone = () => { toast('That room closed or the host removed you', true); home(); }; if (history.replaceState && !preview) history.replaceState(null, '', location.pathname); }
@@ -77,6 +84,8 @@
       else if (l.k === 'pick' && !isMe(l.u)) { const m = mine(s), mySpin = m?.spin && comboOf(s.settings.mode, m.spin.t, m.spin.e); if (mySpin && !s.settings.dupes && mySpin.ids.some(i => P[i].person === p.person)) { SFX.taken(); toast(`${nameOf(s, l.u)} just took ${p.name}`, true); } }
     });
   }
+
+  /* ---------- lobby ---------- */
   function lobby() { colors(app, null); app.innerHTML = `<div class="page">${top('Room', 'leave')}<div><div class="code">${esc(room.s.code)}</div></div><div class="row"><button class="btn grow" data-act="copy">Copy invite link</button><button class="btn go grow" data-act="invite">Invite friends</button></div><div><h3 id="pc"></h3><div class="people" id="people"></div></div><div class="stack" id="form" style="gap:20px"></div><div id="start"></div></div>`; }
   function paintLobby(s) {
     const host = s.host === room.me; paint('pc', `${s.players.length} of 8 players`);
@@ -84,6 +93,8 @@
     paint('form', host ? form(s.settings) : `<p>${esc(summary(s.settings))}</p>`);
     paint('start', host ? `<button class="btn go" style="width:100%" data-act="start" ${s.players.length < 2 ? 'disabled' : ''}>${s.players.length < 2 ? 'Waiting for one more player' : 'Tip off'}</button>` : `<p class="dim" style="text-align:center">Waiting for ${esc(nameOf(s, s.host))} to start</p>`);
   }
+
+  /* ---------- ban ---------- */
   function banView(s) { colors(app, null); A.q = ''; app.innerHTML = `<div class="page"><div class="top" style="margin:0"><h2>Ban one player</h2><span class="led clock" id="clock"></span></div><p>Nobody can draft him this game, on any team.</p><input type="text" id="q" placeholder="Search players" autocomplete="off" aria-label="Search players"><div id="bl" class="people"></div><div id="bw"></div></div>`; }
   function paintBan(s) {
     const m = mine(s), done = !m || m.ban !== undefined;
@@ -93,6 +104,8 @@
     paint('bl', all.filter(p => !seen.has(p.person) && (!q || p.name.toLowerCase().includes(q)) && seen.add(p.person)).slice(0, 12).map(p => { const b = s.bans.includes(p.person); return `<div><b class="grow">${esc(p.name)}</b><button class="btn sm bad line" data-act="ban" data-id="${p.id}" ${b ? 'disabled' : ''}>${b ? 'Banned' : 'Ban'}</button></div>`; }).join('') || '<p class="dim">No player with that name in this mode</p>');
   }
   const skipBtns = (s, need) => !room.solo && s.host === room.me && !s.settings.timer ? s.players.filter(p => need(p) && !isMe(p.id)).map(p => `<button class="btn sm line" style="margin-top:8px;width:100%" data-act="skip" data-id="${esc(p.id)}">Pick for ${esc(p.name)}</button>`).join('') : '';
+
+  /* ---------- system and coach ---------- */
   const planTop = t => `<div class="top" style="margin:0"><h2>${t}</h2><span class="led clock" id="clock"></span>${soundBtn()}${icon('out', 'quit', 'Leave the game')}</div>`;
   const signed = v => (v > 0 ? '+' : '') + v;
   const verdict = v => v >= 3 ? 'Perfect match' : v >= 1 ? 'He can make it work' : v > -1 ? 'Not really his thing' : v > -3 ? 'He\'s out of his depth' : 'This is going to be ugly';
@@ -128,6 +141,8 @@
     const step = () => { const e = $('#ce'); if (room !== r || !e) return clearInterval(A.reel); if (Date.now() - start >= dur) { clearInterval(A.reel); A.cAnim = 0; SFX.lock(); if (view === 'coach') paintCoach(room.s); return; } e.innerHTML = `<span>${eraLabel(er[Math.floor(Math.random() * er.length)])}</span>`; e.classList.toggle('roll', !calm); SFX.tick(); };
     step(); A.reel = setInterval(step, 85);
   }
+
+  /* ---------- draft ---------- */
   const COURT = '<svg viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#fff3e0" stroke-width="2.5" vector-effect="non-scaling-stroke" opacity=".9"><path d="M140 180V92H260V180"/><path d="M162 92a38 30 0 0176 0"/><path d="M28 180V140C40 20 360 20 372 140V180"/></g></svg>';
   const SPOT = { PG: [50, 3], SG: [84, 22], SF: [16, 22], PF: [31, 57], C: [66, 57] };
   function draftView(s) {
@@ -203,6 +218,8 @@
     const s = room.s, p = s.players.find(x => x.id === id), m = mine(s); if (!p) return; const can = m && m.steal && s.phase === 'draft' && count(m.roster) < s.round;
     sheet(`<div class="row"><h2 class="grow">${esc(p.name)}</h2>${icon('x', 'close', 'Close')}</div>${p.coach ? `<p>${SYSTEMS[p.sys].n}, coached by ${esc(COACH[p.coach].name)}</p>` : ''}${can ? '<p>Your steal card takes one of these players instead of your pick this round.</p>' : ''}<div class="people">${SLOTS.map(x => { const q = P[p.roster[x]]; if (!q) return `<div><b style="width:34px">${x}</b><span class="dim">Empty</span></div>`; const k = p.picks.find(z => z.id === q.id), ok = can && !k?.stolen && !Object.values(m.roster).some(i => P[i].person === q.person) && seat(m.roster, q.id); return `<div><b style="width:34px">${x}</b><span class="grow"><b>${esc(q.name)}</b><br><span class="dim small">${esc(q.combo.name)}, ${eraLabel(q.era)}${k?.stolen ? ', stolen' : ''}</span></span>${can ? `<button class="btn sm bad line" data-act="steal" data-id="${q.id}" data-v="${esc(p.id)}" ${ok ? '' : 'disabled'}>${ok ? 'Steal' : k?.stolen ? 'Safe' : 'No spot'}</button>` : ''}</div>`; }).join('')}</div>`);
   }
+
+  /* ---------- season reveal ---------- */
   const RACE = calm ? 1500 : 15000, TIE = calm ? 900 : 3400;
   const played = t => { const x = Math.max(0, Math.min(1, t / RACE)); return Math.floor(82 * (1 - Math.pow(1 - x, 1.55)) + .0001); };
   function raceView(s, from) {
@@ -241,6 +258,7 @@
     if (!r || !p) return ''; const lg = s.results.lg, st = strength(Object.values(p.roster), s.settings.mode, p);
     return `<div class="stand"><div class="row"><b class="grow">${isMe(p.id) ? 'You' : esc(p.name)}</b><span class="led">${r.w}-${r.l}</span></div>${extra}${s.daily || s.settings.luck === 'none' ? '' : `<p${lg ? ' class="dim"' : ''}>Expected ${Math.round(lg ? leagueExpected(s, s.players.indexOf(p)) : expected(st.s, s.settings.mode, coachShift(s.settings)))} wins, got ${r.w}</p>`}${p.coach ? `<p class="dim">${SYSTEMS[p.sys].n}, coached by ${esc(COACH[p.coach].name)}</p>` : ''}<div class="five mini" style="display:contents"><div class="mini"><div class="five">${SLOTS.map(x => { const q = P[p.roster[x]], t = teamInfo(q.mode, q.team); return `<span class="f" style="--c:${t.c1};--f:${lum(t.c1) > .62 ? '#15110f' : '#fff'}">${tile(q.name)}<b>${Math.round(q.ovr)}</b></span>`; }).join('')}</div></div></div><div class="fit">${st.notes.map(n => `<button data-act="styles" data-id="${esc(p.id)}" class="${n[0] < 0 ? 'm' : ''}">${n[1]} ${n[0] > 0 ? '+' : ''}${n[0]}</button>`).join('') || '<span class="dim">No team bonuses</span>'}<span>Team rating ${r.s.toFixed(1)}</span></div></div>`;
   }
+  /* ---------- league ---------- */
   const PO = calm ? 900 : 6500, PO0 = RACE + 1400, LG_END = PO0 + 3 * PO + 900, ROUND = ['First round', 'Semifinals', 'Final'];
   const aiName = t => (t.e === 'LEG' ? t.n + ' Legends' : eraLabel(t.e) + ' ' + t.n), ai = (s, i) => { const t = s.results.lg.ai[i - s.players.length]; return { ...t, n: comboOf(s.settings.mode, t.t, t.e).short }; };
   const tName = (s, i) => i < s.players.length ? (isMe(s.players[i].id) ? 'You' : s.players[i].name) : aiName(ai(s, i));
@@ -314,6 +332,8 @@
     let can = false; try { can = !preview && navigator.canShare?.({ files: [new File([blob], 'run-the-table.png', { type: 'image/png' })] }); } catch { }
     sheet(`<div class="row"><h2 class="grow">Your result</h2>${icon('x', 'close', 'Close')}</div><img src="${URL.createObjectURL(blob)}" alt="Result card: ${r.w}-${r.l}" style="width:100%;max-height:56dvh;object-fit:contain">${can ? '<button class="btn go" data-act="share-file">Share</button>' : ''}${preview ? '<p class="dim">Press and hold the picture to save it, or take a screenshot.</p>' : `<a class="btn" download="run-the-table.png" href="${URL.createObjectURL(blob)}">Save picture</a>`}`);
   }
+
+  /* ---------- daily ---------- */
   const dailyLine = r => r.l === 0 ? 'You ran the table' : r.w >= 70 ? 'What a season' : r.w >= 55 ? 'Solid season' : r.w >= 41 ? 'Winning record' : 'Rough season';
   async function openDaily() {
     const d = today(), saved = store.get('daily.' + d, {}), info = daily(d); let mineRow = null;
@@ -331,6 +351,8 @@
     const el = $('#dboard'); if (!el) return; if (!Net.ready || !Net.user || Net.user.guest) { el.innerHTML = `<p class="dim">${Net.ready ? 'Sign in to put your score on the leaderboard.' : 'The leaderboard switches on once online play is set up.'}</p>`; return; }
     try { const b = await Net.rpc('daily_board', { d: today() }); el.innerHTML = `<h3 style="margin-bottom:6px">Today's leaderboard</h3><table>${b.top.map(x => `<tr class="${x.me ? 'me' : ''}"><td>${x.rank}</td><td><b>${esc(x.name)}</b>${x.friend ? ' <span class="dim small">friend</span>' : ''}</td><td class="led">${x.w}-${82 - x.w}</td></tr>`).join('')}</table>`; } catch (e) { el.innerHTML = `<p class="dim">${esc(e.message)}</p>`; }
   }
+
+  /* ---------- account, friends, profile ---------- */
   const BADGES = { first_win: ['First win', 'Finish top of your room'], ring: ['League champion', 'Win the title in a league with friends'], perfect: ['Ran the table', 'Go 82-0'], seventy: ['70 club', 'Win 70 or more games'], no_stars: ['Role players', 'Win with no All-Stars'], full_house: ['Beat the room', 'Win a full 8-player game'], tank: ['Tank commander', 'Win in tank mode'], winless: ['Rock bottom', 'Go 0-82 in tank mode'], thief: ['Thief', 'Win with a stolen player'], photo: ['Photo finish', 'Win on a tiebreaker'], misfit: ['Against the grain', 'Win with a coach who is wrong for your system'], old_school: ['Old school', 'Win with nobody after the 1980s'], ten_wins: ['Dynasty', 'Win 10 games'] };
   const notReady = () => sheet(`<div class="row"><h2 class="grow">Online play isn't on yet</h2>${icon('x', 'close', 'Close')}</div><p>${preview ? 'This is the preview, so rooms, friends and accounts are switched off. They work on your own site after the Supabase setup.' : 'Whoever runs this site still has to connect Supabase. The steps are in the README.'}</p><button class="btn go" data-act="solo">Play solo vs bots</button>`);
   function auth(tab = 'in', next) {
@@ -339,6 +361,16 @@
       ${tab === 'up' || tab === 'name' ? f('f-user', 'Username', 'text', 'username', 'maxlength="16" autocapitalize="none"') : ''}${tab === 'guest' ? f('f-user', 'Your name', 'text', 'nickname', 'maxlength="14"') : ''}${['in', 'up', 'forgot'].includes(tab) ? f('f-email', 'Email', 'email', 'email') : ''}${['in', 'up', 'pw'].includes(tab) ? f('f-pass', 'Password', 'password', tab === 'in' ? 'current-password' : 'new-password', 'minlength="6"') : ''}
       ${tab === 'up' ? '<p class="dim small">Friends find you by your username. Your email stays private.</p>' : ''}<button class="btn go">${{ in: 'Sign in', up: 'Create account', guest: 'Join', forgot: 'Send reset email', name: 'Save username', pw: 'Save password' }[tab]}</button></form>
       ${tab === 'in' ? '<button class="btn line" data-act="auth" data-t="up">Create an account</button><button class="btn line sm" data-act="auth" data-t="forgot">Forgot password</button>' : tab === 'up' || tab === 'forgot' ? '<button class="btn line" data-act="auth" data-t="in">I have an account</button>' : tab === 'guest' ? '<button class="btn line" data-act="auth" data-t="up">Create an account instead</button>' : ''}`);
+  }
+  async function submitForm(kind, f) {
+    const v = id => $('#' + id, f)?.value.trim();
+    await run('form', async () => {
+      if (kind === 'join') { const c = v('f-code').toUpperCase(); if (c.length !== 5) throw Error('Room codes have 5 letters'); return joinCode(c); }
+      if (kind === 'friend') { toast(await Net.rpc('friend_request', { name: v('f-friend') })); f.reset(); return friends(); }
+      if (kind === 'forgot') { await Net.forgot(v('f-email')); closeSheet(); return toast('Reset email sent'); }
+      if (kind === 'in') await Net.signIn(v('f-email'), $('#f-pass', f).value); if (kind === 'up') await Net.signUp(v('f-user'), v('f-email'), $('#f-pass', f).value); if (kind === 'guest') await Net.guest(v('f-user')); if (kind === 'name') await Net.setName(v('f-user')); if (kind === 'pw') await Net.newPassword($('#f-pass', f).value);
+      if (Net.user && !Net.user.name) return auth('name'); closeSheet(); const n = A.next; A.next = null; if (n) n(); else home();
+    });
   }
   const needUser = (next, guestOk) => { if (!Net.ready) return notReady(); if (Net.user?.name && (guestOk || !Net.user.guest)) return next(); auth(Net.user && !Net.user.name ? 'name' : guestOk ? 'guest' : 'in', next); };
   const joinCode = code => needUser(() => run('join', async () => { const r = await Net.join(code); closeSheet(); enter(r); }), true);
@@ -357,6 +389,8 @@
     app.innerHTML = `<div class="page">${top(esc(d.name), who ? 'friends' : 'home')}<div class="nums">${n(d.games, 'Games')}${n(d.wins, 'Wins')}${n(d.best, 'Best season')}${n(d.avg && Math.round(d.avg), 'Average')}</div>${d.fav && P[d.fav.id] ? `<p><b>Most drafted:</b> ${esc(P[d.fav.id].name)}, ${d.fav.n} ${d.fav.n === 1 ? 'time' : 'times'}</p>` : ''}
       ${d.versus.length ? `<div><h3>Against friends</h3><table>${d.versus.map(v => `<tr><td><b>${esc(v.name)}</b></td><td>${v.w} won, ${v.l} lost</td></tr>`).join('')}</table></div>` : ''}<div><h3 style="margin-bottom:10px">Badges</h3><div class="badges">${Object.entries(BADGES).map(([k, b]) => `<div class="${d.badges.includes(k) ? '' : 'no'}"><b>${b[0]}</b>${b[1]}</div>`).join('')}</div></div><p class="dim small">Only games against other people count here, not bots.</p>${who ? '' : '<button class="btn line" data-act="signout">Sign out</button>'}</div>`;
   }
+
+  /* ---------- clicks ---------- */
   const copyLink = async () => { const link = location.origin + location.pathname + '?room=' + room.s.code; try { if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'Run The Table', text: 'Join my room: ' + room.s.code, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast('Send them this code: ' + room.s.code); } };
   const doPick = (id, l) => run('pick', async () => { await room.pick(id, l); SFX.pick(); A.sel = null; });
   const ACT = {
@@ -391,4 +425,25 @@
     if (b.dataset.era) { const cur = (room ? room.s.settings : settings), er = cur.eras.includes(b.dataset.era) ? cur.eras.filter(x => x !== b.dataset.era) : [...cur.eras, b.dataset.era]; return void changeSetting({ eras: er.length === erasFor(cur.mode).length ? [] : er }); }
     const f = ACT[b.dataset.act]; if (f) f(b);
   });
+  document.addEventListener('submit', e => { const f = e.target.closest('form'); e.preventDefault(); if (f?.dataset.form) submitForm(f.dataset.form, f); });
+  document.addEventListener('input', e => { if (e.target.id === 'q') { A.q = e.target.value; paintBan(room.s); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+  setInterval(() => { // clock
+    if (!room) return; if (room.lost !== A.lost) { A.lost = room.lost; if (room.lost) toast('Connection lost. Trying to get you back in.', true); else if (room.lost === false && A.wasLost) toast('You\'re back'); A.wasLost = room.lost; } const c = $('#clock'), d = room.s.deadline; if (!c) return; if (!d) { c.textContent = ''; return; }
+    const left = Math.max(0, Math.min(room.s.settings.steal ? 99 : room.s.settings.timer, Math.ceil((d - room.now()) / 1000))), m = mine(room.s), act = m && (view === 'ban' ? m.ban === undefined : view === 'system' ? m.sys == null : view === 'coach' ? !m.coach : count(m.roster) < room.s.round); if (c.textContent !== String(left)) { c.textContent = left; c.classList.toggle('hot', left <= 5); if (act && left <= 5 && left) SFX.clock(); if (act && !left && A.bz !== room.s.game + view + room.s.round) { A.bz = room.s.game + view + room.s.round; SFX.buzzer(); } }
+  }, 150);
+
+  /* ---------- start ---------- */
+  if (Net.ready) {
+    Net.onRecovery = () => auth('pw', null); const shown = new Set();
+    Net.onInbox = b => { if (view === 'home') { const d = $('[data-act=friends] .dot'); if ((d ? +d.textContent : 0) !== b.requests) home(); } b.invites.filter(i => !shown.has(i.id) && room?.s.code !== i.code).forEach(i => { shown.add(i.id); SFX.pick(); const d = document.createElement('div'); d.className = 'invite'; d.innerHTML = `<span>${esc(i.from)} invited you to ${MODES[i.mode]}</span><button class="btn sm" data-act="join-invite" data-c="${esc(i.code)}">Join</button><button class="icon" data-act="no-invite" data-id="${i.id}" aria-label="Dismiss" style="width:36px"><svg viewBox="0 0 24 24">${ICON.x}</svg></button>`; $('#toasts').append(d); setTimeout(() => d.remove(), 60000); }); };
+  }
+  window.__last = store.get('room', null); home(); window.__ready = performance.now();
+  (async () => {
+    const code = new URLSearchParams(location.search).get('room'), last = store.get('room', null); const back = window.__last ?? last;
+    try { await Net.boot(); } catch (e) { toast(e.message, true); } if (view === 'home') home(); if (!Net.ready) return;
+    if (code) joinCode(code); else if (back && Net.user?.name) sheet(`<h2>Go back to your room?</h2><p>You were in room ${esc(back)}.</p><button class="btn go" data-act="rejoin">Rejoin</button><button class="btn line" data-act="close">No thanks</button>`); else if (Net.user && !Net.user.name) auth('name', null);
+    ACT.rejoin = () => joinCode(back);
+  })();
+  window.__rtt = { get room() { return room; }, get view() { return view; }, get A() { return A; } };
 })();

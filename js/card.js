@@ -1,3 +1,4 @@
+/* The shareable result image */
 window.makeCard = async function ({ name, ids, w, l, line, sub, plan }) {
   const { P, comboOf, teamInfo, eraLabel, SLOTS } = window.RTT, W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   await Promise.all(['800 60px Shoulders', '700 30px Barlow', '600 30px BarlowC', '60px LED'].map(f => document.fonts.load(f).catch(() => { })));

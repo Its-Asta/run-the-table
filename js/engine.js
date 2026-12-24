@@ -173,6 +173,7 @@
   }
 
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 ----------
+     The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
   const TEAMS = 16, DAYS = 82;
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
