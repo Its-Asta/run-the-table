@@ -1,0 +1,156 @@
+# Run The Table
+
+Pick a system, hire a coach, draft five players, and take your team through an 82-game league and the playoffs. 2 to 8 players, or solo against bots.
+
+Solo mode works as soon as the site is online. Friends, rooms and leaderboards need the Supabase setup below. It's all free and you don't need to install anything.
+
+## Step 1: Create the database
+
+1. Unzip this folder first. Don't work from inside the zip.
+2. Go to supabase.com, sign up and press **New project**.
+3. Give it a name, create a database password and save that password somewhere safe. Pick the region closest to your players. For Nigeria, choose **West Europe (London)**. Wait until the project has finished setting up.
+4. Open **SQL Editor** in the left menu and start a new query.
+5. Open `supabase/setup.sql` in Notepad or VS Code, select everything, copy it, paste it into the SQL Editor and press **Run**.
+   - If it warns about a destructive operation, run it anyway. It only resets the game's own player list.
+   - If it says the query is too large, run the two files in `supabase/only-if-setup-is-too-large` instead, 1 and then 2.
+6. You should see **Run The Table is ready: 5593 players loaded**.
+
+## Step 2: Set up sign-ins
+
+1. In Supabase, go to **Authentication > Sign In / Providers**.
+2. Under **Email**, turn **Confirm email** off and save. If you leave it on, your friends can't finish signing up, because Supabase's built-in email only sends to members of your own team.
+3. Turn **Allow anonymous sign-ins** on and save. This lets guests join with a room code.
+
+## Step 3: Connect the game to your database
+
+1. Press **Connect** at the top of the Supabase dashboard. Copy the project URL, which looks like `https://abcdefgh.supabase.co`, and the publishable key, which starts with `sb_publishable_`. The key is also under **Settings > API Keys**.
+2. Open `config.js` and paste both between the quotes:
+
+        url: 'https://abcdefgh.supabase.co',
+        key: 'sb_publishable_...'
+
+3. Save the file. The publishable key is meant to be public. **Never put the secret or service_role key in here.**
+
+## Step 4: Put it online with GitHub Pages
+
+1. Go to github.com, sign in and create a **New repository**. Name it `run-the-table` and make it **Public**.
+2. On the new repository's page, click **uploading an existing file** (or **Add file > Upload files**).
+3. Open the unzipped `run-the-table` folder, select everything **inside** it and drag it onto the page. `index.html` has to end up at the top level, not inside another folder.
+4. Press **Commit changes**.
+5. Go to **Settings > Pages**. Under **Source** choose **Deploy from a branch**, then pick `main` and `/(root)`, and press **Save**.
+6. Wait a few minutes and refresh. Your link looks like `https://YOUR-USERNAME.github.io/run-the-table/`.
+
+Prefer Vercel? Do 1 to 4 above, then in Vercel choose **Add New > Project**, import the repository, set the framework to **Other**, leave the build settings empty and deploy.
+
+## Step 5: Tell Supabase your link
+
+In Supabase, go to **Authentication > URL Configuration**. Put your link in **Site URL**, add the same link under **Redirect URLs** and save.
+
+## Step 6: Test it
+
+1. Open the link on your computer and create an account.
+2. Open it on your phone and create a second account.
+3. Add each other, start a room, invite the other account and play one full game.
+
+## Step 7: Check the keep-awake job
+
+1. In your GitHub repository, open the **Actions** tab, choose **Keep database awake** and press **Run workflow**. It should get a green tick.
+2. If it isn't there, the hidden `.github` folder didn't upload. Choose **Add file > Create new file**, type `.github/workflows/keep-awake.yml` as the name, paste in the contents of that file from this folder and commit.
+
+## Good to know
+
+**Free project pausing.** Supabase pauses free projects after about a week with very little activity. `.github/workflows/keep-awake.yml` pings the database every two days to help prevent that. GitHub switches scheduled jobs off after 60 days with no changes to a public repository, so turn it back on there if that happens. If the project still pauses, press **Resume project** in Supabase.
+
+**Forgotten passwords.** The "Forgot password" button only works for your friends after you connect an email service under Supabase's Authentication email (SMTP) settings. Until then, you can set a new password for someone in the SQL Editor:
+
+    update auth.users set encrypted_password = extensions.crypt('new-password-here', extensions.gen_salt('bf'))
+    where email = 'friend@example.com';
+
+**Guests.** Supabase allows 30 guest sign-ins per hour from one internet connection by default.
+
+**Hidden stats** only hides the numbers on screen. Someone who digs through the site's files can still find them. Picks, spins, respins, bans, steals and results are checked by the database.
+
+**Updating later.** Running `setup.sql` again keeps accounts, friends and stats. `data/players.js`, `data/coaches.js` and `supabase/setup.sql` belong together, so always replace all three.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `config.js` | Your Supabase URL and key. The only file you need to edit |
+| `index.html`, `styles.css` | The page and its look |
+| `js/engine.js` | Game rules, solo mode and bots |
+| `js/ui.js` | All the screens |
+| `js/online.js` | Accounts, friends and live rooms |
+| `js/sound.js`, `js/card.js` | Sound effects and the share picture |
+| `lib/supabase.js` | Supabase's own code for talking to the database |
+| `data/players.js` | Players and stats |
+| `data/coaches.js` | Coaches and their systems |
+| `supabase/setup.sql` | Database, server-side rules and players |
+
+## How ratings work
+
+Each player uses his best season for that team in that era. Points, rebounds and assists are adjusted for how fast the league played that year, then combined with steals and blocks into a rating. Your team rating is the average of your five plus these. College uses lower numbers, shown in brackets.
+
+| Playstyle | When you get it | Effect |
+|---|---|---|
+| Floor general | Someone averages 7+ assists (5+) | +1.5 |
+| Glass cleaner | Someone averages 10+ rebounds (8+) | +1.5 |
+| Rim protector | Someone averages 2+ blocks (1.8+) | +1.5 |
+| Ball hawk | Someone averages 1.8+ steals | +1 |
+| Splash zone | 4 or 5 shooters | +1.5 |
+| Twin towers | Two players 6'11" or taller | +1 |
+| Passing big | A center averaging 6+ assists (4+) | +1 |
+| Old teammates | Two players from the same team and era, not in All-Stars mode | +1 |
+| Small ball | Average height 6'6" (6'5") or less, with 4 or 5 shooters | +1 |
+| Too small | Average height 6'6" (6'5") or less without 4 shooters | -2 |
+| No spacing | No shooters | -3 |
+| Tight spacing | Only one shooter | -1.5 |
+| Nobody passes | Nobody averages 5+ assists (3.5+) | -2 |
+| One ball problem | 4 players average 25+ points (20+) | -2 |
+| Nobody shares | All 5 average 25+ points (20+) | -4 |
+
+A shooter makes at least one three a game at 33% or better. Before 1994-95, a guard or wing who makes 80% of his free throws also counts. Some college heights are estimated from position, and the game doesn't show those.
+
+Your team rating sets your chance of winning each game. The host picks how much luck there is: **Realistic** plays every game separately, **Low** halves the swing, and **None** gives every team exactly its expected record.
+
+## Systems and coaches
+
+Everyone picks one of 8 systems, then spins an era and hires one of four coaches. The era and the coaches are completely random, so sometimes you get the perfect man and sometimes nobody fits.
+
+- **Coach:** his card lists every system he makes better and by how much, up to +4. If a system isn't on his card, he makes that team worse, down to -5. Behind that is a rating out of 100 in each system: what he's known for, or how close a system is to what he's known for. 62 is neutral.
+- **System demands:** each system asks your five for three things. Every one you hit is worth +1, every one you miss costs 1.5.
+- **System fit:** every player has a grade from A to F for each system. A team full of A players adds up to +2.9, and a team full of F players loses 5.
+
+| System | Asks for (college numbers in brackets) | Not punished for |
+|---|---|---|
+| Seven Seconds | 3 shooters, one passer with 8+ assists (5.5+), 115+ points in total (90+) | Too small |
+| Pace and Space | 4 shooters, a shooter at PF or C, 25+ assists in total (16+) | Too small |
+| Motion | 28+ assists in total (17+), 4 players with 4+ assists (2.5+), 3 shooters | Too small |
+| Triangle | 25+ points from the SG or SF (19+), 4+ assists from the PF or C (2.4+), 6'7" average height (6'6") | Tight spacing |
+| Post-Centric | 46+ points from the PF and C (36+), 22+ rebounds from the PF and C (18+), 7+ assists from the PG or SG (4.5+) | Tight spacing, Too small |
+| Grit and Grind | 40+ rebounds in total (33+), 12.5+ steals and blocks in total (12+), 3 players with 1.5+ steals or blocks | Tight spacing, Nobody passes |
+| Run and Press | 7.5+ steals in total, 3 players with 1.5+ steals, 115+ points in total (90+) | Tight spacing, Too small |
+| Star Ball | A 29+ point scorer (22+), 3 shooters, one passer with 8+ assists (5.5+) | One ball problem |
+
+Coaches lift most teams, so with them switched on it takes a higher rating to win the same number of games.
+
+## The league
+
+By default every room plays a 16-team league. The people in the room take the first spots. The rest go to real squads like the 1990s Bulls: the best five of theirs that nobody drafted, with their own coach if he's free.
+
+- 82 games, 5 or 6 against each team. The chance in each game depends on both teams' ratings.
+- The top 8 make the playoffs. Every series is best of 7.
+- Ties in the standings go to head-to-head, then team rating.
+- The room's winner is whoever goes furthest in the playoffs, then whoever has the better seed.
+
+The host can switch to **Best record** for a simple season with no league. Tank mode always uses that.
+
+The coach ratings are opinions, not official numbers. To change one, edit `data/coaches.js` **and** the matching line near the end of `supabase/setup.sql`, then run `setup.sql` again.
+
+Steals and blocks weren't recorded in the NBA before 1973-74, so those are estimates, marked with ~. A few old college seasons use estimates too.
+
+## Credits
+
+Fan project. Not connected to the NBA, the NCAA, any team or any school. Keep it free.
+
+NBA stats: [sumitrodatta/bball-reference-datasets](https://github.com/sumitrodatta/bball-reference-datasets), from Basketball-Reference. College stats: [sportsdataverse](https://github.com/sportsdataverse), [sshleifer/nbaDraft](https://github.com/sshleifer/nbaDraft), [jlstewart12/ETL-Pros](https://github.com/jlstewart12/ETL-Pros), and Wikipedia for 10 legends. NBA coaching eras were checked against [sumitrodatta/nba-former-players-turned-head-coaches](https://github.com/sumitrodatta/nba-former-players-turned-head-coaches). Fonts: Big Shoulders Display, Barlow and DSEG, all under the SIL Open Font License.
