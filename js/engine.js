@@ -2,7 +2,7 @@
 (function () {
   const D = window.RTT_DATA, SLOTS = ['PG', 'SG', 'SF', 'PF', 'C'], ERAS = ['1960', '1970', '1980', '1990', '2000', '2010', '2020'];
   const COL_ERAS = ['LEG', '2000', '2010', '2020'];
-  const combos = D.combos.map((c, i) => ({ i, mode: c[0], team: c[1], era: c[2], name: c[3], daily: !!c[4], coach: c[5], sys: c[6], short: c[7], ids: [] }));
+  const combos = D.combos.map((c, i) => ({ i, mode: c[0], team: c[1], era: c[2], name: c[3], daily: !!c[4], coach: c[5], sys: c[6], short: c[7], real: c[8] || 0, best: c[9] || 0, ids: [] }));
   const P = {};
   { // unpack the columns in data/players.js
     const names = D.names.split('|'); let pr = 0, co = 0, nm = 0;
@@ -111,8 +111,9 @@
     out.push([fitBoost(ids, plan.sys), 'System fit', `Your five average ${/[AF]/.test(grade(Math.floor(fitAvg(ids, plan.sys)))) ? 'an' : 'a'} ${grade(Math.floor(fitAvg(ids, plan.sys)))} for ${n}`, 1]);
     return out;
   }
+  const realText = (p, mode) => { const c = comboOf(mode, p.t, p.e); return `The real ${eraLabel(p.e)} ${c.short} were ${p.real > 0 ? 'better' : 'weaker'} than this five looks on paper${c.best ? `. Their best season was ${c.best} wins` : ''}`; };
   function strength(ids, mode, plan) {
-    const notes = [...planNotes(ids, plan), ...notesFor(ids, mode, plan?.sys)], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
+    const notes = [...planNotes(ids, plan), ...notesFor(ids, mode, plan?.sys), ...plan?.real ? [[plan.real, 'Real-life strength', realText(plan, mode)]] : []], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
     return { avg, s: avg + notes.reduce((a, n) => a + n[0], 0), notes };
   }
   // coaches lift most teams, so the bar moves up with them (and down in tank mode, where everyone hires the wrong man)
@@ -135,8 +136,8 @@
     const a = Array(82).fill('W'); let l = 82 - w;
     while (l > 0) { const i = Math.floor(rnd() * 82); if (a[i] === 'W') { a[i] = 'L'; l--; } } return a.join('');
   }
-  function h2h(a, b, luck, rnd = Math.random) {
-    const aw = luck === 'none' && a.s !== b.s ? a.s > b.s : rnd() < 1 / (1 + Math.exp(-(a.s - b.s) / (luck === 'low' ? 3 : 6))), hi = 100 + Math.floor(rnd() * 28), lo = hi - 1 - Math.floor(rnd() * 12);
+  function h2h(a, b, luck, rnd = Math.random, m = 0) {
+    const d = (a.s - b.s) / 6 + m, aw = luck === 'none' && d ? d > 0 : rnd() < 1 / (1 + Math.exp(-d * (luck === 'low' ? 2 : 1))), hi = 100 + Math.floor(rnd() * 28), lo = hi - 1 - Math.floor(rnd() * 12);
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
@@ -182,10 +183,14 @@
   function squad(c, taken) { // the best five who are still free and can line up together
     let ro = {}; for (const i of [...c.ids].sort((a, b) => P[b].ovr - P[a].ovr || a - b)) { if (taken.has(P[i].person)) continue; const n = seat(ro, i); if (n) { ro = n; if (count(ro) === 5) return ro; } } return null;
   }
+  /* AI teams run whatever suits their five and their coach best, and stick with what they're known for when it's close */
+  function bestSys(roster, coach, mode, known) { let top = -1e9, out = known; for (let i = 0; i < 8; i++) { const v = strength(Object.values(roster), mode, { roster, sys: i, coach }).s + (i === known ? 1.5 : 0); if (v > top + 1e-9) { top = v; out = i; } } return out; }
+  /* ...and they're as good as that team really was: c.real (tools/real.py) moves a squad towards its real results. A great team loses a third of that for each star who got drafted away */
+  function realFor(c, roster, taken) { if (c.real <= 0) return c.real; const low = Math.min(...Object.values(roster).map(i => P[i].ovr)), gone = c.ids.filter(i => taken.has(P[i].person) && P[i].ovr >= low).length; return r1(c.real * Math.max(0, 3 - gone) / 3); }
   function rivals(n, set, taken, hired) {
     const pool = combos.filter(c => c.mode === set.mode && c.era !== 'LEG').map(c => [set.eras.length && !set.eras.includes(c.era) ? 1 + Math.random() : Math.random(), c]).sort((a, b) => a[0] - b[0]), out = [];
-    for (const [, c] of [...pool, ...pool]) { if (out.length === n) break; const ro = squad(c, taken); if (!ro) continue; if (!set.dupes) Object.values(ro).forEach(i => taken.add(P[i].person));
-      const co = set.coach && c.coach && !hired.has(c.coach) ? c.coach : 0; if (co && !set.dupes) hired.add(co); out.push({ t: c.team, e: c.era, roster: ro, ...(set.coach ? { sys: co ? COACH[co].prime : c.sys, coach: co } : {}) }); }
+    for (const [, c] of [...pool, ...pool]) { if (out.length === n) break; const ro = squad(c, taken); if (!ro) continue; const real = realFor(c, ro, taken); if (!set.dupes) Object.values(ro).forEach(i => taken.add(P[i].person));
+      const co = set.coach && c.coach && !hired.has(c.coach) ? c.coach : 0; if (co && !set.dupes) hired.add(co); out.push({ t: c.team, e: c.era, roster: ro, real, ...(set.coach ? { sys: set.mode === 'star' ? c.sys : bestSys(ro, co, set.mode, co ? COACH[co].prime : c.sys), coach: co } : {}) }); }
     return out;
   }
   function pairWins(p, n, luck) { let w = 0; for (let i = 0; i < n; i++) if (Math.random() < p) w++; return luck === 'none' ? Math.round(n * p) : luck === 'low' ? Math.round(n * p + (w - n * p) / 2) : w; }
@@ -423,5 +428,5 @@
       s.phase = 'done'; s.results = { at: this.now() + 700, rows: [{ id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(1) }], ties: [], champ: p.id, order: [p.id] }; this.emit();
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, bestSys };
 })();

@@ -159,10 +159,12 @@ Coaches lift most teams, so with them switched on it takes a higher rating to wi
 
 ## The league
 
-By default every room plays a 16-team league. The people in the room take the first spots. The rest go to real squads like the 1990s Bulls: the best five of theirs that nobody drafted, with their own coach if he's free.
+By default every room plays a 16-team league. The people in the room take the first spots. The rest go to real squads like the 1990s Bulls: the best five of theirs that nobody drafted, with their own coach if he's free. They run whichever system suits their five and their coach best.
+
+AI teams are also rated on how good that team really was, using its best three seasons in that era. That moves a squad up or down by at most 8 points, so the 1990s Bulls are a problem and the 1980s Heat aren't. If you draft their stars, a great team loses that bonus. All-Star teams don't get this.
 
 - 82 games, 5 or 6 against each team. The chance in each game depends on both teams' ratings.
-- The top 8 make the playoffs. Every series is best of 7.
+- The top 8 make the playoffs. Every series is best of 7. The better team's advantage counts for a fifth more there, because the best players play more.
 - Ties in the standings go to head-to-head, then team rating.
 - The room's winner is whoever goes furthest in the playoffs, then whoever has the better seed.
 
@@ -176,4 +178,4 @@ Steals and blocks weren't recorded in the NBA before 1973-74, so those are estim
 
 Fan project. Not connected to the NBA, the NCAA, any team or any school. Keep it free.
 
-NBA stats: [sumitrodatta/bball-reference-datasets](https://github.com/sumitrodatta/bball-reference-datasets), from Basketball-Reference. College stats: [sportsdataverse](https://github.com/sportsdataverse), [sshleifer/nbaDraft](https://github.com/sshleifer/nbaDraft), [jlstewart12/ETL-Pros](https://github.com/jlstewart12/ETL-Pros), and Wikipedia for 10 legends. NBA coaching eras were checked against [sumitrodatta/nba-former-players-turned-head-coaches](https://github.com/sumitrodatta/nba-former-players-turned-head-coaches). Fonts: Sofia Sans Extra Condensed, Barlow and DSEG, all under the SIL Open Font License.
+NBA stats: [sumitrodatta/bball-reference-datasets](https://github.com/sumitrodatta/bball-reference-datasets), from Basketball-Reference. NBA team strength comes from the same dataset and college team strength from sportsdataverse game results. College stats: [sportsdataverse](https://github.com/sportsdataverse), [sshleifer/nbaDraft](https://github.com/sshleifer/nbaDraft), [jlstewart12/ETL-Pros](https://github.com/jlstewart12/ETL-Pros), and Wikipedia for 10 legends. NBA coaching eras were checked against [sumitrodatta/nba-former-players-turned-head-coaches](https://github.com/sumitrodatta/nba-former-players-turned-head-coaches). Fonts: Sofia Sans Extra Condensed, Barlow and DSEG, all under the SIL Open Font License.
