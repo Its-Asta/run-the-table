@@ -90,7 +90,7 @@ Open the site once with internet and wait for **Saved to this device**. After th
 
 ## The hoop on the home screen
 
-Swipe up to shoot. The direction of your swipe is your aim and its speed is your power, so the same swipe always gives the same shot. There's no luck in it. After 5 makes in a row the hoop starts moving, and it gets faster as your streak grows. On a keyboard, hold Enter to build power and let go to shoot.
+Swipe up to shoot. The direction of your swipe is your aim and its speed is your power, so the same swipe always gives the same shot. There's no luck in it. Every shot has backspin, and the ball can bank off the glass, bounce off the rim, or catch the rim and circle it before it drops in or spins out. After 5 makes in a row the hoop starts moving, and it gets faster as your streak grows. On a keyboard, hold Enter to build power and let go to shoot.
 
 ## Files
 

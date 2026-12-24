@@ -1,6 +1,6 @@
 /* Keeps a copy of the site on the device, so it opens without internet. Rooms, friends and accounts still need a connection.
    Every release has its own complete copy, swapped in all at once, so old and new files never mix. */
-const COPY = 'rtt-f9526f2a', FILES = ["./", "data/coaches.js?v=f9526f2a", "data/players.js?v=f9526f2a", "fonts/barlow-500.woff2", "fonts/barlow-700.woff2", "fonts/barlow-cond.woff2", "fonts/dseg7.woff2", "fonts/sofia-ext.woff2", "fonts/sofia.woff2", "img/grain.png", "img/icon-192.png", "js/card.js?v=f9526f2a", "js/engine.js?v=f9526f2a", "js/hoop.js?v=f9526f2a", "js/online.js?v=f9526f2a", "js/sound.js?v=f9526f2a", "js/ui.js?v=f9526f2a", "lib/supabase.js", "config.js", "manifest.webmanifest", "styles.css?v=f9526f2a"];
+const COPY = 'rtt-371d0def', FILES = ["./", "data/coaches.js?v=371d0def", "data/players.js?v=371d0def", "fonts/barlow-500.woff2", "fonts/barlow-700.woff2", "fonts/barlow-cond.woff2", "fonts/dseg7.woff2", "fonts/sofia-ext.woff2", "fonts/sofia.woff2", "img/grain.png", "img/icon-192.png", "js/card.js?v=371d0def", "js/engine.js?v=371d0def", "js/hoop.js?v=371d0def", "js/online.js?v=371d0def", "js/sound.js?v=371d0def", "js/ui.js?v=371d0def", "lib/supabase.js", "config.js", "manifest.webmanifest", "styles.css?v=371d0def"];
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(COPY);
   await Promise.all(FILES.map(async f => { const r = await fetch(f, { cache: 'reload' }); if (!r.ok) throw Error(f + ' ' + r.status); await c.put(f, r); }));
