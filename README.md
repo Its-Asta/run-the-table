@@ -88,6 +88,7 @@ Open the site once with internet and wait for **Saved to this device**. After th
 - **Daily challenge:** a result played offline only counts if you reconnect the same day. Days change at midnight UTC.
 - **Updates:** phones pick up a new version when the site is next opened with internet. If you edit a file yourself, players see the change the second time they open the site.
 
+
 ## The hoop on the home screen
 
 Swipe up to shoot. The direction of your swipe is your aim and its speed is your power, so the same swipe always gives the same shot. There's no luck in it. Every shot has backspin, and the ball can bank off the glass, bounce off the rim, or catch the rim and circle it before it drops in or spins out. After 5 makes in a row the hoop starts moving, and it gets faster as your streak grows. On a keyboard, hold Enter to build power and let go to shoot.
@@ -182,6 +183,19 @@ AI teams are also rated on how good that team really was, using its best three s
 - The top 8 make the playoffs. Every series is best of 7. The better team's advantage counts for a fifth more there, because the best players play more.
 - Ties in the standings go to head-to-head, then team rating.
 - The room's winner is whoever goes furthest in the playoffs, then whoever has the better seed.
+
+**Playoff moves.** Before every series, each person still in it makes one move:
+
+| Move | What it does |
+|---|---|
+| Play it straight | Nothing |
+| Double their star | Takes 0.35 rating points off them for every point their top scorer averages over the next man (0.45 in college), up to 4.5. Shooters around him give points back: 0.5 for one, 1.2 for two, 2.4 for three and 3.8 for four |
+| Slow it down | Shrinks the favorite's edge to 70% |
+| Switch systems | A new system for one series, at a cost of 1.5 rating points |
+
+The AI teams and bots that people face pick a move of their own half the time. If someone doesn't choose in time, they play it straight. The host can turn moves off.
+
+**Awards and box scores** are made up from each player's real averages. They don't change who wins.
 
 The host can switch to **Best record** for a simple season with no league. Tank mode always uses that.
 

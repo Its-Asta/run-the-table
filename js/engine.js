@@ -152,7 +152,7 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true };
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true };
   /* four random coaches from one era */
   function coachRoll(mode, taken, eras, not) {
     const free = e => Object.values(COACH).filter(c => c.mode === coachMode(mode) && c.eras.includes(e) && !taken.has(c.id));
@@ -187,7 +187,7 @@
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
-  const TEAMS = 16, DAYS = 82;
+  const TEAMS = 16, DAYS = 82, TIME = { race: 15000, gap: 1400, po: 6500 };   // how long the season and each playoff round take on screen. Same as in setup.sql
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
   const edge = (s, mode, shift) => { const p = winP(s, mode, shift); return Math.log(p / (1 - p)); };            // difference between two edges = log-odds of the game
   const beat = (a, b) => 1 / (1 + Math.exp(b - a));
@@ -209,14 +209,35 @@
     if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(4); }
     if (luck === 'low') p = 1 / (1 + Math.pow((1 - p) / p, 1.5)); let g = '', a = 0, b = 0; while (a < 4 && b < 4) { if (Math.random() < p) { a++; g += '1'; } else { b++; g += '0'; } } return g;
   }
-  function playLeague(e, luck, adv = () => 0) { // adv(a, b) = the matchup edge between two teams
+  function playLeague(e, luck, adv = () => 0) { // 82 games each. adv(a, b) = the matchup edge between two teams
     const odds = (a, b, x = 1) => beat(x * (e[a] - e[b] + adv(a, b)), 0);
     const left = {}, games = {}; for (let d = 0; d < DAYS; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a; games[q] = (games[q] || 0) + 1; }
     for (const q in games) left[q] = [pairWins(odds(q >> 4, q & 15), games[q], luck), games[q]];
     let days = ''; for (let d = 0; d < DAYS; d++) { let x = 0; for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a, l = left[q], lo = Math.random() < l[0] / l[1]; l[1]--; if (lo) l[0]--; if (lo === (a < b)) x |= 1 << k; } days += x.toString(16).padStart(2, '0'); }
-    const t = table(days), seeds = rank(t, e), po = [], play = (a, b) => { po.push({ a, b, g: series(odds(a, b, PLAYOFFS), luck) }); return po.at(-1).g.at(-1) === '1' ? a : b; }, hi = (a, b) => seeds.indexOf(a) < seeds.indexOf(b) ? play(a, b) : play(b, a);
-    const q = [[0, 7], [3, 4], [1, 6], [2, 5]].map(([a, b]) => play(seeds[a], seeds[b])), f = [hi(q[0], q[1]), hi(q[2], q[3])]; hi(f[0], f[1]);
-    return { days, seeds, po };
+    return { days, seeds: rank(table(days), e), po: [] };
+  }
+  const won = m => m.g.at(-1) === '1' ? m.a : m.b;
+  function pairs(lg, r) { // who plays who in playoff round 0, 1 or 2, better seed first
+    const sd = lg.seeds, w = lg.po.map(won), hi = (a, b) => sd.indexOf(a) < sd.indexOf(b) ? [a, b] : [b, a];
+    return r === 0 ? [[0, 7], [3, 4], [1, 6], [2, 5]].map(([a, b]) => [sd[a], sd[b]]) : r === 1 ? [hi(w[0], w[1]), hi(w[2], w[3])] : [hi(w[4], w[5])];
+  }
+  /* Playoff moves. Before a series each person makes one: 0 play it straight, 1 double their star, 2 slow it down, 10+n switch to system n.
+     Same numbers as rtt.series_odds() in setup.sql. */
+  const SWITCH = 1.5, SLOW = .7;   // new plays cost 1.5 rating points. A slow game has fewer possessions, so the favorite's edge shrinks to 70%
+  const inLg = (lg, i) => i < lg.pl.length ? lg.pl[i] : lg.ai[i - lg.pl.length];
+  function star(roster, col) { // how much doubling a team's top scorer takes away: a lot from a one-man team, less than nothing if he's surrounded by shooters
+    const t = Object.values(roster).map(i => P[i]).sort((a, b) => b.pts - a.pts || a.id - b.id), sh = t.slice(1).filter(p => p.shoot).length, gap = t[0].pts - t[1].pts;
+    return { p: t[0], next: t[1], sh, v: r1(Math.min(4.5, gap * (col ? .45 : .35)) - [0, .5, 1.2, 2.4, 3.8][sh]) };
+  }
+  function seriesOdds(lg, a, b, ma, mb, set) { // log-odds of team a winning one game against team b
+    const col = set.mode === 'col', sh = coachShift(set), side = (i, mv) => { const t = inLg(lg, i); return mv < 10 ? { t, s: lg.s[i] } : { t: { ...t, sys: mv - 10 }, s: +strength(Object.values(t.roster), set.mode, { ...t, sys: mv - 10 }).s.toFixed(2) - SWITCH }; }, A = side(a, ma), B = side(b, mb);
+    if (ma === 1) B.s -= star(B.t.roster, col).v; if (mb === 1) A.s -= star(A.t.roster, col).v;
+    return (edge(A.s, set.mode, sh) - edge(B.s, set.mode, sh) + matchup(A.t, B.t, set.mode)) * PLAYOFFS * (ma === 2 || mb === 2 ? SLOW : 1);
+  }
+  const bestMove = (lg, a, b, set) => [0, 1, 2].map(m => [seriesOdds(lg, a, b, m, 0, set) - (m ? .05 : 0), m]).sort((x, y) => y[0] - x[0] || x[1] - y[1])[0][1];
+  function playRound(lg, r, set, moves = null) { // moves = { team: move } for the people in it. The teams they face get a move of their own half the time
+    const ai = (i, j) => moves && !(i in moves) && j in moves && (set.luck === 'none' || Math.random() < .5) ? bestMove(lg, i, j, set) : 0;
+    lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => { const ma = moves?.[a] ?? ai(a, b), mb = moves?.[b] ?? ai(b, a), m = { a, b, g: series(beat(seriesOdds(lg, a, b, ma, mb, set), 0), set.luck) }; return ma || mb ? { ...m, m: [ma, mb] } : m; })];
   }
   function table(days, upto = DAYS) { // wins, losses and head-to-heads after so many days
     const w = Array(TEAMS).fill(0), vs = Array.from({ length: TEAMS }, () => Array(TEAMS).fill(0));
@@ -226,7 +247,7 @@
   function rank(t, e) { // wins, then head-to-head among the tied teams, then rating
     const h = t.w.map((w, i) => t.w.reduce((a, v, j) => a + (j !== i && v === w ? t.vs[i][j] - t.vs[j][i] : 0), 0)); return t.w.map((_, i) => i).sort((a, b) => t.w[b] - t.w[a] || h[b] - h[a] || e[b] - e[a] || a - b);
   }
-  const reached = (lg, i) => { const k = lg.po.reduce((a, m, n) => m.a === i || m.b === i ? n : a, -1); if (k < 0) return 0; const m = lg.po[k], won = (m.g.at(-1) === '1') === (m.a === i); return k < 4 ? 1 : k < 6 ? 2 : won ? 4 : 3; }; // 0 missed, 1 first round, 2 semifinals, 3 final, 4 champion
+  const reached = (lg, i) => { const k = lg.po.reduce((a, m, n) => m.a === i || m.b === i ? n : a, -1); if (k < 0) return 0; const w = won(lg.po[k]) === i; return k < 4 ? 1 : k < 6 ? 2 : w ? 4 : 3; }; // 0 missed, 1 first round, 2 semifinals, 3 final, 4 champion
 
   /* ---------- Solo room: same state shape as the online one ---------- */
   const BOTS = ['Coach Clipboard', 'Captain Airball', 'Bricklayer', 'Sixth Man Sam', 'Buzzer Betty', 'Glass Cleaner', 'Heat Check', 'Full Court Fred', 'Dime Dropper', 'Bench Mob'];
@@ -235,7 +256,7 @@
     constructor(me, settings, bots) {
       this.solo = true; this.me = me.id; this.listeners = []; this.plans = {};
       const names = [...BOTS].sort(() => Math.random() - .5);
-      this.s = { v: 1, code: null, phase: 'lobby', game: 0, host: me.id, settings: { ...DEFAULTS, ...settings }, players: [{ id: me.id, name: me.name }, ...Array.from({ length: bots }, (_, i) => ({ id: 'bot' + i, name: names[i], bot: true }))], watchers: [], tally: {}, bans: [], log: [] };
+      this.s = { v: 1, code: null, phase: 'lobby', game: 0, host: me.id, settings: { ...DEFAULTS, ...settings }, players: [{ ...me }, ...Array.from({ length: bots }, (_, i) => ({ id: 'bot' + i, name: names[i], bot: true }))], watchers: [], tally: {}, bans: [], log: [] };
       this.t = setInterval(() => this.tick(), 200);
     }
     now() { return Date.now(); }
@@ -341,12 +362,29 @@
       const champ = top[0].id, order = [champ, ...rows.map(r => r.id).filter(i => i !== champ)];
       s.results = { at: this.now() + 1200, rows, ties, champ, order }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
-    finishLeague() {
-      const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set); s.phase = 'done'; s.deadline = null;
+    finishLeague() { // the regular season. If somebody in the room made the playoffs, they play them round by round
+      const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach }) => ({ id, name, tn, tc, bot, human, roster, sys, coach }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired());
-      const all = [...s.players, ...ai], rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playLeague(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, mx: 1 }, t = table(lg.days);
-      const rows = s.players.map((p, i) => ({ id: p.id, w: t.w[i], l: DAYS - t.w[i], s: rate[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), champ = rows[0].id;
-      s.results = { at: this.now() + 1200, lg, rows, ties: [], champ, order: rows.map(x => x.id) }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
+      const all = [...s.players, ...ai], rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playLeague(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, pl, mx: 1 };
+      s.results = { at: this.now() + 1200, lg }; s.deadline = null;
+      if (set.moves !== false && this.alive(0).length) { s.phase = 'po'; s.po = { r: 0, mv: {}, at: s.results.at + TIME.race + TIME.gap }; lg.rt = []; s.deadline = this.poDl(s.po.at); } else this.endLeague();
+    }
+    alive(r) { const lg = this.s.results.lg, l = lg.pl; return pairs(lg, r).flat().filter(i => i < l.length && !l[i].bot && this.p(l[i].id)).sort((a, b) => a - b).map(i => l[i].id); }   // the people still in it
+    owes(id) { const s = this.s; return s.phase === 'po' && !(id in s.po.mv) && this.alive(s.po.r).includes(id); }
+    poDl(at) { const t = this.s.settings.timer; return t ? at + Math.max(30, t) * 1000 : null; }
+    async move(mv, uid = this.me) {
+      const s = this.s; if (!this.owes(uid)) return; if (![0, 1, 2].includes(mv) && !(mv >= 10 && mv < 18 && this.p(uid).sys != null)) throw Error('Pick one of the moves');
+      s.po = { ...s.po, mv: { ...s.po.mv, [uid]: mv } }; if (!this.alive(s.po.r).some(i => !(i in s.po.mv))) this.round2(); this.emit();
+    }
+    round2() { // everyone still in it has made a move, so play the round
+      const s = this.s, lg = s.results.lg = { ...s.results.lg }, mv = {}; let r = s.po.r; lg.pl.forEach((p, i) => { if (p.id in s.po.mv) mv[i] = s.po.mv[p.id]; });
+      playRound(lg, r, s.settings, mv); const at = this.now() + 300; lg.rt = [...lg.rt, at]; r++;
+      if (r < 3 && this.alive(r).length) { s.po = { r, mv: {}, at: at + TIME.po }; s.deadline = this.poDl(s.po.at); } else this.endLeague();
+    }
+    endLeague() {
+      const s = this.s, set = s.settings, lg = s.results.lg; for (let r = [0, 0, 0, 0, 1, 1, 2, 3][lg.po.length]; r < 3; r++) { playRound(lg, r, set); if (lg.rt) lg.rt = [...lg.rt, r ? lg.rt[r - 1] + TIME.po : this.now()]; }
+      const t = table(lg.days), rows = lg.pl.map((p, i) => ({ id: p.id, w: t.w[i], l: DAYS - t.w[i], s: lg.s[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), champ = rows[0].id;
+      s.phase = 'done'; s.deadline = null; s.po = null; s.results = { ...s.results, rows, ties: [], champ, order: rows.map(x => x.id) }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
     async rematch() { return this.start(); }
     async lobby(settings) { this.s.phase = 'lobby'; if (settings) this.s.settings = { ...this.s.settings, ...settings }; this.emit(); }
@@ -355,6 +393,7 @@
     react() { }
     tick() {
       const s = this.s, now = this.now();
+      if (s.phase === 'po') { if (s.deadline && now > s.deadline) for (const id of this.alive(s.po.r)) if (this.s.phase === 'po') this.move(0, id); return; }
       if (['ban', 'system', 'coach', 'draft'].includes(s.phase)) {
         if (s.deadline && now > s.deadline) { const r = s.round, ph = s.phase; for (const p of [...s.players]) { if (s.phase !== ph || s.round !== r) break; ph === 'ban' ? this.ban(null, p.id) : ph === 'draft' ? this.auto(p.id) : this.autoPlan(p); } return; }
         const r = s.round, ph0 = s.phase; for (const p of s.players) if (p.bot) { if (s.round !== r || s.phase !== ph0) break; this.bot(p, now); }
@@ -386,29 +425,30 @@
   /* Pass and play: 2 to 8 people on one phone, with bots if they want. Same rules as a solo room, but people go one at a time in a
      snake order (1 2 3, then 3 2 1), and the timer only runs for whoever is holding the phone.
      up = the holder is on the clock. s.nx = who gets the phone next. s.cover = the "pass it to" screen is showing. */
-  const PLAY = ['ban', 'system', 'coach', 'draft'];
+  const PLAY = ['ban', 'system', 'coach', 'draft', 'po'];
   class PassRoom extends LocalRoom {
     constructor(names, settings, bots) {
-      super({ id: 'h0', name: names[0] }, settings, bots); this.pass = true; this.up = false;
-      this.s.players = [...names.map((name, i) => ({ id: 'h' + i, name, human: true })), ...this.s.players.slice(1)];
+      super({ id: 'h0', name: '' }, settings, bots); this.pass = true; this.up = false;
+      this.s.players = [...names.map((n, i) => ({ ...(n.name ? n : { name: n }), id: 'h' + i, human: true })), ...this.s.players.slice(1)];
     }
     dl() { return null; }
-    waiting(p) { const s = this.s; return s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
+    waiting(p) { const s = this.s; return s.phase === 'po' ? this.owes(p.id) : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
     async start() { this.up = false; this.key = ''; this.flip = true; this.fresh = true; return super.start(); }
     emit() { this.settle(); super.emit(); }
-    clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + s.settings.timer * 1000 : null; }
+    clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + (s.phase === 'po' ? Math.max(30, s.settings.timer) : s.settings.timer) * 1000 : null; }
+    poDl() { return null; }
     settle() { // whose turn is it now?
       const s = this.s; if (!PLAY.includes(s.phase)) { if (s.phase === 'done') { this.me = null; this.up = false; s.nx = null; s.cover = false; } return; }
-      const key = s.game + s.phase + s.round, turned = key !== this.key; if (turned) { this.key = key; this.flip = !this.flip; }
+      const po = s.phase === 'po', key = s.game + s.phase + (po ? s.po.r : s.round), turned = key !== this.key; if (turned) { this.key = key; this.flip = !this.flip; if (po) { this.up = false; s.cover = false; } }
       const cur = this.p(this.me); if (this.up && cur && this.waiting(cur)) { if (turned) this.clock(); return; }
       const order = s.players.filter(p => p.human); if (this.flip) order.reverse(); const n = order.find(p => this.waiting(p));
-      if (n && n.id === this.me && !s.cover && !this.fresh) this.clock(); else { this.up = false; s.deadline = null; s.nx = n ? n.id : null; if (n && this.fresh) s.cover = true; } if (n) this.fresh = false;
+      if (n && n.id === this.me && !s.cover && !this.fresh && !(po && turned)) this.clock(); else { this.up = false; s.deadline = null; s.nx = n ? n.id : null; if (n && this.fresh) s.cover = true; } if (n) this.fresh = false;
     }
     async cover() { if (this.s.nx) { this.s.cover = true; this.emit(); } }
     async take() { const s = this.s; if (!s.nx) return; this.me = s.nx; this.clock(); this.emit(); }
     need(uid) { if (uid === this.me && !this.up) throw Error('Pass the phone first'); return super.need(uid); }
     tick() {
-      const s = this.s; if (s.deadline && this.now() > s.deadline) { s.deadline = null; const p = this.p(this.me); if (p && this.up && this.waiting(p)) { s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
+      const s = this.s; if (s.deadline && this.now() > s.deadline) { s.deadline = null; const p = this.p(this.me); if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.move(0, p.id) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
       super.tick();
     }
   }
@@ -416,7 +456,7 @@
   LocalRoom.prototype.save = function () { return { v: 1, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
-    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline) r.s.deadline = r.now() + r.s.settings.timer * 1000 + 800; return r;
+    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline) r.s.deadline = r.now() + Math.max(r.s.phase === 'po' ? 30 : 0, r.s.settings.timer) * 1000 + 800; return r;
   }
 
   /* Daily challenge: same five spins for everyone, no timer, no respins */
@@ -440,5 +480,5 @@
       s.phase = 'done'; s.results = { at: this.now() + 700, rows: [{ id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(1) }], ties: [], champ: p.id, order: [p.id] }; this.emit();
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playLeague, rank };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playLeague, playRound, pairs, seriesOdds, bestMove, star, won, rank, TIME };
 })();
