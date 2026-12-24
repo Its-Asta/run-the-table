@@ -366,6 +366,42 @@
       this.pick(o[0][1], seat(p.roster, o[0][1]), p.id);
     }
   }
+  /* Pass and play: 2 to 8 people on one phone, with bots if they want. Same rules as a solo room, but people go one at a time in a
+     snake order (1 2 3, then 3 2 1), and the timer only runs for whoever is holding the phone.
+     up = the holder is on the clock. s.nx = who gets the phone next. s.cover = the "pass it to" screen is showing. */
+  const PLAY = ['ban', 'system', 'coach', 'draft'];
+  class PassRoom extends LocalRoom {
+    constructor(names, settings, bots) {
+      super({ id: 'h0', name: names[0] }, settings, bots); this.pass = true; this.up = false;
+      this.s.players = [...names.map((name, i) => ({ id: 'h' + i, name, human: true })), ...this.s.players.slice(1)];
+    }
+    dl() { return null; }
+    waiting(p) { const s = this.s; return s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
+    async start() { this.up = false; this.key = ''; this.flip = true; this.fresh = true; return super.start(); }
+    emit() { this.settle(); super.emit(); }
+    clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + s.settings.timer * 1000 : null; }
+    settle() { // whose turn is it now?
+      const s = this.s; if (!PLAY.includes(s.phase)) { if (s.phase === 'done') { this.me = null; this.up = false; s.nx = null; s.cover = false; } return; }
+      const key = s.game + s.phase + s.round, turned = key !== this.key; if (turned) { this.key = key; this.flip = !this.flip; }
+      const cur = this.p(this.me); if (this.up && cur && this.waiting(cur)) { if (turned) this.clock(); return; }
+      const order = s.players.filter(p => p.human); if (this.flip) order.reverse(); const n = order.find(p => this.waiting(p));
+      if (n && n.id === this.me && !s.cover && !this.fresh) this.clock(); else { this.up = false; s.deadline = null; s.nx = n ? n.id : null; if (n && this.fresh) s.cover = true; } if (n) this.fresh = false;
+    }
+    async cover() { if (this.s.nx) { this.s.cover = true; this.emit(); } }
+    async take() { const s = this.s; if (!s.nx) return; this.me = s.nx; this.clock(); this.emit(); }
+    need(uid) { if (uid === this.me && !this.up) throw Error('Pass the phone first'); return super.need(uid); }
+    tick() {
+      const s = this.s; if (s.deadline && this.now() > s.deadline) { s.deadline = null; const p = this.p(this.me); if (p && this.up && this.waiting(p)) { s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
+      super.tick();
+    }
+  }
+  /* Games on this device are saved as they go, so a locked phone or a reload doesn't lose them. */
+  LocalRoom.prototype.save = function () { return { v: 1, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
+  function restore(d) {
+    const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
+    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline) r.s.deadline = r.now() + r.s.settings.timer * 1000 + 800; return r;
+  }
+
   /* Daily challenge: same five spins for everyone, no timer, no respins */
   class DailyRoom extends LocalRoom {
     constructor(me, day, saved, submit) {
@@ -387,5 +423,5 @@
       s.phase = 'done'; s.results = { at: this.now() + 700, rows: [{ id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(1) }], ties: [], champ: p.id, order: [p.id] }; this.emit();
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade };
 })();

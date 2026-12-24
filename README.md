@@ -2,7 +2,14 @@
 
 Pick a system, hire a coach, draft five players, and take your team through an 82-game league and the playoffs. 2 to 8 players, or solo against bots.
 
-Solo mode works as soon as the site is online. Friends, rooms and leaderboards need the Supabase setup below. It's all free and you don't need to install anything.
+| Way to play | Internet |
+|---|---|
+| Play with friends, each on their own phone | Needed |
+| Pass and play: 2 to 8 people sharing one phone | Not needed |
+| Solo against bots | Not needed |
+| Daily challenge | Not needed to play. The score is sent to the leaderboard when you're back online |
+
+Solo and Pass and play work as soon as the site is online. Friends, rooms and leaderboards need the Supabase setup below. It's all free and you don't need to install anything.
 
 ## Step 1: Create the database
 
@@ -91,7 +98,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 |---|---|
 | `config.js` | Your Supabase URL and key. The only file you need to edit |
 | `index.html`, `styles.css`, `img`, `fonts` | The page and its look |
-| `js/engine.js` | Game rules, solo mode and bots |
+| `js/engine.js` | Game rules, solo mode, pass and play, and bots |
 | `js/ui.js` | All the screens |
 | `js/hoop.js` | The hoop on the home screen |
 | `js/online.js` | Accounts, friends and live rooms |
