@@ -71,4 +71,7 @@
     close() { this.dead = true; clearTimeout(this.t); document.removeEventListener('visibilitychange', this.wake); sb.removeChannel(this.ch); }
     async leave() { this.close(); await rpc('room_leave', { rid: this.id }).catch(() => { }); }
   }
+  Net.create = async settings => new OnlineRoom(await rpc('room_create', { settings }));
+  Net.join = async code => new OnlineRoom(await rpc('room_join', { c: code }));
+  window.Net = Net;
 })();
