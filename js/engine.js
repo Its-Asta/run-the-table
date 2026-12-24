@@ -93,6 +93,17 @@
     const at = (...k) => k.map(s => P[roster[s]]).filter(Boolean), col = mode === 'col', x = { t: at(...SLOTS), big: at('PF', 'C'), wing: at('SG', 'SF'), guard: at('PG', 'SG'), c: (a, b) => col ? b : a };
     return SYSTEMS[sys].ask.map(k => { const need = col ? k.c : k.n, have = Math.round(k.v(x) * 10) / 10; return { need, have, ok: have >= need, w: col ? k.w.replace('4+ assists', '2.5+ assists') : k.w, tall: k.w === 'average height' }; });
   }
+  /* Matchups: every system beats two others and loses to two. How big the edge is depends on how many of its own three demands
+     the team hits: all three turns an even game into 58-42, none is worth nothing. Same list as rtt.edge() in setup.sql. */
+  const BEATS = [{ 3: 'Runs before the Triangle gets set', 6: 'One long pass beats a press' }, { 4: 'Shooters pull the big men away from the rim', 5: 'Shooters stretch out a packed defense' },
+    { 6: 'Quick passing breaks a press', 7: 'Five players moving beat one star' }, { 2: 'Patient reads take away its rhythm', 5: 'Cuts and reads pick a set defense apart' }, { 0: 'Too big inside for a small, fast five', 2: 'Size punishes all those cutters' },
+    { 0: 'Slows it down and stops the running', 7: 'The whole defense loads up on the star' }, { 1: 'Pressure ruins the passes to open shooters', 4: 'Never lets the big men get set' }, { 1: 'Hunts the weakest defender every time', 3: 'One star breaks the pattern' }];
+  const EDGE = .3228, PLAYOFFS = 1.2,   // the best players play more in the playoffs, so the better team's advantage grows by a fifth
+    losesTo = sys => BEATS.map((b, i) => sys in b ? i : -1).filter(i => i >= 0);
+  const hits = (p, mode) => asks(p.roster, p.sys, mode).filter(a => a.ok).length;
+  function matchup(a, b, mode) { // > 0 when a's system has the edge over b's. In log-odds, so it adds straight onto the difference between the two teams
+    if (a.sys == null || b.sys == null) return 0; if (b.sys in BEATS[a.sys]) return EDGE * hits(a, mode) / 3; if (a.sys in BEATS[b.sys]) return -EDGE * hits(b, mode) / 3; return 0;
+  }
   const askText = a => a.tall ? feet(a.need) + ' average height' : a.w.startsWith('a shooter') ? 'A' + a.w.slice(1) : a.need + '+ ' + a.w;
   const COACH = {}; (window.RTT_COACHES || []).forEach(c => COACH[c[0]] = { id: c[0], mode: c[1], name: c[2], eras: c[3], known: Object.entries(c[4]).map(([k, v]) => [['S7', 'PS', 'MO', 'TR', 'PO', 'GG', 'RP', 'ST'].indexOf(k), v]).sort((a, b) => b[1] - a[1]), rate: c[5] });
   Object.values(COACH).forEach(c => c.prime = c.known[0][0]);
@@ -198,11 +209,12 @@
     if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(4); }
     if (luck === 'low') p = 1 / (1 + Math.pow((1 - p) / p, 1.5)); let g = '', a = 0, b = 0; while (a < 4 && b < 4) { if (Math.random() < p) { a++; g += '1'; } else { b++; g += '0'; } } return g;
   }
-  function playLeague(e, luck) {
+  function playLeague(e, luck, adv = () => 0) { // adv(a, b) = the matchup edge between two teams
+    const odds = (a, b, x = 1) => beat(x * (e[a] - e[b] + adv(a, b)), 0);
     const left = {}, games = {}; for (let d = 0; d < DAYS; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a; games[q] = (games[q] || 0) + 1; }
-    for (const q in games) left[q] = [pairWins(beat(e[q >> 4], e[q & 15]), games[q], luck), games[q]];
+    for (const q in games) left[q] = [pairWins(odds(q >> 4, q & 15), games[q], luck), games[q]];
     let days = ''; for (let d = 0; d < DAYS; d++) { let x = 0; for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a, l = left[q], lo = Math.random() < l[0] / l[1]; l[1]--; if (lo) l[0]--; if (lo === (a < b)) x |= 1 << k; } days += x.toString(16).padStart(2, '0'); }
-    const t = table(days), seeds = rank(t, e), po = [], play = (a, b) => { po.push({ a, b, g: series(beat(e[a], e[b]), luck) }); return po.at(-1).g.at(-1) === '1' ? a : b; }, hi = (a, b) => seeds.indexOf(a) < seeds.indexOf(b) ? play(a, b) : play(b, a);
+    const t = table(days), seeds = rank(t, e), po = [], play = (a, b) => { po.push({ a, b, g: series(odds(a, b, PLAYOFFS), luck) }); return po.at(-1).g.at(-1) === '1' ? a : b; }, hi = (a, b) => seeds.indexOf(a) < seeds.indexOf(b) ? play(a, b) : play(b, a);
     const q = [[0, 7], [3, 4], [1, 6], [2, 5]].map(([a, b]) => play(seeds[a], seeds[b])), f = [hi(q[0], q[1]), hi(q[2], q[3])]; hi(f[0], f[1]);
     return { days, seeds, po };
   }
@@ -325,14 +337,14 @@
       const rows = s.players.map(p => { const st = strength(Object.values(p.roster), s.settings.mode, p), g = season(st.s, s.settings.mode, s.settings.luck, coachShift(s.settings)), w = g.split('W').length - 1; return { id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(2) }; });
       rows.sort((a, b) => (b.w - a.w) * (tank ? -1 : 1) || (b.s - a.s) * (tank ? -1 : 1));
       const ties = []; let top = rows.filter(r => r.w === rows[0].w);
-      while (top.length > 1) { const next = []; for (let i = 0; i < top.length; i += 2) { const a = top[i], b = top[i + 1]; if (!b) { next.push(a); continue; } const g = h2h(a, b, s.settings.luck); ties.push(g); next.push((g.sa > g.sb) !== tank ? a : b); } top = next; }
+      while (top.length > 1) { const next = []; for (let i = 0; i < top.length; i += 2) { const a = top[i], b = top[i + 1]; if (!b) { next.push(a); continue; } const g = h2h(a, b, s.settings.luck, Math.random, matchup(this.p(a.id), this.p(b.id), s.settings.mode)); ties.push(g); next.push((g.sa > g.sb) !== tank ? a : b); } top = next; }
       const champ = top[0].id, order = [champ, ...rows.map(r => r.id).filter(i => i !== champ)];
       s.results = { at: this.now() + 1200, rows, ties, champ, order }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
     finishLeague() {
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set); s.phase = 'done'; s.deadline = null;
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired());
-      const rate = [...s.players, ...ai].map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playLeague(e, set.luck), s: rate, ai }, t = table(lg.days);
+      const all = [...s.players, ...ai], rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playLeague(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, mx: 1 }, t = table(lg.days);
       const rows = s.players.map((p, i) => ({ id: p.id, w: t.w[i], l: DAYS - t.w[i], s: rate[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), champ = rows[0].id;
       s.results = { at: this.now() + 1200, lg, rows, ties: [], champ, order: rows.map(x => x.id) }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
@@ -428,5 +440,5 @@
       s.phase = 'done'; s.results = { at: this.now() + 700, rows: [{ id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(1) }], ties: [], champ: p.id, order: [p.id] }; this.emit();
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, bestSys };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playLeague, rank };
 })();

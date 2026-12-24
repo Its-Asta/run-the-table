@@ -77,7 +77,7 @@ In Supabase, go to **Authentication > URL Configuration**. Put your link in **Si
 
 **Hidden stats** only hides the numbers on screen. Someone who digs through the site's files can still find them. Picks, spins, respins, bans, steals and results are checked by the database.
 
-**Updating later.** Running `setup.sql` again keeps accounts, friends and stats. `data/players.js`, `data/coaches.js` and `supabase/setup.sql` belong together, so always replace all three.
+**Updating later.** When the rules or players change, run `setup.sql` again in the SQL Editor. It keeps accounts, friends and stats. Do it when nobody is in the middle of a game. `data/players.js`, `data/coaches.js` and `supabase/setup.sql` belong together, so always replace all three.
 
 ## Playing offline
 
@@ -154,6 +154,21 @@ Everyone picks one of 8 systems, then spins an era and hires one of four coaches
 | Grit and Grind | 40+ rebounds in total (33+), 12.5+ steals and blocks in total (12+), 3 players with 1.5+ steals or blocks | Tight spacing, Nobody passes |
 | Run and Press | 7.5+ steals in total, 3 players with 1.5+ steals, 115+ points in total (90+) | Tight spacing, Too small |
 | Star Ball | A 29+ point scorer (22+), 3 shooters, one passer with 8+ assists (5.5+) | One ball problem |
+
+**Matchups.** Every system beats two others and loses to two. At full strength the edge turns an even game into 58-42. How much of it you get depends on how many of your own three demands you hit: all three gives the full edge, none gives nothing.
+
+| System | Beats | Loses to |
+|---|---|---|
+| Seven Seconds | Triangle, Run and Press | Post-Centric, Grit and Grind |
+| Pace and Space | Post-Centric, Grit and Grind | Run and Press, Star Ball |
+| Motion | Run and Press, Star Ball | Triangle, Post-Centric |
+| Triangle | Motion, Grit and Grind | Seven Seconds, Star Ball |
+| Post-Centric | Seven Seconds, Motion | Pace and Space, Run and Press |
+| Grit and Grind | Seven Seconds, Star Ball | Pace and Space, Triangle |
+| Run and Press | Pace and Space, Post-Centric | Seven Seconds, Motion |
+| Star Ball | Pace and Space, Triangle | Motion, Grit and Grind |
+
+Matchups count in every league and playoff game, against people and AI teams alike. They don't count in the daily challenge, where nobody plays each other.
 
 Coaches lift most teams, so with them switched on it takes a higher rating to win the same number of games.
 
