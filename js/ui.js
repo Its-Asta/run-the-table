@@ -415,13 +415,14 @@
   const notReady = () => sheet(`<div class="row"><h2 class="grow">Online play isn't on yet</h2>${icon('x', 'close', 'Close')}</div><p>${preview ? 'This is the preview, so rooms, friends and accounts are switched off. They work on your own site after the Supabase setup.' : 'Whoever runs this site still has to connect Supabase. The steps are in the README.'}</p><button class="btn go" data-act="solo">Play solo vs bots</button>`);
   /* Sign in. The mascot hangs over the top of the form: he reads along while you type, covers his eyes for your password,
      and peeks when you ask to see it. */
+  const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>', NOEYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2 3 5 5 8 5s6-2 8-5M12 14v4M6 12.6L4 16M18 12.6l2 3.4"/></svg>';
   const MITT = '<path d="M-21 3c0-15 9-19 21-19s21 4 21 19c0 8-5 11-11 11h-20c-6 0-11-3-11-11z" fill="#f5f7ff" stroke="#0c1330" stroke-width="3.4"/><path d="M-7-3v10M7-3v10" stroke="#0c1330" stroke-width="3" stroke-linecap="round"/>';
   function auth(tab = 'in', next) {
-    if (next !== undefined) A.next = next; const was = $('.auth'), f = (id, l, type, ac, x = '') => `<label>${l}<input id="${id}" type="${type}" autocomplete="${ac}" ${x} required></label>`;
+    if (next !== undefined) A.next = next; const was = $('.auth'), f = (id, l, type, ac, x = '') => `<label>${l}<input id="${id}" type="${type}" autocomplete="${ac}" ${x} required></label>`, fresh_ = tab === 'up' || tab === 'pw';
     if (!was) { back = document.body.dataset.view; app.hidden = true; stage('auth'); }
     over.innerHTML = `<div class="auth"><div><div class="guy ${was ? '' : 'new'}"><div class="bd">${BALL}</div></div><svg class="hands ${was ? '' : 'new'}" viewBox="0 0 176 170" aria-hidden="true"><g class="hl"><g transform="translate(30 148)">${MITT}</g></g><g class="hr"><g transform="translate(146 148)">${MITT}</g></g></svg><div class="box" role="dialog" aria-modal="true" aria-label="Your account"><h2>${{ in: 'Welcome back', up: 'Join the league', guest: 'Join as a guest', forgot: 'Reset password', name: 'Pick a username', pw: 'New password' }[tab]}</h2>${icon('x', 'close', 'Close')}<form class="stack" data-form="${tab}">
-      ${tab === 'up' || tab === 'name' ? f('f-user', 'Username', 'text', 'username', 'maxlength="16" autocapitalize="none"') : ''}${tab === 'guest' ? f('f-user', 'Your name', 'text', 'nickname', 'maxlength="14"') : ''}${['in', 'up', 'forgot'].includes(tab) ? f('f-email', 'Email', 'email', 'email') : ''}${['in', 'up', 'pw'].includes(tab) ? f('f-pass', 'Password', 'password', tab === 'in' ? 'current-password' : 'new-password', 'minlength="6"') : ''}
-      ${tab === 'up' ? '<p class="dim small">Friends find you by your username. Your email stays private.</p>' : ''}<button class="btn go">${{ in: 'Sign in', up: 'Create account', guest: 'Join', forgot: 'Send reset email', name: 'Save username', pw: 'Save password' }[tab]}</button></form>
+      ${tab === 'up' || tab === 'name' ? f('f-user', 'Username', 'text', 'username', 'maxlength="16" autocapitalize="none" spellcheck="false"') : ''}${tab === 'guest' ? f('f-user', 'Your name', 'text', 'nickname', 'maxlength="14"') : ''}${['in', 'up', 'forgot'].includes(tab) ? f('f-email', 'Email', 'email', 'email') : ''}${['in', 'up', 'pw'].includes(tab) ? `<div class="fld"><label for="f-pass">Password</label><span class="pw"><input id="f-pass" type="password" autocomplete="${fresh_ ? 'new-password' : 'current-password'}" minlength="6" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="button" class="eye" data-act="eye" aria-label="Show password" aria-pressed="false">${EYE}<span>Show</span></button></span></div>` : ''}
+      ${fresh_ ? '<p class="need small" id="pwn"><i></i>At least 6 characters</p>' : ''}${tab === 'up' ? '<p class="dim small">Friends find you by your username. Your email stays private.</p>' : ''}<p class="err" id="err" role="alert"></p><button class="btn go">${{ in: 'Sign in', up: 'Create account', guest: 'Join', forgot: 'Send reset email', name: 'Save username', pw: 'Save password' }[tab]}</button></form>
       ${tab === 'in' ? '<button class="btn line" data-act="auth" data-t="up">Create an account</button><button class="btn line sm" data-act="auth" data-t="forgot">Forgot password</button>' : tab === 'up' || tab === 'forgot' ? '<button class="btn line" data-act="auth" data-t="in">I have an account</button>' : tab === 'guest' ? '<button class="btn line" data-act="auth" data-t="up">Create an account instead</button>' : ''}</div></div></div>`;
     face();
   }
@@ -430,15 +431,18 @@
     const w = $('.auth>div'); if (!w || !mood && Date.now() < moodEnd) return; if (mood) moodEnd = Date.now() + 1100; const el = document.activeElement, i = el?.matches?.('.auth input') ? el : null, pass = i?.id === 'f-pass'; w.className = mood || (pass ? i.type === 'password' ? 'hide' : 'peek' : ''); if (mood) return;
     const pu = $('.guy .pu'); pu.style.transform = i ? `translate(${pass ? 0 : Math.min(5, i.value.length * .5 - 5)}px,${pass && i.type === 'password' ? 0 : 6}px)` : '';
   }
+  function eye(b) {
+    const i = $('#f-pass'), show = i.type === 'password', at = [i.selectionStart, i.selectionEnd]; i.type = show ? 'text' : 'password'; b.setAttribute('aria-pressed', show); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); b.innerHTML = (show ? NOEYE : EYE) + `<span>${show ? 'Hide' : 'Show'}</span>`; i.focus({ preventScroll: true }); try { i.setSelectionRange(...at); } catch { } SFX.pop(); face();
+  }
   async function submitForm(kind, f) {
-    const v = id => $('#' + id, f)?.value.trim();
-    await run('form', async () => {
+    const v = id => $('#' + id, f)?.value.trim(), go = $('.btn.go', f), ps = $('#f-pass', f); if (ps?.type === 'text') eye($('.eye', f));
+    go?.classList.add('load'); if ($('#err')) $('#err').textContent = ''; try { await run('form', async () => { try { if (preview) throw Error('This is the preview, so accounts are off here. They work on your own site.');
       if (kind === 'join') { const c = v('f-code').toUpperCase(); if (c.length !== 5) throw Error('Room codes have 5 letters'); return joinCode(c); }
       if (kind === 'friend') { toast(await Net.rpc('friend_request', { name: v('f-friend') })); f.reset(); return friends(); }
       if (kind === 'forgot') { await Net.forgot(v('f-email')); closeSheet(); return toast('Reset email sent'); }
       if (kind === 'in') await Net.signIn(v('f-email'), $('#f-pass', f).value); if (kind === 'up') await Net.signUp(v('f-user'), v('f-email'), $('#f-pass', f).value); if (kind === 'guest') await Net.guest(v('f-user')); if (kind === 'name') await Net.setName(v('f-user')); if (kind === 'pw') await Net.newPassword($('#f-pass', f).value);
       if (Net.user && !Net.user.name) return auth('name'); document.activeElement?.blur(); face('yes ha'); SFX.swish(); if (!calm && $('.auth')) await new Promise(r => setTimeout(r, 650)); closeSheet(); const n = A.next; A.next = null; if (n) n(); else home();
-    });
+    } catch (e) { const er = $('#err'); if (er) { er.textContent = e.message; e.shown = true; SFX.taken(); } face('no sa'); setTimeout(face, 1150); throw e; } }); } finally { go?.classList.remove('load'); }
   }
   const needUser = (next, guestOk) => { if (!Net.ready) return preview ? auth(guestOk ? 'guest' : 'in', next) : notReady(); if (Net.user?.name && (guestOk || !Net.user.guest)) return next(); auth(Net.user && !Net.user.name ? 'name' : guestOk ? 'guest' : 'in', next); };
   const joinCode = code => needUser(() => run('join', async () => { const r = await Net.join(code); closeSheet(); enter(r); }), true);
@@ -462,7 +466,7 @@
   const copyLink = async () => { const link = location.origin + location.pathname + '?room=' + room.s.code; try { if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'Run The Table', text: 'Join my room: ' + room.s.code, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast('Send them this code: ' + room.s.code); } };
   const doPick = (id, l) => run('pick', async () => { await room.pick(id, l); SFX.pick(); A.sel = null; });
   const ACT = {
-    home, close: closeSheet, shoot, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
+    home, close: closeSheet, shoot, eye, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
     solo: () => { closeSheet(); setup(true); }, 'new-room': () => needUser(() => setup(false)), join: joinSheet, daily: () => run('daily', openDaily), 'go-daily': () => startDaily({}), friends: () => { A.inviting = false; needUser(() => friends()); },
     account: () => { if (!Net.ready) return preview ? auth('in', null) : notReady(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
     auth: b => auth(b.dataset.t), signout: () => run('out', async () => { await Net.signOut(); closeSheet(); home(); }),
@@ -494,7 +498,8 @@
     const f = ACT[b.dataset.act]; if (f) f(b);
   });
   document.addEventListener('submit', e => { const f = e.target.closest('form'); e.preventDefault(); if (f?.dataset.form) submitForm(f.dataset.form, f); });
-  document.addEventListener('input', e => { if (e.target.id === 'q') { A.q = e.target.value; paintBan(room.s); } });
+  document.addEventListener('input', e => { if (e.target.id === 'q') { A.q = e.target.value; paintBan(room.s); } if (e.target.id === 'f-pass') $('#pwn')?.classList.toggle('ok', e.target.value.length > 5); face(); });
+  document.addEventListener('focusin', () => face()); document.addEventListener('focusout', () => setTimeout(face, 60)); document.addEventListener('mousedown', e => { if (e.target.closest('.eye')) e.preventDefault(); });   // tapping Show keeps the keyboard open
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
   setInterval(() => { // clock
     if (!room) return; if (room.lost !== A.lost) { A.lost = room.lost; if (room.lost) toast('Connection lost. Trying to get you back in.', true); else if (room.lost === false && A.wasLost) toast('You\'re back'); A.wasLost = room.lost; } const c = $('#clock'), d = room.s.deadline; if (!c) return; if (!d) { c.textContent = ''; return; }
@@ -506,7 +511,7 @@
     Net.onRecovery = () => auth('pw', null); const shown = new Set();
     Net.onInbox = b => { if (view === 'home') { const d = $('[data-act=friends] .dot'); if ((d ? +d.textContent : 0) !== b.requests) home(); } b.invites.filter(i => !shown.has(i.id) && room?.s.code !== i.code).forEach(i => { shown.add(i.id); SFX.pick(); const d = document.createElement('div'); d.className = 'invite'; d.innerHTML = `<span>${esc(i.from)} invited you to ${MODES[i.mode]}</span><button class="btn sm" data-act="join-invite" data-c="${esc(i.code)}">Join</button><button class="icon" data-act="no-invite" data-id="${i.id}" aria-label="Dismiss" style="width:36px"><svg viewBox="0 0 24 24">${ICON.x}</svg></button>`; $('#toasts').append(d); setTimeout(() => d.remove(), 60000); }); };
   }
-  window.__last = store.get('room', null); home(); window.__ready = performance.now();
+  window.__last = store.get('room', null); home(); intro(); window.__ready = performance.now();
   (async () => {
     const code = new URLSearchParams(location.search).get('room'), last = store.get('room', null); const back = window.__last ?? last;
     try { await Net.boot(); } catch (e) { toast(e.message, true); } if (view === 'home') home(); if (!Net.ready) return;
