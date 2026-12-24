@@ -1,0 +1,74 @@
+/* Everything that talks to Supabase. */
+(function () {
+  const cfg = window.RTT_CONFIG || {}, ready = !!(cfg.url && cfg.key);
+  let sb = null, loading = null;   // the Supabase library loads after the page is up, and only if online play is set up
+  const lib = () => loading ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/supabase.js'; s.onload = () => { sb = window.supabase.createClient(cfg.url.trim().replace(/\/$/, ''), cfg.key.trim()); ok(); }; s.onerror = () => { loading = null; no(Error('No connection. Check your internet.')); }; document.head.append(s); });
+  const nice = m => /Failed to fetch|NetworkError|Load failed/i.test(m) ? 'No connection. Check your internet.' : /Invalid login/i.test(m) ? 'Wrong email or password' : /already registered/i.test(m) ? 'That email already has an account. Sign in instead.' : /Anonymous sign-ins are disabled/i.test(m) ? 'Guest play is switched off in Supabase' : /Could not find the function/i.test(m) ? 'The database is not set up yet. Run setup.sql in Supabase.' : m;
+  async function rpc(fn, args) { await lib(); const { data, error } = await sb.rpc(fn, args); if (error) throw Error(nice(error.message)); return data; }
+  const Net = {
+    ready, user: null, box: { invites: [], requests: 0 }, onInbox() { }, onRecovery() { },
+    rpc,
+    async boot() {
+      if (!ready) return null; await lib();
+      sb.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') setTimeout(() => Net.onRecovery(), 0); });
+      const { data } = await sb.auth.getSession(); if (data.session) await Net.load(); return Net.user;
+    },
+    async load() {
+      Net.user = await rpc('me');
+      if (!Net.user) { const { data } = await sb.auth.getUser(); const n = data.user?.user_metadata?.username; if (n && !data.user.is_anonymous) try { Net.user = await rpc('set_username', { name: n }); } catch { } if (!Net.user) Net.user = { id: data.user?.id, name: null, guest: !!data.user?.is_anonymous }; }
+      Net.watch(); return Net.user;
+    },
+    async signUp(username, email, password) {
+      const bad = await rpc('username_check', { name: username }); if (bad) throw Error(bad);
+      if (Net.user?.guest) await Net.signOut();
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: location.origin + location.pathname } }); if (error) throw Error(nice(error.message));
+      if (!data.session) throw Error('Check your email to confirm your account, then sign in');
+      return Net.load();
+    },
+    async signIn(email, password) { await lib(); const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw Error(nice(error.message)); return Net.load(); },
+    async guest(name) { await lib(); if (!Net.user) { const { error } = await sb.auth.signInAnonymously(); if (error) throw Error(nice(error.message)); } Net.user = await rpc('set_guest', { name }); Net.watch(); return Net.user; },
+    async forgot(email) { await lib(); const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }); if (error) throw Error(nice(error.message)); },
+    async newPassword(password) { await lib(); const { error } = await sb.auth.updateUser({ password }); if (error) throw Error(nice(error.message)); return Net.load(); },
+    async setName(name) { return Net.user = await rpc('set_username', { name }); },
+    async signOut() { clearInterval(Net.beat); if (Net.ch) sb.removeChannel(Net.ch); Net.ch = null; await sb.auth.signOut(); Net.user = null; Net.box = { invites: [], requests: 0 }; },
+    watch() {
+      clearInterval(Net.beat); if (Net.ch) { sb.removeChannel(Net.ch); Net.ch = null; } if (!Net.user?.name) return;
+      const go = async () => { if (document.hidden) return; try { Net.box = await rpc('inbox'); Net.onInbox(Net.box); } catch { } };
+      go(); Net.beat = setInterval(go, 25000); Net.refresh = go;
+      if (!Net.user.guest) Net.ch = sb.channel('inbox:' + Net.user.id).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'invites', filter: 'to_id=eq.' + Net.user.id }, go).subscribe();
+    }
+  };
+  class OnlineRoom {
+    constructor(r) {
+      this.id = r.id; this.me = Net.user.id; this.s = r.state; this.off = r.now - Date.now(); this.f = []; this.live = false; this.reacts = () => { }; this.gone = () => { };
+      this.ch = sb.channel('room:' + r.id, { config: { broadcast: { self: true } } })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: 'id=eq.' + r.id }, m => { if (m.new?.state) this.take(m.new.state); else this.poll(); })
+        .on('broadcast', { event: 'react' }, m => this.reacts(m.payload)).subscribe(st => { this.live = st === 'SUBSCRIBED'; });
+      this.wake = () => { if (!document.hidden) this.poll(); }; document.addEventListener('visibilitychange', this.wake);
+      this.loop();
+    }
+    now() { return Date.now() + this.off; }
+    on(f) { this.f.push(f); f(this.s); }
+    take(s) { if (this.dead || !s || s.v <= this.s.v) return; this.s = s; this.f.forEach(f => f(s)); }
+    async poll() {
+      if (this.dead) return; const t = Date.now();
+      try { const r = await rpc('room_tick', { rid: this.id, have: this.s.v }); const lag = Date.now() - t; if (lag < 1500) this.off = r.now + lag / 2 - Date.now(); this.lost = false; this.take(r.state); }
+      catch (e) { if (e.message === 'GONE') { this.close(); this.gone(); } else this.lost = true; }
+    }
+    loop() { // live updates come over the socket; this keeps the clock honest and covers for a dropped socket
+      if (this.dead) return; const d = this.s.deadline && ['ban', 'system', 'coach', 'draft'].includes(this.s.phase) ? this.s.deadline - this.now() + 850 : 1e9, busy = ['ban', 'system', 'coach', 'draft'].includes(this.s.phase), base = !this.live ? 1300 : busy ? 5000 : 10000;
+      this.t = setTimeout(async () => { await this.poll(); this.loop(); }, Math.max(350, Math.min(base, d)));
+    }
+    async act(fn, args = {}) { const r = await rpc(fn, { rid: this.id, ...args }).catch(e => { if (e.message === 'TAKEN' || e.message === 'HIRED') this.poll(); throw e; }); if (r?.state) this.take(r.state); return r; }
+    start() { return this.act('room_start'); } rematch() { return this.act('room_start'); } lobby() { return this.act('room_lobby'); }
+    setSettings(settings) { return this.act('room_settings', { settings }); }
+    system(sys) { return this.act('room_system', { sys }); } coachSpin() { return this.act('room_coach_spin'); } hire(cid) { return this.act('room_hire', { cid }); }
+    spin() { return this.act('room_spin'); } respin(what) { return this.act('room_respin', { what }); }
+    pick(pid, lineup) { return this.act('room_pick', { pid, lineup }); } arrange(lineup) { return this.act('room_arrange', { lineup }); }
+    steal(victim, pid, lineup) { return this.act('room_steal', { victim, pid, lineup }); } ban(pid) { return this.act('room_ban', { pid }); }
+    skip(who) { return this.act('room_skip', { who }); } kick(who) { return this.act('room_kick', { who }); } invite(who) { return this.act('room_invite', { who }); }
+    react(e) { this.ch.send({ type: 'broadcast', event: 'react', payload: { u: this.me, e } }); }
+    close() { this.dead = true; clearTimeout(this.t); document.removeEventListener('visibilitychange', this.wake); sb.removeChannel(this.ch); }
+    async leave() { this.close(); await rpc('room_leave', { rid: this.id }).catch(() => { }); }
+  }
+})();

@@ -1,0 +1,394 @@
+/* Screens */
+(function () {
+  const { P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, strength, expected, DEFAULTS, PRESETS, erasFor, LocalRoom, DailyRoom, daily, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, coachShift, coachBoost, fitBoost, fitAvg, grade } = window.RTT;
+  const Net = window.Net, SFX = window.SFX, preview = !!window.RTT_CONFIG?.preview;
+  const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)], app = $('#app'), over = $('#over');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('rtt.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rtt.' + k, JSON.stringify(v)); } catch { } } };
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const MODES = { nba: 'NBA', col: 'College', star: 'All-Stars' };
+  const ICON = { back: '<path d="M15 5l-7 7 7 7"/>', sound: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 9l4 6M21 9l-4 6"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .8-1.5 1.2-1.5 2.5M12 17v.1"/>', out: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>' };
+  const icon = (n, act, label) => `<button class="icon" data-act="${act}" aria-label="${label}"><svg viewBox="0 0 24 24">${ICON[n]}</svg></button>`;
+  const soundBtn = () => icon(SFX.on ? 'sound' : 'mute', 'mute', SFX.on ? 'Turn sound off' : 'Turn sound on');
+  const top = (title, act = 'home') => `<div class="top">${icon('back', act, 'Back')}<h2>${title}</h2></div>`;
+  const toast = (m, bad) => { const d = document.createElement('div'); d.className = 'toast' + (bad ? ' bad' : ''); d.textContent = m; const t = $('#toasts'); while ($$('.toast', t).length > 2) $('.toast', t).remove(); t.append(d); setTimeout(() => d.remove(), 2700); };
+  const sheet = html => { over.innerHTML = `<div class="sheet" data-act="close-bg"><div role="dialog" aria-modal="true">${html}</div></div>`; $('.sheet button,.sheet input', over)?.focus({ preventScroll: true }); };
+  const closeSheet = () => { over.innerHTML = ''; };
+  const lum = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 255000; };
+  const colors = (el, t) => { el.style.setProperty('--t1', t ? t.c1 : '#8f2f16'); el.style.setProperty('--t2', t ? (lum(t.c2) > .45 ? t.c2 : '#ffd9a8') : '#ffd9a8'); el.style.setProperty('--on1', t && lum(t.c1) > .62 ? '#15110f' : '#fff'); };
+  const jersey = (p, letter) => { const t = teamInfo(p.mode, p.team); return `<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M13 4c1 6 3 8 9 8s8-2 9-8l6 2c-1 8 0 11 4 14v21H3V20c4-3 5-6 4-14z" fill="${t.c1}" stroke="${t.c2}" stroke-width="2.4"/><text x="22" y="33" text-anchor="middle" font-family="Shoulders,Impact,sans-serif" font-weight="800" font-size="17" fill="${lum(t.c1) > .62 ? '#15110f' : '#fff'}">${letter}</text></svg>`; };
+  const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
+  const tile = n => { const x = esc(short(n)); return x.length > 11 ? `<small class="tiny">${x}</small>` : x; };
+  const busy = new Set();
+  async function run(key, f) { if (busy.has(key)) return; busy.add(key); try { return await f(); } catch (e) { if (e.message === 'TAKEN' || e.message === 'HIRED') { SFX.taken(); toast(e.message === 'HIRED' ? 'Too late, someone just hired him' : 'Too late, he just got taken. Pick again!', true); } else toast(e.message, true); } finally { busy.delete(key); } }
+  let room = null, view = '', A = {}, settings = { ...DEFAULTS, ...store.get('settings', {}) }, bots = store.get('bots', 3);
+  const me = () => Net.user?.name ? { id: Net.user.id, name: Net.user.name } : { id: 'me', name: store.get('name', 'You') };
+  const today = () => new Date().toISOString().slice(0, 10);   // the daily challenge flips at midnight UTC for everyone
+  const scene = $('.scene').outerHTML;   // drawn once in index.html so it shows before any script loads
+  function home() {
+    room = null; view = 'home'; closeSheet(); colors(app, null); store.set('room', null); const u = Net.user, box = Net.box, invites = box.requests || 0;
+    const mine = store.get('daily.' + today());
+    app.innerHTML = `<div class="home">${scene}<header>${u?.name ? `<b class="grow" style="padding-left:8px;overflow:hidden;text-overflow:ellipsis">${esc(u.name)}</b>` : ''}${icon('help', 'help', 'How to play')}${soundBtn()}${icon('user', 'account', 'Your account')}</header>
+      <div class="jumbo"><h1>Run The Table</h1><span class="led">82-0</span><p>Pick a system. Hire a coach. Draft five. Win it all.</p></div>
+      <div class="menu"><button class="btn go wide" data-act="new-room">Play with friends</button><button class="btn" data-act="join">Join a room</button><button class="btn" data-act="solo">Solo vs bots</button>
+      <button class="btn" data-act="daily">Daily${mine?.w != null ? ` <span class="dim">${mine.w}-${82 - mine.w}</span>` : ''}</button><button class="btn" data-act="friends">Friends${invites ? ` <span class="dot">${invites}</span>` : ''}</button></div></div>`;
+  }
+  const HELP = `<div class="row"><h2 class="grow">How to play</h2>${icon('x', 'close', 'Close')}</div><div class="stack"><p><b>Choose a system</b> to run, like Motion or Post-Centric. Each one asks your team for three things, like 4 shooters or 46+ points inside. Hit them for a boost, miss them and you pay.</p><p><b>Spin for a coach.</b> You land on an era and see four coaches with the systems they know. His card lists every system he makes better. If yours isn't on it, he makes your team worse.</p><p><b>Spin.</b> You land on a random team and era. Everyone spins their own.</p><p><b>Draft.</b> Pick one player from that team for an open spot. Five rounds, one player at each position. Tap two spots on the court to swap players.</p><p><b>Once a player is drafted, he's gone</b> for the whole room, from every team and era.</p><p><b>Fit.</b> Every player gets a grade from A to F for your system.</p><p><b>Respin.</b> You get one team respin, one era respin and one coach respin per game. If nobody left fits your lineup, the next spin is free.</p><p><b>Win.</b> Everyone joins a 16-team league. The other teams are real squads like the 1990s Bulls, built from players nobody drafted. You play 82 games, 5 or 6 against each team, and the top 8 go to best-of-7 playoffs. The host can switch to a simple best-record season, or turn the luck down or off.</p><p><b>Build a team, not just a list of scorers.</b> You get a boost for things like a playmaker, a shot blocker or 4 shooters. You lose points for no spacing, being too small, or five players who all need the ball. Tap any bonus on the results screen to see what it means.</p><p class="dim small">Stats are a player's best season for that team in that era. Steals and blocks weren't counted before 1973-74, so older players show an estimate marked with ~.</p></div>`;
+  const seg = (k, opts, cur, dis) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${k}" data-v='${JSON.stringify(v)}' aria-pressed="${JSON.stringify(v) === JSON.stringify(cur)}" ${dis ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
+  const RULES = ['stats', 'respins', 'timer', 'ban', 'steal', 'tank', 'dupes'];
+  const presetOf = s => Object.keys(PRESETS).find(k => { const t = { ...DEFAULTS, ...PRESETS[k] }; return RULES.every(r => t[r] === s[r]); });
+  function form(s, solo) {
+    const o = (t, d, body) => `<div class="opt"><b>${t}<span>${d}</span></b>${body}</div>`, yn = [[false, 'Off'], [true, 'On']], er = s.eras || [];
+    return o('Players', '', seg('mode', Object.entries(MODES), s.mode)) +
+      o('Style', { Classic: 'the normal rules', 'Ball Knowledge': 'no stats shown', 'No Mercy': 'no stats, no respins, 15 seconds', Chaos: 'bans, steals and unlimited respins', Tank: 'worst record wins' }[presetOf(s)] || 'your own mix', `<div class="seg">${Object.keys(PRESETS).map(k => `<button data-preset="${k}" aria-pressed="${presetOf(s) === k}">${k}</button>`).join('')}</div>`) +
+      (solo ? o('Bots', '', seg('bots', [[1, '1'], [3, '3'], [5, '5'], [7, '7']], bots)) : '') +
+      o('Eras', er.length ? '' : 'all of them', `<div class="seg">${erasFor(s.mode).map(e => `<button data-era="${e}" aria-pressed="${er.includes(e)}">${eraLabel(e)}</button>`).join('')}</div>`) +
+      `<details ${A.more ? 'open' : ''}><summary class="btn line sm" data-act="more">Change the rules</summary><div class="stack" style="gap:18px;padding-top:16px">` +
+      o('Player stats', '', seg('stats', [[true, 'Shown'], [false, 'Hidden']], s.stats)) + o('Respins', 'per game, team and era', seg('respins', [[0, 'Off'], [1, '1 each'], [-1, 'Unlimited']], s.respins)) +
+      o('Timer', 'per round', seg('timer', [[15, '15s'], [30, '30s'], [60, '60s'], [0, 'Off']], s.timer)) + o('Systems and coaches', 'choose both before the draft', seg('coach', yn, s.coach)) + o('Ban phase', 'everyone bans one player first', seg('ban', yn, s.ban)) + o('Steal card', 'once a game, take someone else\'s pick', seg('steal', yn, s.steal)) +
+      (s.tank ? '' : o('Season', s.league !== false ? '16 teams, then best-of-7 playoffs' : 'no games against each other', seg('league', [[true, 'League and playoffs'], [false, 'Best record']], s.league !== false))) + o('Luck', { real: 'upsets happen', low: `the ${s.tank ? 'worse' : 'better'} team usually wins`, none: `the ${s.tank ? 'lowest' : 'highest'} rating always wins` }[s.luck], seg('luck', [['real', 'Realistic'], ['low', 'Low'], ['none', 'None']], s.luck)) + o('Tank mode', 'worst record wins', seg('tank', yn, s.tank)) + o('Drafted players', '', seg('dupes', [[false, 'Gone for everyone'], [true, 'Can repeat']], s.dupes)) + '</div></details>';
+  }
+  const summary = s => [MODES[s.mode], presetOf(s) || 'Custom rules', s.eras.length ? [...s.eras].sort().map(eraLabel).join(', ') : 'all eras', s.timer ? s.timer + ' seconds' : 'no timer', s.league && !s.tank ? 'league and playoffs' : 'best record wins', ...(s.coach ? [] : ['no coaches']), ...({ low: ['low luck'], none: ['no luck'] }[s.luck] || [])].join(', ');
+  function setup(solo) { view = 'setup'; A.solo = solo; colors(app, null); app.innerHTML = `<div class="page">${top(solo ? 'Solo vs bots' : 'New room')}<div class="stack" id="form" style="gap:20px">${form(settings, solo)}</div><button class="btn go" data-act="${solo ? 'go-solo' : 'go-room'}">${solo ? 'Tip off' : 'Create room'}</button></div>`; }
+  async function changeSetting(ch) {
+    const cur = room && !room.solo ? room.s.settings : settings, next = { ...cur, ...ch }; if (ch.mode && ch.mode !== cur.mode) next.eras = [];
+    if (room) { if (room.s.phase === 'lobby') await run('set', () => room.setSettings(next)); } else { settings = next; store.set('settings', settings); $('#form').innerHTML = form(settings, A.solo); }
+  }
+  function enter(r) {
+    room = r; A = { seen: r.s.log.at(-1)?.n || 0, sel: null, anim: 0, spinKey: '', roundBeep: 0 }; view = '';
+    if (!r.solo) { store.set('room', r.s.code); r.reacts = flyReact; r.gone = () => { toast('That room closed or the host removed you', true); home(); }; if (history.replaceState && !preview) history.replaceState(null, '', location.pathname); }
+    r.on(s => { if (room === r) onState(s); });
+  }
+  async function leave() { const r = room; room = null; await r?.leave(); home(); }
+  const isMe = id => room && id === room.me, mine = s => s.players.find(p => p.id === room.me), nameOf = (s, id) => isMe(id) ? 'You' : (s.players.find(p => p.id === id) || s.watchers.find(p => p.id === id))?.name || 'Someone';
+  const paint = (id, html) => { const e = $('#' + id); if (e && e._h !== html) { e._h = html; e.innerHTML = html; } };
+  function onState(s) {
+    news(s);
+    const v = s.phase === 'saving' ? 'draft' : s.phase;
+    if (v !== view || s.game !== A.game) { const from = view; view = v; A.game = s.game; closeSheet(); ({ lobby, ban: banView, system: systemView, coach: coachView, draft: draftView, done: raceView })[v](s, from); }
+    ({ lobby: paintLobby, ban: paintBan, system: paintSystem, coach: paintCoach, draft: paintDraft, done: paintDone })[v](s);
+  }
+  function news(s) {
+    if (!s.log.length) A.seen = 0;
+    s.log.filter(l => l.n > A.seen).forEach(l => {
+      A.seen = l.n; if (l.k === 'hire') { if (!isMe(l.u)) toast(`${nameOf(s, l.u)} hired ${COACH[l.a].name}`); return; } const p = P[l.a]; if (!p) return;
+      if (l.k === 'steal') { SFX.steal(); toast(`${nameOf(s, l.u)} stole ${p.name} from ${isMe(l.b) ? 'you' : nameOf(s, l.b)}`, isMe(l.b)); }
+      else if (l.k === 'ban' && !isMe(l.u)) toast(`${nameOf(s, l.u)} banned ${p.name}`);
+      else if (l.k === 'pick' && !isMe(l.u)) { const m = mine(s), mySpin = m?.spin && comboOf(s.settings.mode, m.spin.t, m.spin.e); if (mySpin && !s.settings.dupes && mySpin.ids.some(i => P[i].person === p.person)) { SFX.taken(); toast(`${nameOf(s, l.u)} just took ${p.name}`, true); } }
+    });
+  }
+  function lobby() { colors(app, null); app.innerHTML = `<div class="page">${top('Room', 'leave')}<div><div class="code">${esc(room.s.code)}</div></div><div class="row"><button class="btn grow" data-act="copy">Copy invite link</button><button class="btn go grow" data-act="invite">Invite friends</button></div><div><h3 id="pc"></h3><div class="people" id="people"></div></div><div class="stack" id="form" style="gap:20px"></div><div id="start"></div></div>`; }
+  function paintLobby(s) {
+    const host = s.host === room.me; paint('pc', `${s.players.length} of 8 players`);
+    paint('people', [...s.players, ...s.watchers.map(w => ({ ...w, w: 1 }))].map(p => `<div><i class="${p.away ? 'off' : 'on'}"></i><b class="grow">${esc(p.name)}${isMe(p.id) ? ' <span class="dim">(you)</span>' : ''}</b><span class="dim small">${p.id === s.host ? 'Host' : p.guest ? 'Guest' : ''}${s.tally[p.id] ? ` ${s.tally[p.id]} won` : ''}</span>${host && !isMe(p.id) ? `<button class="btn sm bad line" data-act="kick" data-id="${esc(p.id)}">Remove</button>` : ''}</div>`).join(''));
+    paint('form', host ? form(s.settings) : `<p>${esc(summary(s.settings))}</p>`);
+    paint('start', host ? `<button class="btn go" style="width:100%" data-act="start" ${s.players.length < 2 ? 'disabled' : ''}>${s.players.length < 2 ? 'Waiting for one more player' : 'Tip off'}</button>` : `<p class="dim" style="text-align:center">Waiting for ${esc(nameOf(s, s.host))} to start</p>`);
+  }
+  function banView(s) { colors(app, null); A.q = ''; app.innerHTML = `<div class="page"><div class="top" style="margin:0"><h2>Ban one player</h2><span class="led clock" id="clock"></span></div><p>Nobody can draft him this game, on any team.</p><input type="text" id="q" placeholder="Search players" autocomplete="off" aria-label="Search players"><div id="bl" class="people"></div><div id="bw"></div></div>`; }
+  function paintBan(s) {
+    const m = mine(s), done = !m || m.ban !== undefined;
+    paint('bw', (done ? `<p class="dim">Waiting for ${esc(s.players.filter(p => p.ban === undefined).map(p => p.name).join(', '))}</p>` : '<button class="btn line" style="width:100%" data-act="ban" data-id="0">Skip my ban</button>') + skipBtns(s, p => p.ban === undefined));
+    if (done) { $('#q').hidden = true; paint('bl', s.players.map(p => `<div><b class="grow">${esc(p.name)}</b><span>${p.ban === undefined ? '<span class="dim">Choosing</span>' : p.ban ? esc(P[p.ban].name) : '<span class="dim">No ban</span>'}</span></div>`).join('')); return; }
+    const q = A.q.trim().toLowerCase(), seen = new Set(), er = s.settings.eras; A.pool ||= {}; const all = A.pool[s.settings.mode + er] ||= Object.values(P).filter(p => p.mode === s.settings.mode && (!er.length || er.includes(p.era))).sort((a, b) => b.ovr - a.ovr);
+    paint('bl', all.filter(p => !seen.has(p.person) && (!q || p.name.toLowerCase().includes(q)) && seen.add(p.person)).slice(0, 12).map(p => { const b = s.bans.includes(p.person); return `<div><b class="grow">${esc(p.name)}</b><button class="btn sm bad line" data-act="ban" data-id="${p.id}" ${b ? 'disabled' : ''}>${b ? 'Banned' : 'Ban'}</button></div>`; }).join('') || '<p class="dim">No player with that name in this mode</p>');
+  }
+  const skipBtns = (s, need) => !room.solo && s.host === room.me && !s.settings.timer ? s.players.filter(p => need(p) && !isMe(p.id)).map(p => `<button class="btn sm line" style="margin-top:8px;width:100%" data-act="skip" data-id="${esc(p.id)}">Pick for ${esc(p.name)}</button>`).join('') : '';
+  const planTop = t => `<div class="top" style="margin:0"><h2>${t}</h2><span class="led clock" id="clock"></span>${soundBtn()}${icon('out', 'quit', 'Leave the game')}</div>`;
+  const signed = v => (v > 0 ? '+' : '') + v;
+  const verdict = v => v >= 3 ? 'Perfect match' : v >= 1 ? 'He can make it work' : v > -1 ? 'Not really his thing' : v > -3 ? 'He\'s out of his depth' : 'This is going to be ugly';
+  const waitFor = (s, need) => { const l = s.players.filter(need).map(p => p.name); return l.length ? `<p class="dim">Waiting for ${esc(l.join(', '))}</p>` : ''; };
+  function systemView() { colors(app, null); A.pick = null; app.innerHTML = `<div class="page">${planTop('Pick a system')}<p>Each one asks your five for three things. Hit them for a boost, miss them and you pay for it.</p><div id="sl"></div><div id="sw" class="stick"></div></div>`; }
+  function paintSystem(s) {
+    const m = mine(s), done = !m || m.sys !== undefined && m.sys !== null, none = p => p.sys === undefined || p.sys === null;
+    if (done) { paint('sl', `<div class="people">${s.players.map(p => `<div><b class="grow">${isMe(p.id) ? 'You' : esc(p.name)}</b><span class="${none(p) ? 'dim' : ''}">${none(p) ? 'Choosing' : SYSTEMS[p.sys].n}</span></div>`).join('')}</div>`); return paint('sw', waitFor(s, none) + skipBtns(s, none)); }
+    paint('sl', `<div class="sys">${SYSTEMS.map((x, i) => `<button data-act="sys" data-id="${i}" aria-pressed="${A.pick === i}"><b>${x.n}</b>${asks({}, i, s.settings.mode).map(a => `<span>${askText(a)}</span>`).join('')}</button>`).join('')}</div>`);
+    paint('sw', A.pick == null ? '<p class="dim">Tap one to choose it</p>' : `<p>${SYSTEMS[A.pick].d}.</p><button class="btn go" data-act="sys-go">Run ${SYSTEMS[A.pick].n}</button>`);
+  }
+  function coachView() { colors(app, null); A.cKey = null; A.cAnim = 0; app.innerHTML = `<div class="page">${planTop('Hire a coach')}<p id="cp"></p><div class="board" id="cb" style="margin:0"></div><div id="cl"></div><div id="cw"></div></div>`; }
+  function paintCoach(s) {
+    const m = mine(s), hide = !s.settings.stats, free = c => s.settings.dupes || !s.players.some(p => p.coach === c), none = p => !p.coach;
+    paint('cp', !m ? 'You\'re watching. You\'ll be in the next game.' : `You're running <b>${SYSTEMS[m.sys].n}</b>. ${m.coach ? '' : 'The coaches you land on could know anything.'}`);
+    const all = s.players.some(p => p.coach) ? `<div class="people">${s.players.filter(p => p.coach).map(p => { const v = coachBoost(COACH[p.coach].rate[p.sys]); return `<div><span class="grow"><b>${isMe(p.id) ? 'You' : esc(p.name)}</b><br><span class="dim small">${esc(COACH[p.coach].name)} running ${SYSTEMS[p.sys].n}</span></span>${hide ? '' : `<b class="${v < 0 ? 'neg' : ''}">${signed(v)}</b>`}</div>`; }).join('')}</div>` : '';
+    if (!m || m.coach) {
+      if (m) { const c = COACH[m.coach], q = c.rate[m.sys], v = coachBoost(q); paint('cb', `<div class="reel ${v < 0 ? 'badfit' : ''}" style="height:auto;padding:16px 10px"><span>${esc(c.name)}</span></div><p style="text-align:center">${hide ? 'You find out how well he fits at the end.' : `<b>${verdict(v)}.</b> He's ${q} out of 100 at ${SYSTEMS[m.sys].n}, so your team gets <b class="${v < 0 ? 'neg' : ''}">${signed(v)}</b>.`}</p>`); } else $('#cb').hidden = true;
+      paint('cl', all); return paint('cw', waitFor(s, none) + skipBtns(s, none));
+    }
+    const cs = m.cs, key = cs ? cs.n + cs.e : '';
+    if (key !== A.cKey) { A.cKey = key; if (cs) eraReel(cs, s); }
+    if (Date.now() < A.cAnim) { paint('cl', ''); return paint('cw', ''); }
+    if (!cs) { paint('cb', '<div class="reel idle">Era</div><button class="btn go" data-act="cspin">Spin</button>'); paint('cl', all); return paint('cw', skipBtns(s, p => none(p))); }
+    const stuck = !cs.c.some(free);
+    paint('cb', `<div class="reel">${eraLabel(cs.e)}</div>` + (stuck ? '<button class="btn go" data-act="cspin">All four are gone. Spin again free</button>' : s.settings.respins && !s.daily ? `<button class="btn sm" data-act="cspin" ${m.rc ? '' : 'disabled'}>New coaches${m.rc < 0 ? '' : ` (${m.rc})`}</button>` : ''));
+    paint('cl', `<div class="coaches">${cs.c.map(i => { const c = COACH[i], ok = free(i), by = s.players.find(p => p.coach === i); return `<div class="${ok ? '' : 'gone'}"><div class="row"><h3 class="grow">${esc(c.name)}</h3>${ok ? `<button class="btn sm go" data-act="hire" data-id="${i}">Hire</button>` : `<span class="dim small">Hired by ${esc(by.name)}</span>`}</div>${hide ? '' : `<div class="fit">${c.rate.map((q, k) => [coachBoost(q), k]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).map(([v, k]) => `<span class="${k === m.sys ? 'yes' : ''}">${SYSTEMS[k].n}&nbsp;<b>+${v}</b></span>`).join('')}</div>`}</div>`; }).join('')}</div>${hide ? '<p class="dim small" style="margin-top:10px">Stats are hidden, so you have to know your coaches.</p>' : '<p class="dim small" style="margin-top:10px">If your system isn\'t on a coach\'s card, he makes your team worse.</p>'}`);
+    paint('cw', all);
+  }
+  function eraReel(cs, s) {
+    const dur = calm ? 100 : 1100, start = Date.now(), r = room, er = s.settings.eras.length ? s.settings.eras : erasFor(s.settings.mode); A.cAnim = start + dur; clearInterval(A.reel);
+    const b = $('#cb'); b._h = ''; b.innerHTML = '<div class="reel" id="ce"></div>';
+    const step = () => { const e = $('#ce'); if (room !== r || !e) return clearInterval(A.reel); if (Date.now() - start >= dur) { clearInterval(A.reel); A.cAnim = 0; SFX.lock(); if (view === 'coach') paintCoach(room.s); return; } e.innerHTML = `<span>${eraLabel(er[Math.floor(Math.random() * er.length)])}</span>`; e.classList.toggle('roll', !calm); SFX.tick(); };
+    step(); A.reel = setInterval(step, 85);
+  }
+  const COURT = '<svg viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#fff3e0" stroke-width="2.5" vector-effect="non-scaling-stroke" opacity=".9"><path d="M140 180V92H260V180"/><path d="M162 92a38 30 0 0176 0"/><path d="M28 180V140C40 20 360 20 372 140V180"/></g></svg>';
+  const SPOT = { PG: [50, 3], SG: [84, 22], SF: [16, 22], PF: [31, 57], C: [66, 57] };
+  function draftView(s) {
+    app.innerHTML = `<div class="game" id="g"><div class="bar"><h3 id="rd"></h3><div class="pips" id="pips"></div><span class="grow"></span><span class="led clock" id="clock"></span>${soundBtn()}${icon('out', 'quit', 'Leave the game')}</div>
+      <div class="rivals" id="riv"></div><div class="board" id="board"></div><div class="list" id="list"></div><div class="floor">${COURT}<div id="spots"></div></div></div>${room.solo ? '' : REACT}`;
+    if (s.phase === 'draft' && s.round === 1) SFX.lock();
+  }
+  const EMO = ['😂', '🔥', '😭', '💀', '👏', '🤡'], REACT = `<div class="react">${['💬', ...EMO].map((e, i) => i ? `<button data-act="react" data-e="${e}">${e}</button>` : `<button data-act="react-open" aria-label="Send a reaction">${e}</button>`).join('')}</div>`;
+  function flyReact({ u, e }) { if (!room || !EMO.includes(e)) return; SFX.react(); const d = document.createElement('div'); d.className = 'fly'; d.innerHTML = esc(e) + `<small>${esc(nameOf(room.s, u))}</small>`; d.style.cssText = `left:${15 + Math.random() * 60}%;top:55%`; document.body.append(d); setTimeout(() => d.remove(), 2300); }
+  const nums = [['PTS', 'pts'], ['REB', 'reb'], ['AST', 'ast'], ['STL', 'stl'], ['BLK', 'blk']];
+  function paintDraft(s) {
+    const m = mine(s), need = m && s.phase === 'draft' && count(m.roster) < s.round, hide = !s.settings.stats;
+    paint('rd', s.daily ? 'Daily' : 'Round ' + s.round); paint('pips', [1, 2, 3, 4, 5].map(i => `<i class="${i < s.round ? 'd' : i === s.round ? 'n' : ''}"></i>`).join(''));
+    paint('riv', s.players.length < 2 && m ? '' : s.players.filter(p => !isMe(p.id)).map(p => { const n = count(p.roster), last = p.picks.at(-1); return `<button class="riv ${p.away ? 'away' : ''}" data-act="team" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><span class="p">${[0, 1, 2, 3, 4].map(i => `<i class="${i < n ? 'd' : ''}"></i>`).join('')}</span><small>${n >= s.round ? 'Got ' + esc(short(P[last.id].name)) : p.away ? 'Disconnected' : p.spin ? esc(p.spin.t) + ' ' + eraLabel(p.spin.e) : 'Spinning'}</small></button>`; }).join(''));
+    const sp = need ? m.spin : null, key = sp ? s.round + ':' + sp.n + sp.t + sp.e : '';
+    if (key !== A.spinKey) { A.spinKey = key; A.open = null; if (key && !(A.first === undefined && (A.first = 1) && s.round > 1)) reel(sp, s); }
+    A.first = 1; const rolling = Date.now() < A.anim, c = sp && comboOf(s.settings.mode, sp.t, sp.e), t = c && teamInfo(c.mode, c.team);
+    if (!rolling) colors($('#g'), t);
+    if (!need) paint('board', `<div class="reels" style="grid-template-columns:1fr"><div class="reel idle">${!m ? 'You\'re watching. You\'ll be in the next game.' : s.phase === 'saving' ? 'Lineup locked in' : 'Waiting for the others'}</div></div>`);
+    else if (!sp) paint('board', '<div class="reels"><div class="reel idle">Team</div><div class="reel idle">Era</div></div><button class="btn go" data-act="spin">Spin</button>');
+    else if (!rolling) {
+      const left = n => n < 0 ? '' : ` (${n})`, open = room.solo || true ? openIds(s, m, c) : [];
+      paint('board', `<div class="reels"><div class="reel ${c.name.length > 21 ? 'long' : ''}">${esc(c.name)}</div><div class="reel">${eraLabel(c.era)}</div></div>` + (!open.length ? '<button class="btn go" data-act="respin" data-w="free">Nobody left fits. Spin again free</button>' : s.settings.respins && !s.daily ? `<div class="row"><button class="btn sm" data-act="respin" data-w="team" ${m.rt ? '' : 'disabled'}>New team${left(m.rt)}</button><button class="btn sm" data-act="respin" data-w="era" ${m.re ? '' : 'disabled'}>New era${left(m.re)}</button></div>` : ''));
+    }
+    const L = $('#list'); L.classList.toggle('hide', hide);
+    if (need && sp && !rolling) paint('list', listHTML(s, m, c, hide)); else if (!need || !sp) paint('list', need ? `<div class="wait">${needs(s, m)}${teams(s, s.players.filter(p => p !== m && count(p.roster)))}${m.steal && s.players.some(p => p !== m && p.picks.some(k => !k.stolen)) ? '<button class="btn" data-act="steal-open">Use your steal card instead of spinning</button>' : ''}</div>` : `<div class="wait">${teams(s, s.players.filter(p => p !== m))}${skipBtns(s, p => count(p.roster) < s.round)}</div>`); else paint('list', '');
+    paintFloor(s, m);
+  }
+  const owners = (s, person) => s.players.filter(p => Object.values(p.roster).some(i => P[i].person === person));
+  function blocked(s, m, id) { const o = owners(s, P[id].person); if (s.bans.includes(P[id].person)) return 'Banned'; if (o.includes(m)) return 'Already on your team'; if (!s.settings.dupes && o.length) return 'Taken by ' + o[0].name; return ''; }
+  const openIds = (s, m, c) => c.ids.filter(i => !blocked(s, m, i) && seat(m.roster, i));
+  function listHTML(s, m, c, hide) {
+    const best = {}; nums.forEach(([, k]) => best[k] = Math.max(...c.ids.map(i => P[i][k])));
+    const ids = [...c.ids].sort((a, b) => hide ? short(P[a].name).localeCompare(short(P[b].name)) : P[b].pts - P[a].pts);
+    return `<div class="lh"><i></i>${nums.map(n => `<span>${n[0]}</span>`).join('')}</div>` + ids.map(id => {
+      const p = P[id], b = blocked(s, m, id), fit = !b && seat(m.roster, id), sel = A.open === id && fit;
+      return `<button class="pl ${b ? 'no' : fit ? '' : 'nofit'} ${sel ? 'sel' : ''}" data-act="open" data-id="${id}" ${fit ? `aria-expanded="${!!sel}"` : 'disabled'}><span><b>${esc(p.name)}</b><small>${m.sys != null && !hide && !b ? `<i class="gr g${grade(+p.fit[m.sys])}">${grade(+p.fit[m.sys])}</i>` : ''}${b ? esc(b) : fit ? about(p, hide) : slotsOf(p.mask).join(' ') + ', no open spot'}</small></span>${hide ? '' : nums.map(([, k]) => `<span class="n ${p[k] === best[k] ? 'hi' : ''}">${p.est && (k === 'stl' || k === 'blk') ? '~' : ''}${p[k].toFixed(1)}</span>`).join('')}</button>` + (sel ? `<div class="spots">${hide ? '' : `<p class="small">These numbers are from ${seasonLabel(p.season)}${m.sys != null ? `. He's a${/[AF]/.test(grade(+p.fit[m.sys])) ? 'n' : ''} ${grade(+p.fit[m.sys])} for ${SYSTEMS[m.sys].n}` : ''}</p>`}${options(m.roster, id).map(o => `<button class="btn go" data-act="pick" data-id="${id}" data-slot="${o.slot}">Draft at ${o.slot}${o.moved ? `<small>${esc(o.moved)}</small>` : ''}</button>`).join('')}</div>` : '');
+    }).join('');
+  }
+  const about = (p, hide) => slotsOf(p.mask).join(' ') + (p.ht > 0 ? ', ' + feet(p.ht) : '') + (hide ? ', ' + seasonLabel(p.season) : p.shoot ? ', <b class="sh">shooter</b>' : '');
+  function options(roster, id) {
+    return slotsOf(P[id].mask).map(slot => { const l = seat(roster, id, slot); if (!l) return null; const mv = SLOTS.filter(x => l[x] && l[x] !== id && roster[x] !== l[x]).map(x => short(P[l[x]].name) + ' to ' + x); return { slot, l, moved: mv.length ? 'moves ' + mv.join(', ') : '' }; }).filter(Boolean).sort((a, b) => a.moved.length - b.moved.length);
+  }
+  function needs(s, m) {
+    const f = FIT[s.settings.mode], t = Object.values(m.roster).map(i => P[i]), n = t.filter(p => p.shoot).length, row = (on, l, r) => `<div><i class="${on ? 'on' : 'off'}"></i><span class="grow">${l}</span><b>${r}</b></div>`;
+    const li = (k, w, u) => { const h = t.find(p => p[k] >= f[k]); return row(h, w, h ? esc(short(h.name)) : f[k] + '+ ' + u); };
+    return (s.settings.tank ? '<p>Worst record wins, so draft the weakest five you can.</p>' : s.settings.stats ? (m.sys == null ? '' : `<div><h3>${SYSTEMS[m.sys].n} asks for</h3><div class="people">${asks(m.roster, m.sys, s.settings.mode).map(a => row(a.ok, askText(a), t.length ? (a.tall ? feet(a.have) : a.have) + (a.ok ? '' : ' so far') : '')).join('')}</div></div>`) + `<div><h3>${m.sys == null ? 'What your team needs' : 'Always helps'}</h3><div class="people">${li('ast', 'Playmaker', 'assists')}${li('reb', 'Rebounder', 'rebounds')}${li('blk', 'Shot blocker', 'blocks')}${li('stl', 'Ball hawk', 'steals')}${row(n > 1, 'Shooters', n + ', you want 2 or more')}${m.sys != null ? row(t.length && fitBoost(t.map(p => p.id), m.sys) >= 0, 'Fit for ' + SYSTEMS[m.sys].n, t.length ? grade(Math.floor(fitAvg(t.map(p => p.id), m.sys))) + ' so far' : 'draft A and B players') : ''}</div></div>` : '<p>Stats are hidden this game. You see everyone\'s numbers at the end.</p>') + '<button class="btn sm line" data-act="styles">All bonuses and penalties</button>';
+  }
+  function stylesSheet(id) {
+    const s = room.s, f = FIT[s.settings.mode], p = id && s.players.find(x => x.id === id), got = p ? strength(Object.values(p.roster), s.settings.mode, p).notes.map(n => n[1]) : null, plan = p ? strength(Object.values(p.roster), s.settings.mode, p).notes.filter(n => n[3]) : [];
+    const li = x => `<div><span class="grow"><b>${x.n}</b><br><span class="dim small">${x.d(f)}</span></span><b class="${x.v < 0 ? 'neg' : ''}">${x.v > 0 ? '+' : ''}${x.v}</b></div>`, list = (t, a) => a.length ? `<div><h3>${t}</h3><div class="people">${a.map(li).join('')}</div></div>` : '';
+    sheet(`<div class="row"><h2 class="grow">${p ? (isMe(p.id) ? 'Your team' : esc(p.name)) : 'Bonuses and penalties'}</h2>${icon('x', 'close', 'Close')}</div><p>Your team rating is the average of your five players, plus these.</p>` + (plan.length ? `<div><h3>System and coach</h3><div class="people">${plan.map(n => `<div><span class="grow"><b>${n[1]}</b><br><span class="dim small">${esc(n[2])}</span></span><b class="${n[0] < 0 ? 'neg' : ''}">${signed(n[0])}</b></div>`).join('')}</div></div>` : '') + (p ? list('Got', STYLES.filter(x => got.includes(x.n))) + list('Did not get', STYLES.filter(x => !got.includes(x.n) && !(p.sys != null && SYSTEMS[p.sys].skip.includes(x.n)))) : list('Good', STYLES.filter(x => x.v > 0)) + list('Bad', STYLES.filter(x => x.v < 0))) + '<p class="dim small">A shooter hits at least one three a game at 33% or better. Before the mid 1990s, a guard or wing who makes 80% of his free throws counts too.</p>' + (s.settings.coach ? '<p class="dim small">With coaches on, every team is stronger, so it takes a higher rating to win the same number of games.</p>' : ''));
+  }
+  const teams = (s, list) => list.map(p => `<div class="mini"><b>${esc(p.name)}${isMe(p.id) ? ' (you)' : ''}</b><div class="five">${SLOTS.map(x => { const q = P[p.roster[x]]; if (!q) return `<span class="dim">${x}</span>`; const t = teamInfo(q.mode, q.team); return `<span class="f" style="--c:${t.c1};--f:${lum(t.c1) > .62 ? '#15110f' : '#fff'}">${tile(q.name)}</span>`; }).join('')}</div></div>`).join('');
+  function paintFloor(s, m) {
+    if (!m) return paint('spots', ''); const r = m.roster, from = A.sel && r[A.sel] ? A.sel : (A.sel = null);
+    paint('spots', SLOTS.map(x => { const p = P[r[x]], can = from && from !== x && swap(r, from, x); return `<button class="spot ${p ? '' : 'empty'} ${from === x ? 'sel' : ''} ${can ? 'can' : ''}" style="left:${SPOT[x][0]}%;top:${SPOT[x][1]}%" data-act="spot" data-s="${x}" aria-label="${x}: ${p ? esc(p.name) : 'empty'}">${p ? jersey(p, x) + `<b>${esc(short(p.name))}</b>` : `<i>${x}</i>`}</button>`; }).join(''));
+  }
+  function swap(r, a, b) { const l = { ...r }; if (r[a] && !fitsSlot(r[a], b)) return null; if (r[b] && !fitsSlot(r[b], a)) return null; delete l[a]; delete l[b]; if (r[a]) l[b] = r[a]; if (r[b]) l[a] = r[b]; return l; }
+  function reel(sp, s) { // slot machine: team and era tick over, then lock one after the other
+    const dur = calm ? 150 : 1500, start = Date.now(), pool = combos.filter(c => c.mode === s.settings.mode), er = s.settings.eras.length ? s.settings.eras : erasFor(s.settings.mode), c = comboOf(s.settings.mode, sp.t, sp.e);
+    A.anim = start + dur; const mv = { team: sp.k !== 'era', era: sp.k !== 'team' }, ti = teamInfo(c.mode, c.team); clearInterval(A.reel); const r = room; let locked = false;
+    const b = $('#board'); b._h = ''; b.innerHTML = `<div class="reels"><div class="reel" id="rt">${esc(c.name)}</div><div class="reel" id="re">${eraLabel(c.era)}</div></div><div style="height:44px"></div>`;
+    const set = (el, txt, roll) => { el.innerHTML = `<span>${esc(txt)}</span>`; el.classList.toggle('roll', roll && !calm); };
+    const step = () => {
+      if (room !== r || !$('#rt')) return clearInterval(A.reel); const t = Date.now() - start, a = $('#rt'), e = $('#re'), teamOn = mv.team && t < dur * .62, eraOn = mv.era && t < dur;
+      if (teamOn) { const x = pool[Math.floor(Math.random() * pool.length)], xi = teamInfo(x.mode, x.team); set(a, x.name, 1); colors($('#g'), xi); } else if (!locked) { locked = true; set(a, c.name); a.classList.toggle('long', c.name.length > 21); colors($('#g'), ti); if (mv.team) SFX.lock(); }
+      if (eraOn) set(e, eraLabel(er[Math.floor(Math.random() * er.length)]), 1); else set(e, eraLabel(c.era));
+      if (t >= dur) { clearInterval(A.reel); SFX.lock(); A.anim = 0; $('#list').scrollTop = 0; if (view === 'draft') paintDraft(room.s); } else SFX.tick();
+    }; step(); A.reel = setInterval(step, 85);
+  }
+  function teamSheet(id, stealing) {
+    const s = room.s, p = s.players.find(x => x.id === id), m = mine(s); if (!p) return; const can = m && m.steal && s.phase === 'draft' && count(m.roster) < s.round;
+    sheet(`<div class="row"><h2 class="grow">${esc(p.name)}</h2>${icon('x', 'close', 'Close')}</div>${p.coach ? `<p>${SYSTEMS[p.sys].n}, coached by ${esc(COACH[p.coach].name)}</p>` : ''}${can ? '<p>Your steal card takes one of these players instead of your pick this round.</p>' : ''}<div class="people">${SLOTS.map(x => { const q = P[p.roster[x]]; if (!q) return `<div><b style="width:34px">${x}</b><span class="dim">Empty</span></div>`; const k = p.picks.find(z => z.id === q.id), ok = can && !k?.stolen && !Object.values(m.roster).some(i => P[i].person === q.person) && seat(m.roster, q.id); return `<div><b style="width:34px">${x}</b><span class="grow"><b>${esc(q.name)}</b><br><span class="dim small">${esc(q.combo.name)}, ${eraLabel(q.era)}${k?.stolen ? ', stolen' : ''}</span></span>${can ? `<button class="btn sm bad line" data-act="steal" data-id="${q.id}" data-v="${esc(p.id)}" ${ok ? '' : 'disabled'}>${ok ? 'Steal' : k?.stolen ? 'Safe' : 'No spot'}</button>` : ''}</div>`; }).join('')}</div>`);
+  }
+  const RACE = calm ? 1500 : 15000, TIE = calm ? 900 : 3400;
+  const played = t => { const x = Math.max(0, Math.min(1, t / RACE)); return Math.floor(82 * (1 - Math.pow(1 - x, 1.55)) + .0001); };
+  function raceView(s, from) {
+    if (s.results.lg) return leagueView(s);
+    closeSheet(); A.rh = Math.max(62, Math.min(118, Math.floor((innerHeight - 130) / s.results.rows.length))); colors(app, null); A.final = false; A.roar = false; const over = room.now() > s.results.at + RACE + s.results.ties.length * TIE;
+    app.innerHTML = `<div class="page" id="done"><div class="top" style="margin:0"><h2 id="rt2">The season</h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="race" id="race" style="height:${s.results.rows.length * A.rh}px;--rh:${A.rh}px"></div><div id="tie"></div></div>${room.solo ? '' : REACT}`;
+    if (!over) { SFX.buzzer(); $('#race').innerHTML = s.players.map(p => `<div class="rr ${isMe(p.id) ? 'me' : ''}" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><span class="led">0-0</span><canvas></canvas></div>`).join(''); A.last = -1; cancelAnimationFrame(A.raf); const r = room, step = () => { if (room !== r || view !== 'done' || A.final) return; race(room.s); A.raf = requestAnimationFrame(step); }; step(); } else final(s);
+  }
+  function race(s) {
+    const R = s.results, t = room.now() - R.at, n = played(t), tank = s.settings.tank;
+    if (n !== A.last) {
+      if (n && n % 2 === 0 && n < 82) SFX.tick(); A.last = n;
+      const now = R.rows.map(r => { const g = r.g.slice(0, n), w = g.split('W').length - 1; return { r, w, l: n - w }; }).sort((a, b) => (tank ? a.w - b.w : b.w - a.w) || (a.r.id < b.r.id ? -1 : 1));
+      now.forEach((x, i) => { const el = $(`.rr[data-id="${CSS.escape(x.r.id)}"]`); if (!el) return; el.style.transform = `translateY(${i * A.rh}px)`; $('.led', el).textContent = x.w + '-' + x.l; el.classList.toggle('perfect', n > 25 && (tank ? x.w : x.l) === 0); bars($('canvas', el), x.r.g, n); });
+      $('#rt2').textContent = n >= 82 ? 'Final standings' : n ? 'Game ' + n : 'The season';
+      if (n === 82) { if (R.rows.some(r => (tank ? r.w : r.l) === 0)) { SFX.roar(); confetti(); } else SFX.crowd(); }
+    }
+    if (t > RACE) {
+      const k = Math.floor((t - RACE - 900) / TIE), g = R.ties[k];
+      if (R.ties.length && t - RACE > 900 && g) { const p = Math.min(1, ((t - RACE - 900) % TIE) / (TIE * .7)), sc = x => Math.round(x * p); const fresh = A.tk !== s.game + '.' + k; if (fresh) { A.tk = s.game + '.' + k; SFX.buzzer(); } paint('tie', `<h3 style="margin-bottom:10px">${tank ? 'Tied, so the loser of this one wins' : 'Tied! Head-to-head'}</h3><div class="tie"><b>${esc(nameOf(s, g.a))}</b><span class="led">${sc(g.sa)}</span><b>${esc(nameOf(s, g.b))}</b><span class="led">${sc(g.sb)}</span></div>`); if (fresh) $('#tie').scrollIntoView({ block: 'end', behavior: calm ? 'auto' : 'smooth' }); }
+      if (t > RACE + 1400 + R.ties.length * TIE) final(s);
+    }
+  }
+  function bars(c, g, n) { const w = c.clientWidth * devicePixelRatio, h = c.clientHeight * devicePixelRatio; if (c.width !== w) { c.width = w; c.height = h; } const x = c.getContext('2d'); x.clearRect(0, 0, w, h); const b = w / 82; for (let i = 0; i < 82; i++) { x.fillStyle = i >= n ? '#ffffff14' : g[i] === 'W' ? '#fbf3e6' : '#ff5138'; x.fillRect(i * b, g[i] === 'L' && i < n ? h * .45 : 0, b * .72, g[i] === 'L' && i < n ? h * .55 : i >= n ? h : h * .55); } }
+  function final(s) {
+    if (A.final) return; if (s.results.lg) return leagueFinal(s); A.final = true; scrollTo(0, 0); const R = s.results, cr = R.rows.find(r => r.id === R.champ), top = s.players.find(p => p.id === R.champ), me_ = mine(s), solo = s.daily;
+    if (top) { const b = SLOTS.map(x => P[top.roster[x]]).sort((a, b) => b.ovr - a.ovr)[0]; colors($('#done'), teamInfo(b.mode, b.team)); }
+    if (isMe(R.champ) && !solo) { SFX.crowd(); if (!(s.settings.tank ? cr.w === 0 : cr.l === 0)) confetti(60); }
+    const line = s.daily ? dailyLine(cr) : isMe(R.champ) ? (s.settings.tank ? 'You tanked it perfectly' : cr.l === 0 ? 'You ran the table' : 'You win') : (top?.name || 'Someone') + ' wins';
+    $('#done').innerHTML = `<div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ"><h1>${esc(line)}</h1><span class="led">${cr.w}-${cr.l}</span>${R.ties.length ? `<p>${R.ties.map(g => `${esc(nameOf(s, g.a))} ${g.sa}, ${esc(nameOf(s, g.b))} ${g.sb}`).join('<br>')}</p>` : ''}</div>
+      <div class="row">${me_ && R.rows.some(r => isMe(r.id)) ? '<button class="btn grow" data-act="card">Share my result</button>' : ''}<div class="grow" id="again"></div></div>
+      <div id="stands">${R.order.map(id => stand(s, R.rows.find(r => r.id === id), s.players.find(p => p.id === id))).join('')}</div>${s.daily ? '<div id="dboard"></div>' : '<div id="tally"></div><div id="below"></div>'}`;
+    if (s.daily) dailyBoard(); if (!room.solo && Net.user && !Net.user.guest) badgeCheck(); paintDone(s);
+  }
+  function stand(s, r, p, extra = '') {
+    if (!r || !p) return ''; const lg = s.results.lg, st = strength(Object.values(p.roster), s.settings.mode, p);
+    return `<div class="stand"><div class="row"><b class="grow">${isMe(p.id) ? 'You' : esc(p.name)}</b><span class="led">${r.w}-${r.l}</span></div>${extra}${s.daily || s.settings.luck === 'none' ? '' : `<p${lg ? ' class="dim"' : ''}>Expected ${Math.round(lg ? leagueExpected(s, s.players.indexOf(p)) : expected(st.s, s.settings.mode, coachShift(s.settings)))} wins, got ${r.w}</p>`}${p.coach ? `<p class="dim">${SYSTEMS[p.sys].n}, coached by ${esc(COACH[p.coach].name)}</p>` : ''}<div class="five mini" style="display:contents"><div class="mini"><div class="five">${SLOTS.map(x => { const q = P[p.roster[x]], t = teamInfo(q.mode, q.team); return `<span class="f" style="--c:${t.c1};--f:${lum(t.c1) > .62 ? '#15110f' : '#fff'}">${tile(q.name)}<b>${Math.round(q.ovr)}</b></span>`; }).join('')}</div></div></div><div class="fit">${st.notes.map(n => `<button data-act="styles" data-id="${esc(p.id)}" class="${n[0] < 0 ? 'm' : ''}">${n[1]} ${n[0] > 0 ? '+' : ''}${n[0]}</button>`).join('') || '<span class="dim">No team bonuses</span>'}<span>Team rating ${r.s.toFixed(1)}</span></div></div>`;
+  }
+  const PO = calm ? 900 : 6500, PO0 = RACE + 1400, LG_END = PO0 + 3 * PO + 900, ROUND = ['First round', 'Semifinals', 'Final'];
+  const aiName = t => (t.e === 'LEG' ? t.n + ' Legends' : eraLabel(t.e) + ' ' + t.n), ai = (s, i) => { const t = s.results.lg.ai[i - s.players.length]; return { ...t, n: comboOf(s.settings.mode, t.t, t.e).short }; };
+  const tName = (s, i) => i < s.players.length ? (isMe(s.players[i].id) ? 'You' : s.players[i].name) : aiName(ai(s, i));
+  const teamOf = (s, i) => i < s.players.length ? s.players[i] : s.results.lg.ai[i - s.players.length];
+  const leagueExpected = (s, i) => { const sh = coachShift(s.settings), e = s.results.lg.s.map(x => edge(x, s.settings.mode, sh)); let w = 0; for (let d = 0; d < DAYS; d++) for (let k = 0; k < 8; k++) { const m = match(d, k); if (m[0] === i) w += beat(e[i], e[m[1]]); else if (m[1] === i) w += beat(e[i], e[m[0]]); } return w; };
+  const score = m => { const a = m.g.split('1').length - 1; return [a, m.g.length - a]; }, wonBy = m => m.g.at(-1) === '1' ? m.a : m.b;
+  function leagueView(s) {
+    closeSheet(); colors(app, null); A.final = false; A.lw = null; const over = room.now() > s.results.at + LG_END; if (over) return final(s);
+    A.lh = Math.max(21, Math.min(40, Math.floor((innerHeight - 150) / TEAMS)));
+    app.innerHTML = `<div class="page" id="done" style="gap:10px"><div class="top" style="margin:0"><h2 id="rt2">The season</h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div id="po"></div><div class="lt" id="lt" style="height:${TEAMS * A.lh}px;--lh:${A.lh}px">${Array.from({ length: TEAMS }, (_, i) => `<div class="${i < s.players.length ? isMe(s.players[i].id) ? 'me' : 'pal' : ''}"><i></i><b>${esc(tName(s, i))}</b><span>0-0</span></div>`).join('')}<hr></div><button class="btn line sm" data-act="skip-season">Skip to the results</button></div>${room.solo ? '' : REACT}`;
+    A.rows = $$('#lt>div'); SFX.buzzer(); cancelAnimationFrame(A.raf); const r = room, step = () => { if (room !== r || view !== 'done' || A.final) return; leagueStep(room.s); A.raf = requestAnimationFrame(step); }; step();
+  }
+  function leagueStep(s) {
+    const L = s.results.lg, t = room.now() - s.results.at, day = played(t); if (!A.lw) { A.lw = Array(TEAMS).fill(0); A.ld = 0; A.lp = -1; }
+    if (day > A.ld || !A.placed) {
+      for (; A.ld < day; A.ld++) { const x = parseInt(L.days.substr(A.ld * 2, 2), 16); for (let k = 0; k < 8; k++) { const m = match(A.ld, k); A.lw[x >> k & 1 ? m[0] : m[1]]++; } }
+      const o = day >= DAYS ? L.seeds : A.lw.map((_, i) => i).sort((a, b) => A.lw[b] - A.lw[a] || a - b); A.placed = true;
+      o.forEach((i, k) => { const el = A.rows[i], w = A.lw[i]; if (el._k !== k) { el._k = k; el.style.transform = `translate3d(0,${k * A.lh}px,0)`; el.children[0].textContent = k + 1; el.classList.toggle('out', k > 7); } if (el._w !== w + '-' + day) { el._w = w + '-' + day; el.children[2].textContent = w + '-' + (day - w); } });
+      if (day && day % 2 === 0 && day < DAYS) SFX.tick(); const h = day >= DAYS ? 'Final standings' : day ? 'Game ' + day : 'The season'; if ($('#rt2').textContent !== h) $('#rt2').textContent = h; if (day === DAYS) SFX.crowd();
+    }
+    if (t < PO0) return; const rd = Math.min(2, Math.floor((t - PO0) / PO)), g = Math.min(7, Math.floor((t - PO0 - rd * PO) / (PO * .78) * 7) + 1), key = rd * 10 + g;
+    if (key !== A.lp) { if (Math.floor(A.lp / 10) !== rd || A.lp < 0) { SFX.buzzer(); $('#lt').hidden = true; $('#rt2').textContent = 'Playoffs'; scrollTo(0, 0); } else SFX.tick(); A.lp = key; paint('po', [2, 1, 0].filter(x => x <= rd).map(x => roundHTML(s, x, x === rd ? g : 7)).join('')); }
+    if (t > LG_END) final(s);
+  }
+  function roundHTML(s, r, upto = 7) {
+    const L = s.results.lg, list = r === 0 ? L.po.slice(0, 4) : r === 1 ? L.po.slice(4, 6) : L.po.slice(6);
+    return `<div class="rd"><h3>${ROUND[r]}</h3>${list.map(m => { const g = m.g.slice(0, upto), a = g.split('1').length - 1, b = g.length - a, over = a === 4 || b === 4, line = (i, w, won) => `<button data-act="lt" data-i="${i}" class="${i < s.players.length ? isMe(s.players[i].id) ? 'me' : 'pal' : ''} ${over && !won ? 'lost' : ''}"><i>${L.seeds.indexOf(i) + 1}</i><b>${esc(tName(s, i))}</b><span>${w}</span></button>`; return `<div class="sr">${line(m.a, a, a === 4)}${line(m.b, b, b === 4)}</div>`; }).join('')}</div>`;
+  }
+  function path(s, i) { // one line on how the year ended
+    const L = s.results.lg, sd = L.seeds.indexOf(i) + 1, mine_ = L.po.map((m, k) => [m, k]).filter(([m]) => m.a === i || m.b === i), last = mine_.at(-1); if (!last) return `Finished ${sd}th and missed the playoffs`;
+    const [m, k] = last, sc = score(m), won = wonBy(m) === i, other = tName(s, m.a === i ? m.b : m.a), r = `${Math.max(...sc)}-${Math.min(...sc)}`, o = other === 'You' ? 'you' : other; return `${sd} seed. ` + (won ? `Won the title, beating ${o} ${r} in the final` : `Lost ${r} to ${o} in the ${['first round', 'semifinals', 'final'][k < 4 ? 0 : k < 6 ? 1 : 2]}`);
+  }
+  function h2hHTML(s, t) {
+    const n = s.players.length, nm = i => isMe(s.players[i].id) ? 'You' : s.players[i].name; if (n < 2) return '';
+    if (n === 2) return `<div><h3 style="margin-bottom:8px">Head-to-head</h3><div class="tie"><b>${esc(nm(0))}</b><span class="led">${t.vs[0][1]}</span><b>${esc(nm(1))}</b><span class="led">${t.vs[1][0]}</span></div></div>`;
+    return `<div><h3>Head-to-head</h3><p class="dim small" style="margin:3px 0 6px">Read across: each row's wins and losses against the others.</p><div class="scroll"><table class="hh"><tr><th></th>${s.players.map((_, i) => `<th>${esc(nm(i).slice(0, 4))}</th>`).join('')}</tr>${s.players.map((p, i) => `<tr class="${isMe(p.id) ? 'me' : ''}"><th>${esc(nm(i))}</th>${s.players.map((_, j) => i === j ? '<td class="dim">·</td>' : `<td class="${t.vs[i][j] > t.vs[j][i] ? 'up' : t.vs[i][j] < t.vs[j][i] ? 'dn' : ''}">${t.vs[i][j]}-${t.vs[j][i]}</td>`).join('')}</tr>`).join('')}</table></div></div>`;
+  }
+  function leagueFinal(s) {
+    A.final = true; scrollTo(0, 0); const R = s.results, L = R.lg, t = table(L.days), top = wonBy(L.po[6]), n = s.players.length, sc = score(L.po[6]), lost = top === L.po[6].a ? L.po[6].b : L.po[6].a, me_ = mine(s), mineTop = top < n && isMe(s.players[top].id), w = i => `${t.w[i]}-${DAYS - t.w[i]}`;
+    const b = Object.values(teamOf(s, top).roster).map(i => P[i]).sort((a, c) => c.ovr - a.ovr)[0]; colors(app, null); const nm = tName(s, top), first = R.order[0];
+    app.innerHTML = `<div class="page" id="done"><div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ"><h1>${esc(nm)} won it all</h1><span class="led">${w(top)}</span><p>Beat ${esc(tName(s, lost) === 'You' ? 'you' : tName(s, lost))} ${Math.max(...sc)}-${Math.min(...sc)} in the final</p>${top >= n && n > 1 ? `<p><b>${isMe(first) ? 'You' : esc(nameOf(s, first))} finished best in the room</b></p>` : ''}</div>
+      <div class="row">${me_ ? '<button class="btn grow" data-act="card">Share my result</button>' : ''}<div class="grow" id="again"></div></div>
+      ${h2hHTML(s, t)}<div><h3 style="margin-bottom:8px">How everyone finished</h3>${R.order.map(id => { const i = s.players.findIndex(p => p.id === id); return i < 0 ? '' : stand(s, R.rows.find(r => r.id === id), s.players[i], `<p><b>${esc(path(s, i))}</b></p>`); }).join('')}</div>
+      <div><h3 style="margin-bottom:4px">Playoffs</h3>${[2, 1, 0].map(r => roundHTML(s, r)).join('')}</div>
+      <div><h3 style="margin-bottom:8px">Final standings</h3><p class="dim small" style="margin-bottom:6px">Tap a team to see its players and coach.</p><div class="ft">${L.seeds.map((i, k) => `<button data-act="lt" data-i="${i}" class="${i < n ? isMe(s.players[i].id) ? 'me' : 'pal' : ''} ${k === 7 ? 'cut' : ''}"><i>${k + 1}</i><b>${esc(tName(s, i))}</b><span>${w(i)}</span></button>`).join('')}</div></div><div id="tally"></div><div id="below"></div></div>${room.solo ? '' : REACT}`;
+    colors($('#done'), teamInfo(b.mode, b.team)); if (mineTop) { SFX.roar(); confetti(); } else SFX.crowd();
+    if (!room.solo && Net.user && !Net.user.guest) badgeCheck(); paintDone(s);
+  }
+  function leagueTeam(i) {
+    const s = room.s, L = s.results.lg, p = teamOf(s, i), n = s.players.length, st = strength(Object.values(p.roster), s.settings.mode, p);
+    sheet(`<div class="row"><h2 class="grow">${esc(tName(s, i))}</h2>${icon('x', 'close', 'Close')}</div>${p.sys != null ? `<p>${SYSTEMS[p.sys].n}, ${p.coach ? 'coached by ' + esc(COACH[p.coach].name) : 'run by an interim coach'}</p>` : ''}<p>Team rating ${st.s.toFixed(1)}. ${esc(path(s, i))}.</p><div class="people">${SLOTS.map(x => { const q = P[p.roster[x]]; return `<div><b style="width:34px">${x}</b><span class="grow"><b>${esc(q.name)}</b>${i < n ? `<br><span class="dim small">${esc(q.combo.name)}, ${eraLabel(q.era)}</span>` : ''}</span><b>${Math.round(q.ovr)}</b></div>`; }).join('')}</div><div class="fit">${st.notes.map(z => `<span class="${z[0] < 0 ? 'm' : ''}">${z[1]} ${signed(z[0])}</span>`).join('')}</div>`);
+  }
+  function paintDone(s) {
+    if (!A.final) return; const host = s.host === room.me;
+    if (s.daily) return paint('again', '<button class="btn go" style="width:100%" data-act="home">Done</button>');
+    paint('again', room.solo || host ? '<button class="btn go" style="width:100%" data-act="rematch">Rematch</button>' : `<p class="dim">${esc(nameOf(s, s.host))} can start a rematch</p>`);
+    const t = [...s.players, ...s.watchers].map(p => [nameOf(s, p.id), s.tally[p.id] || 0]).sort((a, b) => b[1] - a[1]);
+    paint('tally', s.game > 1 ? `<h3 style="margin:6px 0 8px">Tonight's score</h3><p>${t.map(x => esc(x[0]) + ' ' + x[1]).join(', ')}</p>` : '');
+    paint('below', room.solo || host ? '<button class="btn line" style="width:100%;margin-top:6px" data-act="lobby">Change settings</button>' : '');
+  }
+  async function badgeCheck() { try { const b = (await Net.rpc('stats_get', { who: null })).badges, old = store.get('badges.' + Net.user.id, null); store.set('badges.' + Net.user.id, b); if (old) b.filter(x => !old.includes(x)).forEach((x, i) => setTimeout(() => { SFX.pick(); toast('New badge: ' + (BADGES[x]?.[0] || x)); }, 700 + i * 1500)); } catch { } }
+  function confetti(n = 170) {
+    if (calm) return; const c = $('#fx'), x = c.getContext('2d'); c.hidden = false; c.width = innerWidth; c.height = innerHeight; const cs = ['#fbf3e6', '#ff5138', '#d29a5b', '#ffd9a8', '#7cd17f'];
+    const p = Array.from({ length: n }, () => ({ x: Math.random() * c.width, y: -Math.random() * c.height * .8, v: 2 + Math.random() * 3.5, s: 5 + Math.random() * 7, a: Math.random() * 6, c: cs[Math.floor(Math.random() * 5)] })); let f = 0;
+    (function go() { x.clearRect(0, 0, c.width, c.height); p.forEach(q => { q.y += q.v; q.a += .08; q.x += Math.sin(q.a) * 1.2; x.save(); x.translate(q.x, q.y); x.rotate(q.a); x.fillStyle = q.c; x.fillRect(-q.s / 2, -q.s / 4, q.s, q.s / 2); x.restore(); }); if (f++ < 330) requestAnimationFrame(go); else c.hidden = true; })();
+  }
+  async function shareCard() {
+    const s = room.s, p = mine(s), r = s.results.rows.find(x => isMe(x.id)), pl = s.results.order.indexOf(room.me) + 1, th = ['', '1st', '2nd', '3rd'][pl] || pl + 'th';
+    const line = s.daily ? 'Daily challenge, ' + s.daily : s.results.lg ? ['Missed the playoffs', 'Made the playoffs', 'Reached the semifinals', 'Lost in the final', 'Won the title'][r.r] + ' in the ' + MODES[s.settings.mode] + ' league' : s.players.length > 1 ? (pl === 1 ? 'Won' : 'Finished ' + th + ' of ' + s.players.length) + ' in ' + MODES[s.settings.mode] + (s.settings.tank ? ' tank' : '') + ' mode' : MODES[s.settings.mode];
+    const url = preview || location.protocol === 'file:' ? 'Can you go 82-0?' : location.host + location.pathname.replace(/\/(index\.html)?$/, ''), blob = await window.makeCard({ plan: p.coach ? SYSTEMS[p.sys].n + ', coached by ' + COACH[p.coach].name : '', name: p.name === 'You' ? 'My five' : p.name, ids: p.roster, w: r.w, l: r.l, line, sub: url }); A.blob = blob;
+    let can = false; try { can = !preview && navigator.canShare?.({ files: [new File([blob], 'run-the-table.png', { type: 'image/png' })] }); } catch { }
+    sheet(`<div class="row"><h2 class="grow">Your result</h2>${icon('x', 'close', 'Close')}</div><img src="${URL.createObjectURL(blob)}" alt="Result card: ${r.w}-${r.l}" style="width:100%;max-height:56dvh;object-fit:contain">${can ? '<button class="btn go" data-act="share-file">Share</button>' : ''}${preview ? '<p class="dim">Press and hold the picture to save it, or take a screenshot.</p>' : `<a class="btn" download="run-the-table.png" href="${URL.createObjectURL(blob)}">Save picture</a>`}`);
+  }
+  const dailyLine = r => r.l === 0 ? 'You ran the table' : r.w >= 70 ? 'What a season' : r.w >= 55 ? 'Solid season' : r.w >= 41 ? 'Winning record' : 'Rough season';
+  async function openDaily() {
+    const d = today(), saved = store.get('daily.' + d, {}), info = daily(d); let mineRow = null;
+    if (Net.user && !Net.user.guest && Net.user.name) try { const b = await Net.rpc('daily_board', { d }); mineRow = b.mine; } catch { }
+    if (saved.w == null && saved.coach === undefined) delete saved.picks;
+    if (saved.w != null || mineRow) { view = 'dailyb'; const w = mineRow?.w ?? saved.w; colors(app, null); app.innerHTML = `<div class="page">${top('Daily challenge')}<div class="champ" style="margin:0;border-radius:10px"><h1>Done for today</h1><span class="led">${w}-${82 - w}</span><p>New spins at midnight UTC</p></div><div id="dboard"></div></div>`; return dailyBoard(); }
+    if (saved.sys == null) return sheet(`<div class="row"><h2 class="grow">Daily challenge</h2>${icon('x', 'close', 'Close')}</div><p>Everyone gets the same four coaches and the same five spins today, in ${MODES[info.mode]} mode. No respins, no timer, one try. The same team always gets the same record, so it's all about your picks.</p><button class="btn go" data-act="go-daily">Start</button>`);
+    startDaily(saved);
+  }
+  function startDaily(saved) {
+    closeSheet(); const d = today(), key = 'daily.' + d, online = Net.user && !Net.user.guest && Net.user.name, r = new DailyRoom(me(), d, saved, online ? (ids, lineup, sys, coach) => Net.rpc('daily_submit', { d, ids, lineup, sys, coach }) : null);
+    r.on(s => { const p = s.players[0], sv = { picks: p.picks.map(k => k.id), roster: p.roster, sys: p.sys, coach: p.coach }; if (s.results) { sv.w = s.results.rows[0].w; if (r.err) toast(r.err, true); } store.set(key, sv); }); enter(r);
+  }
+  async function dailyBoard() {
+    const el = $('#dboard'); if (!el) return; if (!Net.ready || !Net.user || Net.user.guest) { el.innerHTML = `<p class="dim">${Net.ready ? 'Sign in to put your score on the leaderboard.' : 'The leaderboard switches on once online play is set up.'}</p>`; return; }
+    try { const b = await Net.rpc('daily_board', { d: today() }); el.innerHTML = `<h3 style="margin-bottom:6px">Today's leaderboard</h3><table>${b.top.map(x => `<tr class="${x.me ? 'me' : ''}"><td>${x.rank}</td><td><b>${esc(x.name)}</b>${x.friend ? ' <span class="dim small">friend</span>' : ''}</td><td class="led">${x.w}-${82 - x.w}</td></tr>`).join('')}</table>`; } catch (e) { el.innerHTML = `<p class="dim">${esc(e.message)}</p>`; }
+  }
+  const BADGES = { first_win: ['First win', 'Finish top of your room'], ring: ['League champion', 'Win the title in a league with friends'], perfect: ['Ran the table', 'Go 82-0'], seventy: ['70 club', 'Win 70 or more games'], no_stars: ['Role players', 'Win with no All-Stars'], full_house: ['Beat the room', 'Win a full 8-player game'], tank: ['Tank commander', 'Win in tank mode'], winless: ['Rock bottom', 'Go 0-82 in tank mode'], thief: ['Thief', 'Win with a stolen player'], photo: ['Photo finish', 'Win on a tiebreaker'], misfit: ['Against the grain', 'Win with a coach who is wrong for your system'], old_school: ['Old school', 'Win with nobody after the 1980s'], ten_wins: ['Dynasty', 'Win 10 games'] };
+  const notReady = () => sheet(`<div class="row"><h2 class="grow">Online play isn't on yet</h2>${icon('x', 'close', 'Close')}</div><p>${preview ? 'This is the preview, so rooms, friends and accounts are switched off. They work on your own site after the Supabase setup.' : 'Whoever runs this site still has to connect Supabase. The steps are in the README.'}</p><button class="btn go" data-act="solo">Play solo vs bots</button>`);
+  function auth(tab = 'in', next) {
+    if (next !== undefined) A.next = next; const f = (id, l, type, ac, x = '') => `<label>${l}<input id="${id}" type="${type}" autocomplete="${ac}" ${x} required></label>`;
+    sheet(`<div class="row"><h2 class="grow">${{ in: 'Sign in', up: 'Create account', guest: 'Join as a guest', forgot: 'Reset password', name: 'Pick a username', pw: 'New password' }[tab]}</h2>${icon('x', 'close', 'Close')}</div><form class="stack" data-form="${tab}">
+      ${tab === 'up' || tab === 'name' ? f('f-user', 'Username', 'text', 'username', 'maxlength="16" autocapitalize="none"') : ''}${tab === 'guest' ? f('f-user', 'Your name', 'text', 'nickname', 'maxlength="14"') : ''}${['in', 'up', 'forgot'].includes(tab) ? f('f-email', 'Email', 'email', 'email') : ''}${['in', 'up', 'pw'].includes(tab) ? f('f-pass', 'Password', 'password', tab === 'in' ? 'current-password' : 'new-password', 'minlength="6"') : ''}
+      ${tab === 'up' ? '<p class="dim small">Friends find you by your username. Your email stays private.</p>' : ''}<button class="btn go">${{ in: 'Sign in', up: 'Create account', guest: 'Join', forgot: 'Send reset email', name: 'Save username', pw: 'Save password' }[tab]}</button></form>
+      ${tab === 'in' ? '<button class="btn line" data-act="auth" data-t="up">Create an account</button><button class="btn line sm" data-act="auth" data-t="forgot">Forgot password</button>' : tab === 'up' || tab === 'forgot' ? '<button class="btn line" data-act="auth" data-t="in">I have an account</button>' : tab === 'guest' ? '<button class="btn line" data-act="auth" data-t="up">Create an account instead</button>' : ''}`);
+  }
+  const needUser = (next, guestOk) => { if (!Net.ready) return notReady(); if (Net.user?.name && (guestOk || !Net.user.guest)) return next(); auth(Net.user && !Net.user.name ? 'name' : guestOk ? 'guest' : 'in', next); };
+  const joinCode = code => needUser(() => run('join', async () => { const r = await Net.join(code); closeSheet(); enter(r); }), true);
+  function joinSheet() { if (!Net.ready) return notReady(); sheet(`<div class="row"><h2 class="grow">Join a room</h2>${icon('x', 'close', 'Close')}</div><form class="stack" data-form="join"><label>Room code<input id="f-code" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" style="font:800 40px Shoulders,sans-serif;text-align:center;letter-spacing:.15em;text-transform:uppercase"></label><button class="btn go">Join</button></form>`); }
+  async function friends(pickForRoom) {
+    const inRoom = pickForRoom || A.inviting; A.inviting = !!inRoom; if (!inRoom) { view = 'friends'; if (!$('#fl')) app.innerHTML = `<div class="page">${top('Friends')}<form class="stack" data-form="friend"><label>Add by username<div class="row"><input id="f-friend" type="text" autocapitalize="none" autocomplete="off"><button class="btn go">Add</button></div></label></form><div id="fl" class="stack"></div></div>`; }
+    let d; try { d = await Net.rpc('friends_list'); } catch (e) { return toast(e.message, true); }
+    if (inRoom) return sheet(`<div class="row"><h2 class="grow">Invite friends</h2>${icon('x', 'close', 'Close')}</div><div class="people">${d.friends.map(p => `<div><i class="${p.online ? 'on' : 'off'}"></i><b class="grow">${esc(p.name)}</b><button class="btn sm go" data-act="send-invite" data-id="${p.id}">Invite</button></div>`).join('') || '<p class="dim">No friends added yet. Copy the invite link instead, or add friends from the home screen.</p>'}</div><p class="dim small">They see it when the game is open. A green dot means they're here now.</p>`);
+    const row = (p, b) => `<div><b class="grow">${esc(p.name)}</b>${b}</div>`, b = (a, l, id, c = 'line') => `<button class="btn sm ${c}" data-act="${a}" data-id="${id}">${l}</button>`;
+    paint('fl', (d.incoming.length ? `<div><h3>Requests</h3><div class="people">${d.incoming.map(p => row(p, b('f-yes', 'Accept', p.id, 'go') + b('f-no', 'Decline', p.id) + b('f-block', 'Block', p.id, 'line bad'))).join('')}</div></div>` : '') +
+      `<div><h3>Your friends</h3><div class="people">${d.friends.map(p => `<div><i class="${p.online ? 'on' : 'off'}"></i><b class="grow">${esc(p.name)}</b>${b('f-stats', 'Stats', p.id)}${b('f-more', 'More', p.id)}</div>`).join('') || '<p class="dim" style="padding:10px 0">Nobody yet. Type a friend\'s username above to send a request.</p>'}</div></div>` +
+      (d.sent.length ? `<div><h3>Waiting for an answer</h3><div class="people">${d.sent.map(p => row(p, b('f-no', 'Cancel', p.id))).join('')}</div></div>` : '') + (d.blocked.length ? `<div><h3>Blocked</h3><div class="people">${d.blocked.map(p => row(p, b('f-unblock', 'Unblock', p.id))).join('')}</div></div>` : ''));
+  }
+  async function profile(who) {
+    const d = await run('stats', () => Net.rpc('stats_get', { who: who || null })); if (!d) return; view = 'profile'; const n = (v, l) => `<div><span class="led">${v ?? '-'}</span>${l}</div>`;
+    app.innerHTML = `<div class="page">${top(esc(d.name), who ? 'friends' : 'home')}<div class="nums">${n(d.games, 'Games')}${n(d.wins, 'Wins')}${n(d.best, 'Best season')}${n(d.avg && Math.round(d.avg), 'Average')}</div>${d.fav && P[d.fav.id] ? `<p><b>Most drafted:</b> ${esc(P[d.fav.id].name)}, ${d.fav.n} ${d.fav.n === 1 ? 'time' : 'times'}</p>` : ''}
+      ${d.versus.length ? `<div><h3>Against friends</h3><table>${d.versus.map(v => `<tr><td><b>${esc(v.name)}</b></td><td>${v.w} won, ${v.l} lost</td></tr>`).join('')}</table></div>` : ''}<div><h3 style="margin-bottom:10px">Badges</h3><div class="badges">${Object.entries(BADGES).map(([k, b]) => `<div class="${d.badges.includes(k) ? '' : 'no'}"><b>${b[0]}</b>${b[1]}</div>`).join('')}</div></div><p class="dim small">Only games against other people count here, not bots.</p>${who ? '' : '<button class="btn line" data-act="signout">Sign out</button>'}</div>`;
+  }
+  const copyLink = async () => { const link = location.origin + location.pathname + '?room=' + room.s.code; try { if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'Run The Table', text: 'Join my room: ' + room.s.code, url: link }); else { await navigator.clipboard.writeText(link); toast('Link copied'); } } catch (e) { if (e.name !== 'AbortError') toast('Send them this code: ' + room.s.code); } };
+  const doPick = (id, l) => run('pick', async () => { await room.pick(id, l); SFX.pick(); A.sel = null; });
+  const ACT = {
+    home, close: closeSheet, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
+    solo: () => { closeSheet(); setup(true); }, 'new-room': () => needUser(() => setup(false)), join: joinSheet, daily: () => run('daily', openDaily), 'go-daily': () => startDaily({}), friends: () => { A.inviting = false; needUser(() => friends()); },
+    account: () => { if (!Net.ready) return notReady(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
+    auth: b => auth(b.dataset.t), signout: () => run('out', async () => { await Net.signOut(); closeSheet(); home(); }),
+    'go-solo': () => { const r = new LocalRoom(me(), settings, bots); r.start(); enter(r); }, 'go-room': () => run('create', async () => enter(await Net.create(settings))),
+    leave: () => leave(), quit: () => { if (view === 'done' || !mine(room.s)) return leave(); sheet(`<h2>Leave this game?</h2><p>${room.s.daily ? 'Your picks are saved, so you can finish later today.' : room.solo ? 'This game will be lost.' : 'You lose your team and the others keep playing. If your phone just drops the connection, you can come back.'}</p><button class="btn bad" data-act="leave">Leave</button><button class="btn go" data-act="close">Keep playing</button>`); },
+    copy: copyLink, invite: () => friends(true), 'send-invite': b => run('inv', async () => { await room.invite(b.dataset.id); b.textContent = 'Sent'; b.disabled = true; }),
+    start: () => run('start', () => room.start()), rematch: () => run('start', () => room.rematch()), lobby: () => room.solo ? (room.close(), room = null, setup(true)) : run('lobby', () => room.lobby()), kick: b => run('kick', () => room.kick(b.dataset.id)), skip: b => run('skip', () => room.skip(b.dataset.id)),
+    ban: b => run('ban', () => room.ban(+b.dataset.id || null)), spin: () => run('spin', () => room.spin()), respin: b => run('spin', () => room.respin(b.dataset.w)),
+    open: b => { const id = +b.dataset.id, L = $('#list'), y = L.scrollTop; A.open = A.open === id ? null : id; paintDraft(room.s); L.scrollTop = y; const e = $('.spots'); e?.scrollIntoView({ block: 'nearest' }); $(`.pl[data-id="${id}"]`)?.focus({ preventScroll: true }); },
+    pick: b => { const m = mine(room.s), id = +b.dataset.id, l = seat(m.roster, id, b.dataset.slot); if (l) doPick(id, l); },
+    spot: b => { const m = mine(room.s), x = b.dataset.s, r = m.roster; if (room.s.phase !== 'draft') return; if (!A.sel) { if (r[x]) A.sel = x; } else if (A.sel === x) A.sel = null; else { const l = swap(r, A.sel, x), who = short(P[r[A.sel]].name); A.sel = null; if (!l) toast(`${who} can't play there, or the swap doesn't fit`, true); else { run('arr', () => room.arrange(l)); } } paintFloor(room.s, mine(room.s)); },
+    team: b => teamSheet(b.dataset.id), 'steal-open': () => { const s = room.s; sheet(`<div class="row"><h2 class="grow">Steal from</h2>${icon('x', 'close', 'Close')}</div><div class="people">${s.players.filter(p => !isMe(p.id) && count(p.roster)).map(p => `<div><b class="grow">${esc(p.name)}</b><button class="btn sm" data-act="team" data-id="${esc(p.id)}">See team</button></div>`).join('')}</div>`); },
+    steal: b => run('pick', async () => { const id = +b.dataset.id, l = seat(mine(room.s).roster, id); await room.steal(b.dataset.v, id, l); closeSheet(); }),
+    'react-open': b => b.parentElement.classList.toggle('open'), react: b => { b.parentElement.classList.remove('open'); if (Date.now() - (A.rt0 || 0) > 700) { A.rt0 = Date.now(); room.react(b.dataset.e); } },
+    styles: b => stylesSheet(b.dataset.id), lt: b => leagueTeam(+b.dataset.i), 'skip-season': () => final(room.s),
+    sys: b => { A.pick = +b.dataset.id; SFX.tick(); paintSystem(room.s); }, 'sys-go': () => run('plan', async () => { await room.system(A.pick); SFX.lock(); }),
+    cspin: () => run('plan', () => room.coachSpin()), hire: b => run('plan', async () => { const id = +b.dataset.id, m = mine(room.s); await room.hire(id); if (!room.s.settings.stats || coachBoost(COACH[id].rate[m.sys]) >= 0) SFX.pick(); else SFX.taken(); }),
+    card: () => run('card', shareCard), 'share-file': () => navigator.share({ files: [new File([A.blob], 'run-the-table.png', { type: 'image/png' })], text: 'Can you beat this?' }).catch(() => { }),
+    'f-yes': b => run('fr', async () => { await Net.rpc('friend_respond', { who: b.dataset.id, yes: true }); Net.refresh?.(); friends(); }), 'f-no': b => run('fr', async () => { await Net.rpc('friend_respond', { who: b.dataset.id, yes: false }); closeSheet(); friends(); }), 'f-block': b => run('fr', async () => { await Net.rpc('friend_block', { who: b.dataset.id, block: true }); closeSheet(); friends(); }), 'f-unblock': b => run('fr', async () => { await Net.rpc('friend_block', { who: b.dataset.id, block: false }); friends(); }),
+    'f-stats': b => profile(b.dataset.id), 'f-more': b => sheet(`<h2>Friend options</h2><button class="btn" data-act="f-no" data-id="${b.dataset.id}">Remove friend</button><button class="btn bad" data-act="f-block" data-id="${b.dataset.id}">Block</button><button class="btn line" data-act="close">Cancel</button>`),
+    'join-invite': b => run('accept', async () => { const c = b.dataset.c; b.closest('.invite').remove(); if (room) await leave(); joinCode(c); }), 'no-invite': b => { const el = b.closest('.invite'); Net.rpc('invite_dismiss', { iid: +b.dataset.id }).catch(() => { }); el.remove(); }
+  };
+  document.addEventListener('click', e => {
+    SFX.wake(); const b = e.target.closest('button,a,summary,.sheet'); if (!b) return;
+    if (b.dataset.act === 'close-bg') { if (e.target === b) closeSheet(); return; }
+    if (b.dataset.set) { const v = JSON.parse(b.dataset.v); if (b.dataset.set === 'bots') { bots = v; store.set('bots', v); $('#form').innerHTML = form(settings, true); } else changeSetting({ [b.dataset.set]: v }); return; }
+    if (b.dataset.preset) { const t = { ...DEFAULTS, ...PRESETS[b.dataset.preset] }; return void changeSetting(Object.fromEntries(RULES.map(k => [k, t[k]]))); }
+    if (b.dataset.era) { const cur = (room ? room.s.settings : settings), er = cur.eras.includes(b.dataset.era) ? cur.eras.filter(x => x !== b.dataset.era) : [...cur.eras, b.dataset.era]; return void changeSetting({ eras: er.length === erasFor(cur.mode).length ? [] : er }); }
+    const f = ACT[b.dataset.act]; if (f) f(b);
+  });
+})();
