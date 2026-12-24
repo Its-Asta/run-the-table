@@ -14,6 +14,7 @@
   const toast = (m, bad) => { const d = document.createElement('div'); d.className = 'toast' + (bad ? ' bad' : ''); d.textContent = m; const t = $('#toasts'); while ($$('.toast', t).length > 2) $('.toast', t).remove(); t.append(d); setTimeout(() => d.remove(), 2700); };
   const sheet = html => { over.innerHTML = `<div class="sheet" data-act="close-bg"><div role="dialog" aria-modal="true">${html}</div></div>`; $('.sheet button,.sheet input', over)?.focus({ preventScroll: true }); };
   const closeSheet = () => { over.innerHTML = ''; };
+  let back = 'home';
   const INK = '#0c1330', on = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 255000; };
   const colors = t => { const st = document.body.style; if (!t) return ['--t1', '--t2', '--on1'].forEach(k => st.removeProperty(k)); st.setProperty('--t1', t.c1); st.setProperty('--t2', t.c2); st.setProperty('--on1', on(t.c1)); };
   window.RTT.on = on; const tint = c => `--c:${c};--f:${on(c)}`;
@@ -156,6 +157,7 @@
     const stuck = !cs.c.some(free);
     paint('cb', `<div class="reel">${eraLabel(cs.e)}</div>` + (stuck ? '<button class="btn go" data-act="cspin">All four are gone. Spin again free</button>' : s.settings.respins && !s.daily ? `<button class="btn sm" data-act="cspin" ${m.rc ? '' : 'disabled'}>New coaches${m.rc < 0 ? '' : ` (${m.rc})`}</button>` : ''));
     paint('cl', `<div class="coaches">${cs.c.map(i => { const c = COACH[i], ok = free(i), by = s.players.find(p => p.coach === i); return `<div class="${ok ? '' : 'gone'}"><div class="row"><h3 class="grow">${esc(c.name)}</h3>${ok ? `<button class="btn sm go" data-act="hire" data-id="${i}">Hire</button>` : `<span class="dim small">Hired by ${esc(by.name)}</span>`}</div>${hide ? '' : `<div class="fit">${c.rate.map((q, k) => [coachBoost(q), k]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).map(([v, k]) => `<span class="${k === m.sys ? 'yes' : ''}">${SYSTEMS[k].n}&nbsp;<b>+${v}</b></span>`).join('')}</div>`}</div>`; }).join('')}</div>${hide ? '<p class="dim small" style="margin-top:10px">Stats are hidden, so you have to know your coaches.</p>' : '<p class="dim small" style="margin-top:10px">If your system isn\'t on a coach\'s card, he makes your team worse.</p>'}`);
+    if (fresh('co', s.game + '.' + key)) { deal($$('.coaches>div')); SFX.deal(); }
     paint('cw', all);
   }
   function eraReel(cs, s) {
@@ -184,14 +186,14 @@
     if (key !== A.spinKey) { A.spinKey = key; A.open = null; if (key && !(A.first === undefined && (A.first = 1) && s.round > 1)) reel(sp, s); }
     A.first = 1; const rolling = Date.now() < A.anim, c = sp && comboOf(s.settings.mode, sp.t, sp.e), t = c && teamInfo(c.mode, c.team);
     if (!rolling) colors(t);
-    if (!need) paint('board', `<div class="reels" style="grid-template-columns:1fr"><div class="reel idle">${!m ? 'You\'re watching. You\'ll be in the next game.' : s.phase === 'saving' ? 'Lineup locked in' : 'Waiting for the others'}</div></div>`);
+    if (!need) paint('board', `<div class="reels" style="grid-template-columns:1fr"><div class="reel idle">${!m ? 'You\'re watching. You\'ll be in the next game.' : s.phase === 'saving' ? 'Lineup locked in' : 'Waiting for the others'}</div></div>${m && s.phase !== 'saving' ? drib : ''}`);
     else if (!sp) paint('board', '<div class="reels"><div class="reel idle">Team</div><div class="reel idle">Era</div></div><button class="btn go" data-act="spin">Spin</button>');
     else if (!rolling) {
       const left = n => n < 0 ? '' : ` (${n})`, open = room.solo || true ? openIds(s, m, c) : [];
       paint('board', `<div class="reels"><div class="reel ${c.name.length > 21 ? 'long' : ''}">${esc(c.name)}</div><div class="reel">${eraLabel(c.era)}</div></div>` + (!open.length ? '<button class="btn go" data-act="respin" data-w="free">Nobody left fits. Spin again free</button>' : s.settings.respins && !s.daily ? `<div class="row"><button class="btn sm" data-act="respin" data-w="team" ${m.rt ? '' : 'disabled'}>New team${left(m.rt)}</button><button class="btn sm" data-act="respin" data-w="era" ${m.re ? '' : 'disabled'}>New era${left(m.re)}</button></div>` : ''));
     }
     const L = $('#list'); L.classList.toggle('hide', hide);
-    if (need && sp && !rolling) paint('list', listHTML(s, m, c, hide)); else if (!need || !sp) paint('list', need ? `<div class="wait">${needs(s, m)}${teams(s, s.players.filter(p => p !== m && count(p.roster)))}${m.steal && s.players.some(p => p !== m && p.picks.some(k => !k.stolen)) ? '<button class="btn" data-act="steal-open">Use your steal card instead of spinning</button>' : ''}</div>` : `<div class="wait">${teams(s, s.players.filter(p => p !== m))}${skipBtns(s, p => count(p.roster) < s.round)}</div>`); else paint('list', '');
+    if (need && sp && !rolling) { paint('list', listHTML(s, m, c, hide)); if (!calm && fresh('ls', s.game + key)) $$('.pl', L).slice(0, 9).forEach((e, i) => e.animate([{ transform: 'translateX(60px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, delay: i * 32, easing: 'cubic-bezier(.2,1.1,.4,1)', fill: 'backwards' })); } else if (!need || !sp) paint('list', need ? `<div class="wait">${needs(s, m)}${teams(s, s.players.filter(p => p !== m && count(p.roster)))}${m.steal && s.players.some(p => p !== m && p.picks.some(k => !k.stolen)) ? '<button class="btn" data-act="steal-open">Use your steal card instead of spinning</button>' : ''}</div>` : `<div class="wait">${teams(s, s.players.filter(p => p !== m))}${skipBtns(s, p => count(p.roster) < s.round)}</div>`); else paint('list', '');
     paintFloor(s, m);
   }
   const owners = (s, person) => s.players.filter(p => Object.values(p.roster).some(i => P[i].person === person));
@@ -221,8 +223,9 @@
   }
   const teams = (s, list) => list.map(p => `<div class="mini"><b>${esc(p.name)}${isMe(p.id) ? ' (you)' : ''}</b><div class="five">${SLOTS.map(x => { const q = P[p.roster[x]]; if (!q) return `<span class="dim">${x}</span>`; const t = teamInfo(q.mode, q.team); return `<span class="f" style="${tint(t.c1)}">${tile(q.name)}</span>`; }).join('')}</div></div>`).join('');
   function paintFloor(s, m) {
-    if (!m) return paint('spots', ''); const r = m.roster, from = A.sel && r[A.sel] ? A.sel : (A.sel = null);
+    if (!m) return paint('spots', ''); const r = m.roster, had = A.had?.g === s.game ? A.had.ids : [], now = Object.values(r); A.had = { g: s.game, ids: now }; const from = A.sel && r[A.sel] ? A.sel : (A.sel = null);
     paint('spots', SLOTS.map(x => { const p = P[r[x]], can = from && from !== x && swap(r, from, x); return `<button class="spot ${p ? '' : 'empty'} ${from === x ? 'sel' : ''} ${can ? 'can' : ''}" style="left:${SPOT[x][0]}%;top:${SPOT[x][1]}%" data-act="spot" data-s="${x}" aria-label="${x}: ${p ? esc(p.name) : 'empty'}">${p ? jersey(p, x) + `<b>${esc(short(p.name))}</b>` : `<i>${x}</i>`}</button>`; }).join(''));
+    if (now.length > had.length && had.length + 1 === now.length) { const x = SLOTS.find(k => r[k] && !had.includes(r[k])), e = x && $(`.spot[data-s=${x}]`); if (e && !calm) { const t = teamInfo(P[r[x]].mode, P[r[x]].team), b = e.getBoundingClientRect(); $('svg', e).animate([{ transform: 'translateY(-150px) scale(2.1)', opacity: 0, easing: 'cubic-bezier(.6,0,.9,.5)' }, { transform: 'translateY(0) scale(.94)', opacity: 1, offset: .55, easing: 'ease-out' }, { transform: 'none' }], { duration: 420 }); $('.floor').animate([{ transform: 'none' }, { transform: 'translateY(5px)' }, { transform: 'translateY(-2px)' }, { transform: 'none' }], { duration: 230, delay: 225 }); setTimeout(() => burst(b.left + b.width / 2, b.top + 44, 22, [t.c2, '#f5f7ff', '#ffc247']), 230); } }
   }
   function swap(r, a, b) { const l = { ...r }; if (r[a] && !fitsSlot(r[a], b)) return null; if (r[b] && !fitsSlot(r[b], a)) return null; delete l[a]; delete l[b]; if (r[a]) l[b] = r[a]; if (r[b]) l[a] = r[b]; return l; }
   function reel(sp, s) { // slot machine: team and era tick over, then lock one after the other
@@ -232,9 +235,9 @@
     const paintTile = (el, i) => { el.style.background = i.c1; el.style.color = on(i.c1); }, set = (el, txt, roll) => { el.innerHTML = `<span>${esc(txt)}</span>`; el.classList.toggle('roll', roll && !calm); };
     const step = () => {
       if (room !== r || !$('#rt')) return clearInterval(A.reel); const t = Date.now() - start, a = $('#rt'), e = $('#re'), teamOn = mv.team && t < dur * .62, eraOn = mv.era && t < dur;
-      if (teamOn) { const x = pool[Math.floor(Math.random() * pool.length)], xi = teamInfo(x.mode, x.team); set(a, x.name, 1); paintTile(a, xi); } else if (!locked) { locked = true; set(a, c.name); a.classList.toggle('long', c.name.length > 21); paintTile(a, ti); if (mv.team) SFX.lock(); }
+      if (teamOn) { const x = pool[Math.floor(Math.random() * pool.length)], xi = teamInfo(x.mode, x.team); set(a, x.name, 1); paintTile(a, xi); } else if (!locked) { locked = true; set(a, c.name); a.classList.toggle('long', c.name.length > 21); paintTile(a, ti); if (mv.team) { SFX.lock(); splash(ti); bump(a); } else colors(ti); }
       if (eraOn) set(e, eraLabel(er[Math.floor(Math.random() * er.length)]), 1); else set(e, eraLabel(c.era));
-      if (t >= dur) { clearInterval(A.reel); SFX.lock(); A.anim = 0; $('#list').scrollTop = 0; if (view === 'draft') paintDraft(room.s); } else SFX.tick();
+      if (t >= dur) { clearInterval(A.reel); SFX.lock(); bump($('#board')); A.anim = 0; $('#list').scrollTop = 0; if (view === 'draft') paintDraft(room.s); } else SFX.tick();
     }; step(); A.reel = setInterval(step, 85);
   }
   function teamSheet(id, stealing) {
@@ -245,14 +248,15 @@
   /* ---------- season reveal ---------- */
   const RACE = calm ? 1500 : 15000, TIE = calm ? 900 : 3400;
   const played = t => { const x = Math.max(0, Math.min(1, t / RACE)); return Math.floor(82 * (1 - Math.pow(1 - x, 1.55)) + .0001); };
+  function roll(t) { const e = $('#trk'); if (!e || e.hidden) return; const f = 1 - (1 - Math.max(0, Math.min(1, t / RACE))) ** 1.55; e.style.setProperty('--x', f.toFixed(4)); e.firstElementChild.style.transform = `translate3d(${f * (A.tw ||= e.clientWidth - 40)}px,0,0) rotate(${f * 1800}deg)`; }
   function raceView(s, from) {
     if (s.results.lg) return leagueView(s);
-    closeSheet(); A.rh = Math.max(62, Math.min(118, Math.floor((innerHeight - 130) / s.results.rows.length))); colors(); A.final = false; A.roar = false; const over = room.now() > s.results.at + RACE + s.results.ties.length * TIE;
+    closeSheet(); A.tw = 0; A.rh = Math.max(66, Math.min(118, Math.floor((innerHeight - 180) / s.results.rows.length))); colors(); A.final = false; A.roar = false; const over = room.now() > s.results.at + RACE + s.results.ties.length * TIE;
     app.innerHTML = `<div class="page" id="done"><div class="top" style="margin:0"><h2 id="rt2">The season</h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="trk" id="trk"><i>${BALL}</i></div><div class="race" id="race" style="height:${s.results.rows.length * A.rh}px;--rh:${A.rh}px"></div><div id="tie"></div></div>${room.solo ? '' : REACT}`;
     if (!over) { SFX.buzzer(); $('#race').innerHTML = s.players.map(p => `<div class="rr ${isMe(p.id) ? 'me' : ''}" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><span class="led">0-0</span><canvas></canvas></div>`).join(''); A.last = -1; cancelAnimationFrame(A.raf); const r = room, step = () => { if (room !== r || view !== 'done' || A.final) return; race(room.s); A.raf = requestAnimationFrame(step); }; step(); } else final(s);
   }
   function race(s) {
-    const R = s.results, t = room.now() - R.at, n = played(t), tank = s.settings.tank;
+    const R = s.results, t = room.now() - R.at, n = played(t), tank = s.settings.tank; roll(t);
     if (n !== A.last) {
       if (n && n % 2 === 0 && n < 82) SFX.tick(); A.last = n;
       const now = R.rows.map(r => { const g = r.g.slice(0, n), w = g.split('W').length - 1; return { r, w, l: n - w }; }).sort((a, b) => (tank ? a.w - b.w : b.w - a.w) || (a.r.id < b.r.id ? -1 : 1));
@@ -266,13 +270,15 @@
       if (t > RACE + 1400 + R.ties.length * TIE) final(s);
     }
   }
-  function bars(c, g, n) { const w = c.clientWidth * devicePixelRatio, h = c.clientHeight * devicePixelRatio; if (c.width !== w) { c.width = w; c.height = h; } const x = c.getContext('2d'); x.clearRect(0, 0, w, h); const b = w / 82; for (let i = 0; i < 82; i++) { x.fillStyle = i >= n ? '#ffffff14' : g[i] === 'W' ? '#fbf3e6' : '#ff5138'; x.fillRect(i * b, g[i] === 'L' && i < n ? h * .45 : 0, b * .72, g[i] === 'L' && i < n ? h * .55 : i >= n ? h : h * .55); } }
+  function bars(c, g, n) { const w = c.clientWidth * devicePixelRatio, h = c.clientHeight * devicePixelRatio; if (c.width !== w) { c.width = w; c.height = h; } const x = c.getContext('2d'); x.clearRect(0, 0, w, h); const b = w / 82; for (let i = 0; i < 82; i++) { x.fillStyle = i >= n ? '#ffffff1f' : g[i] === 'W' ? '#4fdc94' : '#ff5a36'; x.fillRect(i * b, g[i] === 'L' && i < n ? h * .45 : 0, b * .72, g[i] === 'L' && i < n ? h * .55 : i >= n ? h : h * .55); } }
+  const CUP = '<svg class="trophy" viewBox="0 0 150 120" aria-hidden="true"><path d="M33 20C6 14 6 52 46 56M117 20c27-6 27 32-13 36" fill="none" stroke="#e0a22a" stroke-width="7"/><path d="M28 12h94c0 38-18 56-39 60v14h16v10H51V86h16V72C46 68 28 50 28 12z" fill="#ffc247"/><path d="M28 12h94l-1 9H29z" fill="#ffe09a"/><path d="M99 21h22c-3 32-19 47-38 51V86h16v10H79V72c12-8 20-26 20-51z" fill="#c98a1c" opacity=".6"/><path d="M42 96h66v18H42z" fill="#0c1330"/><path d="M60 102h30v6H60z" fill="#ffc247"/></svg>';
+  const guy = (mood, crown) => `<div class="cg ${mood} ${crown ? 'cup' : ''}">${BALL}${crown ? CUP : ''}</div>`;   // the mascot takes the result as hard as you do
   function final(s) {
     if (A.final) return; if (s.results.lg) return leagueFinal(s); A.final = true; stage('final'); scrollTo(0, 0); const R = s.results, cr = R.rows.find(r => r.id === R.champ), top = s.players.find(p => p.id === R.champ), me_ = mine(s), solo = s.daily;
     if (top) { const b = SLOTS.map(x => P[top.roster[x]]).sort((a, b) => b.ovr - a.ovr)[0]; colors(teamInfo(b.mode, b.team)); }
     if (isMe(R.champ) && !solo) { SFX.crowd(); if (!(s.settings.tank ? cr.w === 0 : cr.l === 0)) confetti(60); }
     const line = s.daily ? dailyLine(cr) : isMe(R.champ) ? (s.settings.tank ? 'You tanked it perfectly' : cr.l === 0 ? 'You ran the table' : 'You win') : (top?.name || 'Someone') + ' wins';
-    $('#done').innerHTML = `<div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ"><h1>${esc(line)}</h1><span class="led">${cr.w}-${cr.l}</span>${R.ties.length ? `<p>${R.ties.map(g => `${esc(nameOf(s, g.a))} ${g.sa}, ${esc(nameOf(s, g.b))} ${g.sb}`).join('<br>')}</p>` : ''}</div>
+    $('#done').innerHTML = `<div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ">${guy(s.daily ? (cr.w >= 41 ? 'ha' : 'sa') : isMe(R.champ) ? 'ha' : me_ ? 'sa' : 'ha', s.daily ? cr.w >= 70 : isMe(R.champ))}<h1>${esc(line)}</h1><span class="led">${cr.w}-${cr.l}</span>${R.ties.length ? `<p>${R.ties.map(g => `${esc(nameOf(s, g.a))} ${g.sa}, ${esc(nameOf(s, g.b))} ${g.sb}`).join('<br>')}</p>` : ''}</div>
       <div class="row">${me_ && R.rows.some(r => isMe(r.id)) ? '<button class="btn grow" data-act="card">Share my result</button>' : ''}<div class="grow" id="again"></div></div>
       <div id="stands">${R.order.map(id => stand(s, R.rows.find(r => r.id === id), s.players.find(p => p.id === id))).join('')}</div>${s.daily ? '<div id="dboard"></div>' : '<div id="tally"></div><div id="below"></div>'}`;
     if (s.daily) dailyBoard(); if (!room.solo && Net.user && !Net.user.guest) badgeCheck(); paintDone(s);
@@ -289,13 +295,13 @@
   const leagueExpected = (s, i) => { const sh = coachShift(s.settings), e = s.results.lg.s.map(x => edge(x, s.settings.mode, sh)); let w = 0; for (let d = 0; d < DAYS; d++) for (let k = 0; k < 8; k++) { const m = match(d, k); if (m[0] === i) w += beat(e[i], e[m[1]]); else if (m[1] === i) w += beat(e[i], e[m[0]]); } return w; };
   const score = m => { const a = m.g.split('1').length - 1; return [a, m.g.length - a]; }, wonBy = m => m.g.at(-1) === '1' ? m.a : m.b;
   function leagueView(s) {
-    closeSheet(); colors(); A.final = false; A.lw = null; const over = room.now() > s.results.at + LG_END; if (over) return final(s);
-    A.lh = Math.max(21, Math.min(40, Math.floor((innerHeight - 150) / TEAMS)));
-    app.innerHTML = `<div class="page" id="done" style="gap:10px"><div class="top" style="margin:0"><h2 id="rt2">The season</h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="trk" id="trk"><i>${BALL}</i></div><div id="po"></div><div class="lt" id="lt" style="height:${TEAMS * A.lh}px;--lh:${A.lh}px">${Array.from({ length: TEAMS }, (_, i) => `<div class="${i < s.players.length ? isMe(s.players[i].id) ? 'me' : 'pal' : ''}"><i></i><b>${esc(tName(s, i))}</b><span>0-0</span></div>`).join('')}<hr></div><button class="btn line sm" data-act="skip-season">Skip to the results</button></div>${room.solo ? '' : REACT}`;
+    closeSheet(); colors(); A.final = false; A.lw = null; A.tw = 0; const over = room.now() > s.results.at + LG_END; if (over) return final(s);
+    A.lh = Math.max(21, Math.min(40, Math.floor((innerHeight - 196) / TEAMS)));
+    app.innerHTML = `<div class="page" id="done" style="gap:10px"><div class="top" style="margin:0"><h2 id="rt2">The season</h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="trk" id="trk"><i>${BALL}</i></div><div id="po"></div><div class="lt" id="lt" style="height:${TEAMS * A.lh}px;--lh:${A.lh}px">${Array.from({ length: TEAMS }, (_, i) => `<div class="${i < s.players.length ? isMe(s.players[i].id) ? 'me' : 'pal' : ''}" style="--c:${i < s.players.length ? 'var(--ink)' : teamInfo(s.settings.mode, s.results.lg.ai[i - s.players.length].t).c1}"><i></i><b>${esc(tName(s, i))}</b><span>0-0</span></div>`).join('')}<hr></div><button class="btn line sm" data-act="skip-season">Skip to the results</button></div>${room.solo ? '' : REACT}`;
     A.rows = $$('#lt>div'); SFX.buzzer(); cancelAnimationFrame(A.raf); const r = room, step = () => { if (room !== r || view !== 'done' || A.final) return; leagueStep(room.s); A.raf = requestAnimationFrame(step); }; step();
   }
   function leagueStep(s) {
-    const L = s.results.lg, t = room.now() - s.results.at, day = played(t); if (!A.lw) { A.lw = Array(TEAMS).fill(0); A.ld = 0; A.lp = -1; }
+    const L = s.results.lg, t = room.now() - s.results.at, day = played(t); roll(t); if (!A.lw) { A.lw = Array(TEAMS).fill(0); A.ld = 0; A.lp = -1; }
     if (day > A.ld || !A.placed) {
       for (; A.ld < day; A.ld++) { const x = parseInt(L.days.substr(A.ld * 2, 2), 16); for (let k = 0; k < 8; k++) { const m = match(A.ld, k); A.lw[x >> k & 1 ? m[0] : m[1]]++; } }
       const o = day >= DAYS ? L.seeds : A.lw.map((_, i) => i).sort((a, b) => A.lw[b] - A.lw[a] || a - b); A.placed = true;
@@ -303,7 +309,7 @@
       if (day && day % 2 === 0 && day < DAYS) SFX.tick(); const h = day >= DAYS ? 'Final standings' : day ? 'Game ' + day : 'The season'; if ($('#rt2').textContent !== h) $('#rt2').textContent = h; if (day === DAYS) SFX.crowd();
     }
     if (t < PO0) return; const rd = Math.min(2, Math.floor((t - PO0) / PO)), g = Math.min(7, Math.floor((t - PO0 - rd * PO) / (PO * .78) * 7) + 1), key = rd * 10 + g;
-    if (key !== A.lp) { if (Math.floor(A.lp / 10) !== rd || A.lp < 0) { SFX.buzzer(); $('#lt').hidden = true; $('#rt2').textContent = 'Playoffs'; scrollTo(0, 0); } else SFX.tick(); A.lp = key; paint('po', [2, 1, 0].filter(x => x <= rd).map(x => roundHTML(s, x, x === rd ? g : 7)).join('')); }
+    if (key !== A.lp) { if (Math.floor(A.lp / 10) !== rd || A.lp < 0) { SFX.buzzer(); $('#lt').hidden = $('#trk').hidden = true; $('#rt2').textContent = 'Playoffs'; scrollTo(0, 0); } else SFX.tick(); A.lp = key; const fr = g === 1; paint('po', [2, 1, 0].filter(x => x <= rd).map(x => roundHTML(s, x, x === rd ? g : 7)).join('')); if (fr) deal($$('#po .rd:first-child .sr'), 45); }
     if (t > LG_END) final(s);
   }
   function roundHTML(s, r, upto = 7) {
@@ -322,7 +328,7 @@
   function leagueFinal(s) {
     A.final = true; stage('final'); scrollTo(0, 0); const R = s.results, L = R.lg, t = table(L.days), top = wonBy(L.po[6]), n = s.players.length, sc = score(L.po[6]), lost = top === L.po[6].a ? L.po[6].b : L.po[6].a, me_ = mine(s), mineTop = top < n && isMe(s.players[top].id), w = i => `${t.w[i]}-${DAYS - t.w[i]}`;
     const b = Object.values(teamOf(s, top).roster).map(i => P[i]).sort((a, c) => c.ovr - a.ovr)[0]; colors(); const nm = tName(s, top), first = R.order[0];
-    app.innerHTML = `<div class="page" id="done"><div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ"><h1>${esc(nm)} won it all</h1><span class="led">${w(top)}</span><p>Beat ${esc(tName(s, lost) === 'You' ? 'you' : tName(s, lost))} ${Math.max(...sc)}-${Math.min(...sc)} in the final</p>${top >= n && n > 1 ? `<p><b>${isMe(first) ? 'You' : esc(nameOf(s, first))} finished best in the room</b></p>` : ''}</div>
+    app.innerHTML = `<div class="page" id="done"><div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ">${guy(mineTop || !me_ || isMe(first) && n > 1 ? 'ha' : R.rows.find(r => isMe(r.id))?.r > 1 ? '' : 'sa', mineTop)}<h1>${esc(nm)} won it all</h1><span class="led">${w(top)}</span><p>Beat ${esc(tName(s, lost) === 'You' ? 'you' : tName(s, lost))} ${Math.max(...sc)}-${Math.min(...sc)} in the final</p>${top >= n && n > 1 ? `<p><b>${isMe(first) ? 'You' : esc(nameOf(s, first))} finished best in the room</b></p>` : ''}</div>
       <div class="row">${me_ ? '<button class="btn grow" data-act="card">Share my result</button>' : ''}<div class="grow" id="again"></div></div>
       ${h2hHTML(s, t)}<div><h3 style="margin-bottom:8px">How everyone finished</h3>${R.order.map(id => { const i = s.players.findIndex(p => p.id === id); return i < 0 ? '' : stand(s, R.rows.find(r => r.id === id), s.players[i], `<p><b>${esc(path(s, i))}</b></p>`); }).join('')}</div>
       <div><h3 style="margin-bottom:4px">Playoffs</h3>${[2, 1, 0].map(r => roundHTML(s, r)).join('')}</div>
@@ -364,7 +370,7 @@
     const d = today(), saved = store.get('daily.' + d, {}), info = daily(d); let mineRow = null;
     if (Net.user && !Net.user.guest && Net.user.name) try { const b = await Net.rpc('daily_board', { d }); mineRow = b.mine; } catch { }
     if (saved.w == null && saved.coach === undefined) delete saved.picks;
-    if (saved.w != null || mineRow) { view = 'dailyb'; const w = mineRow?.w ?? saved.w; colors(); stage('dailyb'); app.innerHTML = `<div class="page">${top('Daily challenge')}<div class="champ" style="margin:0;border-radius:10px"><h1>Done for today</h1><span class="led">${w}-${82 - w}</span><p>New spins at midnight UTC</p></div><div id="dboard"></div></div>`; return dailyBoard(); }
+    if (saved.w != null || mineRow) { view = 'dailyb'; const w = mineRow?.w ?? saved.w; colors(); stage('dailyb'); app.innerHTML = `<div class="page">${top('Daily challenge')}<div class="champ">${guy(w >= 41 ? 'ha' : 'sa', w >= 70)}<h1>Done for today</h1><span class="led">${w}-${82 - w}</span><p>New spins at midnight UTC</p></div><div id="dboard"></div></div>`; return dailyBoard(); }
     if (saved.sys == null) return sheet(`<div class="row"><h2 class="grow">Daily challenge</h2>${icon('x', 'close', 'Close')}</div><p>Everyone gets the same four coaches and the same five spins today, in ${MODES[info.mode]} mode. No respins, no timer, one try. The same team always gets the same record, so it's all about your picks.</p><button class="btn go" data-act="go-daily">Start</button>`);
     startDaily(saved);
   }
@@ -380,12 +386,22 @@
   /* ---------- account, friends, profile ---------- */
   const BADGES = { first_win: ['First win', 'Finish top of your room'], ring: ['League champion', 'Win the title in a league with friends'], perfect: ['Ran the table', 'Go 82-0'], seventy: ['70 club', 'Win 70 or more games'], no_stars: ['Role players', 'Win with no All-Stars'], full_house: ['Beat the room', 'Win a full 8-player game'], tank: ['Tank commander', 'Win in tank mode'], winless: ['Rock bottom', 'Go 0-82 in tank mode'], thief: ['Thief', 'Win with a stolen player'], photo: ['Photo finish', 'Win on a tiebreaker'], misfit: ['Against the grain', 'Win with a coach who is wrong for your system'], old_school: ['Old school', 'Win with nobody after the 1980s'], ten_wins: ['Dynasty', 'Win 10 games'] };
   const notReady = () => sheet(`<div class="row"><h2 class="grow">Online play isn't on yet</h2>${icon('x', 'close', 'Close')}</div><p>${preview ? 'This is the preview, so rooms, friends and accounts are switched off. They work on your own site after the Supabase setup.' : 'Whoever runs this site still has to connect Supabase. The steps are in the README.'}</p><button class="btn go" data-act="solo">Play solo vs bots</button>`);
+  /* Sign in. The mascot hangs over the top of the form: he reads along while you type, covers his eyes for your password,
+     and peeks when you ask to see it. */
+  const MITT = '<path d="M-21 3c0-15 9-19 21-19s21 4 21 19c0 8-5 11-11 11h-20c-6 0-11-3-11-11z" fill="#f5f7ff" stroke="#0c1330" stroke-width="3.4"/><path d="M-7-3v10M7-3v10" stroke="#0c1330" stroke-width="3" stroke-linecap="round"/>';
   function auth(tab = 'in', next) {
-    if (next !== undefined) A.next = next; const f = (id, l, type, ac, x = '') => `<label>${l}<input id="${id}" type="${type}" autocomplete="${ac}" ${x} required></label>`;
-    sheet(`<div class="row"><h2 class="grow">${{ in: 'Sign in', up: 'Create account', guest: 'Join as a guest', forgot: 'Reset password', name: 'Pick a username', pw: 'New password' }[tab]}</h2>${icon('x', 'close', 'Close')}</div><form class="stack" data-form="${tab}">
+    if (next !== undefined) A.next = next; const was = $('.auth'), f = (id, l, type, ac, x = '') => `<label>${l}<input id="${id}" type="${type}" autocomplete="${ac}" ${x} required></label>`;
+    if (!was) { back = document.body.dataset.view; app.hidden = true; stage('auth'); }
+    over.innerHTML = `<div class="auth"><div><div class="guy ${was ? '' : 'new'}"><div class="bd">${BALL}</div></div><svg class="hands ${was ? '' : 'new'}" viewBox="0 0 176 170" aria-hidden="true"><g class="hl"><g transform="translate(30 148)">${MITT}</g></g><g class="hr"><g transform="translate(146 148)">${MITT}</g></g></svg><div class="box" role="dialog" aria-modal="true" aria-label="Your account"><h2>${{ in: 'Welcome back', up: 'Join the league', guest: 'Join as a guest', forgot: 'Reset password', name: 'Pick a username', pw: 'New password' }[tab]}</h2>${icon('x', 'close', 'Close')}<form class="stack" data-form="${tab}">
       ${tab === 'up' || tab === 'name' ? f('f-user', 'Username', 'text', 'username', 'maxlength="16" autocapitalize="none"') : ''}${tab === 'guest' ? f('f-user', 'Your name', 'text', 'nickname', 'maxlength="14"') : ''}${['in', 'up', 'forgot'].includes(tab) ? f('f-email', 'Email', 'email', 'email') : ''}${['in', 'up', 'pw'].includes(tab) ? f('f-pass', 'Password', 'password', tab === 'in' ? 'current-password' : 'new-password', 'minlength="6"') : ''}
       ${tab === 'up' ? '<p class="dim small">Friends find you by your username. Your email stays private.</p>' : ''}<button class="btn go">${{ in: 'Sign in', up: 'Create account', guest: 'Join', forgot: 'Send reset email', name: 'Save username', pw: 'Save password' }[tab]}</button></form>
-      ${tab === 'in' ? '<button class="btn line" data-act="auth" data-t="up">Create an account</button><button class="btn line sm" data-act="auth" data-t="forgot">Forgot password</button>' : tab === 'up' || tab === 'forgot' ? '<button class="btn line" data-act="auth" data-t="in">I have an account</button>' : tab === 'guest' ? '<button class="btn line" data-act="auth" data-t="up">Create an account instead</button>' : ''}`);
+      ${tab === 'in' ? '<button class="btn line" data-act="auth" data-t="up">Create an account</button><button class="btn line sm" data-act="auth" data-t="forgot">Forgot password</button>' : tab === 'up' || tab === 'forgot' ? '<button class="btn line" data-act="auth" data-t="in">I have an account</button>' : tab === 'guest' ? '<button class="btn line" data-act="auth" data-t="up">Create an account instead</button>' : ''}</div></div></div>`;
+    face();
+  }
+  let moodEnd = 0;
+  function face(mood) { // what the mascot does right now
+    const w = $('.auth>div'); if (!w || !mood && Date.now() < moodEnd) return; if (mood) moodEnd = Date.now() + 1100; const el = document.activeElement, i = el?.matches?.('.auth input') ? el : null, pass = i?.id === 'f-pass'; w.className = mood || (pass ? i.type === 'password' ? 'hide' : 'peek' : ''); if (mood) return;
+    const pu = $('.guy .pu'); pu.style.transform = i ? `translate(${pass ? 0 : Math.min(5, i.value.length * .5 - 5)}px,${pass && i.type === 'password' ? 0 : 6}px)` : '';
   }
   async function submitForm(kind, f) {
     const v = id => $('#' + id, f)?.value.trim();
