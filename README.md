@@ -8,6 +8,7 @@ Pick a system, hire a coach, draft five players, and take your team through an 8
 | Pass and play: 2 to 8 people sharing one phone | Not needed |
 | Solo against bots | Not needed |
 | Daily challenge | Not needed to play. The score is sent to the leaderboard when you're back online |
+| Challenge a friend with a link | Only to send the link |
 
 Solo and Pass and play work as soon as the site is online. Friends, rooms and leaderboards need the Supabase setup below. It's all free and you don't need to install anything.
 
@@ -88,6 +89,9 @@ Open the site once with internet and wait for **Saved to this device**. After th
 - **Daily challenge:** a result played offline only counts if you reconnect the same day. Days change at midnight UTC.
 - **Updates:** phones pick up a new version when the site is next opened with internet. If you edit a file yourself, players see the change the second time they open the site.
 
+## Challenge a friend
+
+After any game except the daily, tap **Challenge a friend**. It makes a link that holds your five spins, your four coaches and your record. Whoever opens it gets the same ones and tries to beat you. They don't need an account, and nothing is stored anywhere: the whole challenge is in the link. Both records are worked out with no luck, so it's only about the picks.
 
 
 ## Team names, trophies and streaks

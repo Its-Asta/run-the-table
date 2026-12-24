@@ -209,8 +209,8 @@
     if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(4); }
     if (luck === 'low') p = 1 / (1 + Math.pow((1 - p) / p, 1.5)); let g = '', a = 0, b = 0; while (a < 4 && b < 4) { if (Math.random() < p) { a++; g += '1'; } else { b++; g += '0'; } } return g;
   }
-  function playLeague(e, luck, adv = () => 0) { // 82 games each. adv(a, b) = the matchup edge between two teams
-    const odds = (a, b, x = 1) => beat(x * (e[a] - e[b] + adv(a, b)), 0);
+  function playSeason(e, luck, adv = () => 0) { // 82 games each. adv(a, b) = the matchup edge between two teams
+    const odds = (a, b) => beat(e[a] - e[b] + adv(a, b), 0);
     const left = {}, games = {}; for (let d = 0; d < DAYS; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a; games[q] = (games[q] || 0) + 1; }
     for (const q in games) left[q] = [pairWins(odds(q >> 4, q & 15), games[q], luck), games[q]];
     let days = ''; for (let d = 0; d < DAYS; d++) { let x = 0; for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a, l = left[q], lo = Math.random() < l[0] / l[1]; l[1]--; if (lo) l[0]--; if (lo === (a < b)) x |= 1 << k; } days += x.toString(16).padStart(2, '0'); }
@@ -365,7 +365,7 @@
     finishLeague() { // the regular season. If somebody in the room made the playoffs, they play them round by round
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach }) => ({ id, name, tn, tc, bot, human, roster, sys, coach }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai];
-      const rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playLeague(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, pl, mx: 1 };
+      const rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playSeason(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, pl, mx: 1 };
       s.results = { at: this.now() + 1200, lg }; s.deadline = null;
       if (set.moves !== false && this.alive(0).length) { s.phase = 'po'; s.po = { r: 0, mv: {}, at: s.results.at + TIME.race + TIME.gap }; lg.rt = []; s.deadline = this.poDl(s.po.at); } else this.endLeague();
     }
@@ -480,5 +480,36 @@
       s.phase = 'done'; s.results = { at: this.now() + 700, rows: [{ id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(1) }], ties: [], champ: p.id, order: [p.id] }; this.emit();
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playLeague, playRound, pairs, seriesOdds, bestMove, star, won, rank, TIME };
+  /* "Beat my team": the same five spins and the same four coaches as somebody else. Their team joins at the end, and both records
+     are worked out the same way with no luck, so it only comes down to the picks. The whole challenge fits in the link. */
+  const b36 = n => n.toString(36), un = x => parseInt(x, 36);
+  function packTeam(p, tank) { // ids in the order they were drafted, where each one plays, system, coach, the four coaches on offer
+    const ids = p.picks.map(k => k.id); if (ids.length !== 5) return null; const eras = erasFor(P[ids[0]].mode), cs = p.cs?.c?.includes(p.coach) ? p.cs : null; if (p.sys != null && !cs) return null;
+    return ['1', ids.map(b36).join('-'), ids.map(i => SLOTS.findIndex(x => p.roster[x] === i)).join(''), tank ? 1 : 0, ...(p.sys == null ? [] : [p.sys, b36(p.coach), eras.indexOf(cs.e), cs.c.map(b36).join('-')])].join('.');
+  }
+  function unpackTeam(code) { // null if anything about it is off
+    try {
+      const [v, a, at, tank, sys, coach, era, four] = String(code).split('.'), ids = a.split('-').map(un), mode = P[ids[0]].mode, roster = {}; if (v !== '1' || ids.length !== 5 || new Set(ids.map(i => P[i].person)).size !== 5 || ids.some(i => P[i].mode !== mode)) return null;
+      ids.forEach((id, k) => roster[SLOTS[+at[k]]] = id); if (count(roster) !== 5 || !legal(roster)) return null;
+      const t = { mode, tank: tank === '1', roster, picks: ids.map((id, k) => ({ id, r: k + 1 })) }; if (sys === undefined) return t;
+      const c = four.split('-').map(un), e = erasFor(mode)[+era]; if (!SYSTEMS[sys] || c.length !== 4 || !e || !c.includes(un(coach)) || c.some(i => COACH[i]?.mode !== coachMode(mode))) return null;
+      return { ...t, sys: +sys, coach: un(coach), cs: { e, c, n: 1 } };
+    } catch { return null; }
+  }
+  const fixedWins = (p, mode, tank) => { const st = strength(Object.values(p.roster), mode, p); return { s: +st.s.toFixed(2), w: Math.round(82 * winP(st.s, mode, coachShift({ mode, coach: p.sys != null, tank }))) }; };
+  class BeatRoom extends LocalRoom {
+    constructor(me, ch) { // ch = unpackTeam() plus the name of whoever sent it
+      super(me, { mode: ch.mode, respins: 0, timer: 0, league: false, luck: 'none', tank: ch.tank, coach: ch.sys != null, moves: false }, 0); this.ch = ch; this.s.beat = { name: ch.name, w: fixedWins(ch, ch.mode, ch.tank).w }; this.start();
+    }
+    async start() { this.s.players = this.s.players.filter(p => p.id !== 'rival'); return super.start(); }
+    async spin() { const p = this.need(this.me); if (p.spin) return; const q = P[this.ch.picks[this.s.round - 1].id]; p.spin = { t: q.team, e: q.era, n: 1, k: 'both' }; this.emit(); }
+    async coachSpin() { const p = this.p(this.me); if (p.cs) throw Error('No respins in a challenge'); p.cs = { ...this.ch.cs }; this.emit(); }
+    async respin(what) { if (what !== 'free') throw Error('No respins in a challenge'); return super.respin(what); }
+    finish() {
+      const s = this.s, ch = this.ch, tank = ch.tank; s.players = [...s.players, { id: 'rival', name: ch.name, roster: ch.roster, picks: ch.picks, sys: ch.sys, coach: ch.coach, cs: ch.cs }]; s.phase = 'done'; s.deadline = null;
+      const rows = s.players.map(p => { const f = fixedWins(p, ch.mode, tank); return { id: p.id, g: scatter(f.w, Math.random), w: f.w, l: 82 - f.w, s: f.s }; }).sort((a, b) => (b.w - a.w || b.s - a.s) * (tank ? -1 : 1) || (a.id === 'rival' ? 1 : -1));
+      s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
+    }
+  }
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playRound, pairs, seriesOdds, bestMove, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

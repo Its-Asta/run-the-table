@@ -1,6 +1,6 @@
 /* Screens */
 (function () {
-  const { P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, strength, expected, DEFAULTS, PRESETS, erasFor, LocalRoom, DailyRoom, daily, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, PassRoom, restore, TEAMS, DAYS, match, edge, beat, table, coachShift, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, seriesOdds, pairs, star, TIME } = window.RTT, X = window.Extra;
+  const { P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, strength, expected, DEFAULTS, PRESETS, erasFor, LocalRoom, DailyRoom, daily, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, PassRoom, restore, TEAMS, DAYS, match, edge, beat, table, coachShift, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, seriesOdds, pairs, star, TIME, packTeam, unpackTeam, fixedWins, BeatRoom } = window.RTT, X = window.Extra;
   const Net = window.Net, SFX = window.SFX, preview = !!window.RTT_CONFIG?.preview;
   const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)], app = $('#app'), over = $('#over');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -90,7 +90,7 @@
   }
   /* a solo or pass-and-play game is saved as it goes, so a reload doesn't lose it */
   const DATA = Object.keys(P).length + ':' + combos.length;
-  const saveLocal = r => { if (r.solo && !r.s.daily) store.set('local', r.s.phase === 'done' || r.s.phase === 'lobby' ? null : { ...r.save(), data: DATA, at: Date.now() }); };
+  const saveLocal = r => { if (r.solo && !r.s.daily && !r.s.beat) store.set('local', r.s.phase === 'done' || r.s.phase === 'lobby' ? null : { ...r.save(), data: DATA, at: Date.now() }); };
   const savedGame = () => { const d = store.get('local', null); return d && d.data === DATA && Date.now() - d.at < 432e5 ? d : null; };
 
   /* ---------- settings form ---------- */
@@ -354,9 +354,9 @@
     if (A.final) return; if (s.results.lg) return leagueFinal(s); A.final = true; stage('final'); scrollTo(0, 0); const R = s.results, cr = R.rows.find(r => r.id === R.champ), top = s.players.find(p => p.id === R.champ), me_ = mine(s), solo = s.daily;
     if (top) { const b = SLOTS.map(x => P[top.roster[x]]).sort((a, b) => b.ovr - a.ovr)[0]; colors(teamInfo(b.mode, b.team)); }
     if ((isMe(R.champ) || top?.human) && !solo) { SFX.crowd(); if (!(s.settings.tank ? cr.w === 0 : cr.l === 0)) confetti(60); }
-    const line = s.daily ? dailyLine(cr) : isMe(R.champ) ? (s.settings.tank ? 'You tanked it perfectly' : cr.l === 0 ? 'You ran the table' : 'You win') : (top?.name || 'Someone') + ' wins';
-    $('#done').innerHTML = `<div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ">${guy(s.daily ? (cr.w >= 41 ? 'ha' : 'sa') : isMe(R.champ) ? 'ha' : me_ ? 'sa' : 'ha', s.daily ? cr.w >= 70 : isMe(R.champ) || !!top?.human)}<h1>${esc(line)}</h1><span class="led">${cr.w}-${cr.l}</span>${R.ties.length ? `<p>${R.ties.map(g => `${esc(nameOf(s, g.a))} ${g.sa}, ${esc(nameOf(s, g.b))} ${g.sb}`).join('<br>')}</p>` : ''}</div>
-      <div class="row">${me_ && R.rows.some(r => isMe(r.id)) ? '<button class="btn grow" data-act="card">Share my result</button>' : shareBest(s)}<div class="grow" id="again"></div></div>
+    const line = s.beat ? beatFinal(s).replace(/&#(\d+);/g, (_, c) => String.fromCharCode(c)) : s.daily ? dailyLine(cr) : isMe(R.champ) ? (s.settings.tank ? 'You tanked it perfectly' : cr.l === 0 ? 'You ran the table' : 'You win') : (top?.name || 'Someone') + ' wins';
+    $('#done').innerHTML = `<div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ">${guy(s.daily ? (cr.w >= 41 ? 'ha' : 'sa') : isMe(R.champ) ? 'ha' : me_ ? 'sa' : 'ha', s.daily ? cr.w >= 70 : isMe(R.champ) || !!top?.human)}<h1>${esc(line)}</h1><span class="led">${cr.w}-${cr.l}</span>${s.beat ? `<p>${isMe(R.champ) ? esc(s.beat.name) : 'You'} went ${R.rows[1].w}-${R.rows[1].l}</p>` : ''}${R.ties.length ? `<p>${R.ties.map(g => `${esc(nameOf(s, g.a))} ${g.sa}, ${esc(nameOf(s, g.b))} ${g.sb}`).join('<br>')}</p>` : ''}</div>
+      <div class="row">${me_ && R.rows.some(r => isMe(r.id)) ? '<button class="btn grow" data-act="card">Share my result</button>' : shareBest(s)}<div class="grow" id="again"></div></div>${beatBtn(s)}${s.daily ? `<p class="streak">${mi('fire')} ${streakLine()}</p>` : ''}${whyCard(s)}
       <div id="stands">${R.order.map(id => stand(s, R.rows.find(r => r.id === id), s.players.find(p => p.id === id))).join('')}</div>${s.daily ? '<div id="dboard"></div>' : '<div id="tally"></div><div id="below"></div>'}`;
     if (s.daily) dailyBoard(); if (!room.solo && Net.user && !Net.user.guest) badgeCheck(); paintDone(s);
   }
@@ -448,7 +448,7 @@
     A.final = true; stage('final'); scrollTo(0, 0); const R = s.results, L = R.lg, pl = folk(s), t = table(L.days), top = wonBy(L.po[6]), n = pl.length, sc = score(L.po[6]), lost = top === L.po[6].a ? L.po[6].b : L.po[6].a, me_ = mine(s), mineTop = top < n && (isMe(pl[top].id) || !!pl[top].human), w = i => `${t.w[i]}-${DAYS - t.w[i]}`;
     const b = Object.values(teamOf(s, top).roster).map(i => P[i]).sort((a, c) => c.ovr - a.ovr)[0], col = s.settings.mode === 'col'; colors(); const nm = tName(s, top), first = R.order[0];
     app.innerHTML = `<div class="page" id="done"><div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave')}</div><div class="champ">${guy(mineTop || !me_ && !room.pass || isMe(first) && n > 1 ? 'ha' : R.rows.find(r => isMe(r.id))?.r > 1 ? '' : 'sa', mineTop)}<h1>${esc(nm)} won it all</h1><span class="led">${w(top)}</span><p>Beat ${esc(the(s, lost))} ${Math.max(...sc)}-${Math.min(...sc)} in the final</p><p>${esc(X.moment(L, 6, col))}</p>${top >= n && n > 1 ? `<p><b>${isMe(first) ? 'You' : esc(nameOf(s, first))} finished best in the room</b></p>` : ''}</div>
-      <div class="row">${me_ ? '<button class="btn grow" data-act="card">Share my result</button>' : shareBest(s)}<div class="grow" id="again"></div></div>
+      <div class="row">${me_ ? '<button class="btn grow" data-act="card">Share my result</button>' : shareBest(s)}<div class="grow" id="again"></div></div>${beatBtn(s)}
       ${whyCard(s)}
       <div><h3 style="margin-bottom:8px">Awards</h3><div class="aw">${X.awards(L, col).map(([h, x, d]) => `<div style="${tint(teamInfo(x.p.mode, x.p.team).c1)}"><span class="f">${jersey(x.p, SLOTS.find(z => teamOf(s, x.i).roster[z] === x.p.id))}</span><span class="grow"><small>${h}</small><b>${esc(x.p.name)}</b><span class="dim small">${esc(tName(s, x.i))}. ${d}</span></span></div>`).join('')}</div></div>
       ${h2hHTML(s, t)}<div><h3 style="margin-bottom:8px">How everyone finished</h3>${R.order.map(id => { const i = pl.findIndex(p => p.id === id); return i < 0 ? '' : stand(s, R.rows.find(r => r.id === id), pl[i], `<p><b>${esc(path(s, i))}</b></p>${rivalry(s, i)}`); }).join('')}</div>
@@ -484,10 +484,10 @@
   function paintDone(s) {
     if (!A.final) return; const host = s.host === room.me;
     if (s.daily) return paint('again', '<button class="btn go" style="width:100%" data-act="home">Done</button>');
-    paint('again', room.solo || host ? '<button class="btn go" style="width:100%" data-act="rematch">Rematch</button>' : `<p class="dim">${esc(nameOf(s, s.host))} can start a rematch</p>`);
+    paint('again', room.solo || host ? `<button class="btn go" style="width:100%" data-act="rematch">${s.beat ? 'Try again' : 'Rematch'}</button>` : `<p class="dim">${esc(nameOf(s, s.host))} can start a rematch</p>`);
     const t = [...s.players, ...s.watchers].map(p => [nameOf(s, p.id), s.tally[p.id] || 0]).sort((a, b) => b[1] - a[1]);
     paint('tally', s.game > 1 ? `<h3 style="margin:6px 0 8px">Tonight's score</h3><p>${t.map(x => esc(x[0]) + ' ' + x[1]).join(', ')}</p>` : '');
-    paint('below', room.solo || host ? '<button class="btn line" style="width:100%;margin-top:6px" data-act="lobby">Change settings</button>' : '');
+    paint('below', s.beat ? '' : room.solo || host ? '<button class="btn line" style="width:100%;margin-top:6px" data-act="lobby">Change settings</button>' : '');
   }
   async function badgeCheck() { try { const b = (await Net.rpc('stats_get', { who: null })).badges, old = store.get('badges.' + Net.user.id, null); store.set('badges.' + Net.user.id, b); if (old) b.filter(x => !old.includes(x)).forEach((x, i) => setTimeout(() => { SFX.pick(); toast('New badge: ' + (BADGES[x]?.[0] || x)); }, 700 + i * 1500)); } catch { } }
   /* one small particle loop for everything that flies: confetti falls, bursts pop out from a point */
@@ -525,6 +525,23 @@
     const el = $('#dboard'); if (!el) return; if (off && Net.ready) { el.innerHTML = `<p>${who() && !who().guest ? 'You\'re offline. Your score goes on the leaderboard when you connect again today.' : 'You\'re offline. Connect and sign in today to put your score on the leaderboard.'}</p>`; return; } if (!Net.ready || !Net.user || Net.user.guest) { el.innerHTML = `<p class="dim">${Net.ready ? 'Sign in to put your score on the leaderboard.' : 'The leaderboard switches on once online play is set up.'}</p>`; return; }
     try { const b = await Net.rpc('daily_board', { d: today() }); if (b.streak != null) { store.set('days', { u: Net.user.id, d: today(), n: b.streak }); const l = $('.streak'); if (l) l.innerHTML = mi('fire') + ' ' + streakLine(); } el.innerHTML = `<h3 style="margin-bottom:6px">Today's leaderboard</h3><table>${b.top.map(x => `<tr class="${x.me ? 'me' : ''}"><td>${x.rank}</td><td><b>${esc(x.name)}</b>${x.friend ? ' <span class="dim small">friend</span>' : ''}</td><td class="led">${x.w}-${82 - x.w}</td></tr>`).join('')}</table>`; } catch (e) { el.innerHTML = `<p class="dim">${esc(e.message)}</p>`; }
   }
+
+  /* ---------- beat my team ---------- */
+  const HOME = 'https://its-asta.github.io/run-the-table/', here = () => preview || !/^http/.test(location.protocol) ? HOME : location.origin + location.pathname.replace(/index\.html$/, '');
+  const beatOf = s => s.daily ? null : mine(s) || (room.pass ? bestHuman(s) : null), canBeat = (s, p) => p && !s.settings.dupes && packTeam(p, s.settings.tank);   // the daily stays out of it: a link would let people practise today's spins
+  const beatBtn = s => canBeat(s, beatOf(s)) ? `<button class="btn" data-act="beat">${s.beat ? 'Send it back' : room.pass ? `Challenge a friend with ${esc(beatOf(s).name)}'s spins` : 'Challenge a friend'}</button>` : '';
+  async function shareBeat() {
+    const s = room.s, p = beatOf(s), code = canBeat(s, p); if (!code) return; const f = fixedWins(p, s.settings.mode, s.settings.tank), by = p.tn || (p.name === 'You' ? '' : p.name), url = here() + '?beat=' + code + (by ? '&by=' + encodeURIComponent(by) : '');
+    const text = s.beat ? `I went ${f.w}-${82 - f.w} with your spins, you went ${s.beat.w}-${82 - s.beat.w}. Your turn.` : `My five is good for ${f.w}-${82 - f.w}. Same spins, same coaches. Can you ${s.settings.tank ? 'lose more' : 'beat it'}?`;
+    try { if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) return await navigator.share({ title: 'Run The Table', text, url }); } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text + ' ' + url); toast('Challenge copied. Paste it in your chat.'); } catch { sheet(`<div class="row"><h2 class="grow">Challenge a friend</h2>${icon('x', 'close', 'Close')}</div><p>${esc(text)}</p><input type="text" readonly value="${esc(url)}" aria-label="Challenge link"><p class="dim small">Press and hold the link to copy it.</p>`); }
+  }
+  let dare = null;   // the challenge somebody sent you
+  function beatSheet(code, by) {
+    const t = unpackTeam(code); if (!t) return toast('That challenge link is broken or from an older version', true); dare = { ...t, name: (by || '').replace(/[^\p{L}\p{N} '&._-]/gu, '').trim().slice(0, 20) || 'Your friend' }; const f = fixedWins(t, t.mode, t.tank);
+    sheet(`<div class="row"><h2 class="grow">${esc(dare.name)} challenged you</h2>${icon('x', 'close', 'Close')}</div><div class="champ" style="padding:14px"><span class="led">${f.w}-${82 - f.w}</span></div><p>You get the same five spins${t.sys == null ? '' : ' and the same four coaches'}, in ${MODES[t.mode]} mode. ${t.tank ? 'It\'s tank mode, so the worst record wins.' : 'Draft a better team and beat that record.'} There's no luck in it and no timer. You'll see their five at the end.</p><button class="btn go" data-act="go-beat">Take the challenge</button><button class="btn line" data-act="close">Not now</button>`);
+  }
+  function beatFinal(s) { const [a, b] = s.results.rows, me_ = a.id === room.me, n = esc(s.beat.name); return a.w === b.w ? (me_ ? 'You edge it on rating' : `${n} edges it on rating`) : me_ ? `You beat ${n}` : `${n} still wins`; }
 
   /* ---------- account, friends, profile ---------- */
   const BADGES = { first_win: ['First win', 'Finish top of your room'], ring: ['League champion', 'Win the title in a league with friends'], perfect: ['Ran the table', 'Go 82-0'], seventy: ['70 club', 'Win 70 or more games'], no_stars: ['Role players', 'Win with no All-Stars'], full_house: ['Beat the room', 'Win a full 8-player game'], tank: ['Tank commander', 'Win in tank mode'], winless: ['Rock bottom', 'Go 0-82 in tank mode'], thief: ['Thief', 'Win with a stolen player'], photo: ['Photo finish', 'Win on a tiebreaker'], misfit: ['Against the grain', 'Win with a coach who is wrong for your system'], old_school: ['Old school', 'Win with nobody after the 1980s'], ten_wins: ['Dynasty', 'Win 10 games'], streak7: ['Week straight', 'Play the daily 7 days in a row'], streak30: ['Every single day', 'Play the daily 30 days in a row'] };
@@ -585,9 +602,9 @@
   const ACT = {
     home, close: closeSheet, eye, install, retry: () => run('retry', async () => { await connect(); if (off) toast('Still no connection', true); else { closeSheet(); toast('You\'re back online'); } }),
     pass: passSetup, 'go-pass': () => { keep(); const r = new PassRoom(crewNames(), settings, pbots); r.start(); enter(r); }, cover: () => room.cover(), take: () => { A.open = A.sel = null; SFX.lock(); room.take(); },
-    'crew-add': () => { crew.push(''); crewDone(); $$('#crew input').at(-1)?.focus(); }, 'crew-x': b => { crew.splice(+b.dataset.id, 1); crewDone(); },
+    'crew-add': () => { crew.push({ n: '' }); crewDone(); $$('#crew input').at(-1)?.focus(); }, 'crew-x': b => { crew.splice(+b.dataset.id, 1); crewDone(); },
     resume: () => { const d = savedGame(); closeSheet(); if (d) enter(restore(d)); }, 'no-resume': () => { store.set('local', null); closeSheet(); }, mute(b) { SFX.toggle(); $$('[data-act=mute]').forEach(x => x.outerHTML = soundBtn()); }, help: () => sheet(HELP), more: () => { A.more = !A.more; },
-    'tip-ok': b => { (A.tips ||= {})[b.dataset.k] = 1; retip(); }, 'tip-off': () => { store.set('learned', true); retip(); },
+    beat: () => run('beat', shareBeat), 'go-beat': () => { if (!dare) return; closeSheet(); keep(); enter(new BeatRoom(me(), dare)); },     'tip-ok': b => { (A.tips ||= {})[b.dataset.k] = 1; retip(); }, 'tip-off': () => { store.set('learned', true); retip(); },
     solo: () => { closeSheet(); setup(true); }, 'new-room': () => needUser(() => setup(false)), join: joinSheet, daily: () => run('daily', openDaily), 'go-daily': () => { keep(); startDaily({}); }, friends: () => { A.inviting = false; needUser(() => friends()); },
     account: () => { if (!Net.ready) return preview ? auth('in', null) : notReady(); if (off) return offSheet(); if (!Net.user?.name) return auth('in', null); if (Net.user.guest) return sheet(`<h2>${esc(Net.user.name)}</h2><p>You're playing as a guest. Make an account to add friends and save your stats.</p><button class="btn go" data-act="auth" data-t="up">Create account</button><button class="btn line" data-act="signout">Stop being a guest</button>`); profile(); },
     auth: b => auth(b.dataset.t), signout: () => run('out', async () => { await Net.signOut(); store.set('user', null); closeSheet(); home(); }),
@@ -637,7 +654,8 @@
   window.__last = store.get('room', null); home(); intro(); window.__ready = performance.now();
   (async () => {
     const q = new URLSearchParams(location.search), code = q.get('room'), back = window.__last ?? store.get('room', null), old = savedGame(); ACT.rejoin = () => joinCode(back);
-    if (old && !code) sheet(`<h2>Finish your game?</h2><p>${old.pass ? 'Pass and play with ' + esc(old.s.players.filter(p => p.human).map(p => p.name).join(', ')) : 'Solo vs bots'}${old.s.phase === 'draft' ? `, round ${old.s.round} of 5` : old.s.phase === 'po' ? ', in the playoffs' : ', before the draft'}.</p><button class="btn go" data-act="resume">Keep playing</button><button class="btn line" data-act="no-resume">Drop it</button>`);
+    if (old && !code && !q.get('beat')) sheet(`<h2>Finish your game?</h2><p>${old.pass ? 'Pass and play with ' + esc(old.s.players.filter(p => p.human).map(p => p.name).join(', ')) : 'Solo vs bots'}${old.s.phase === 'draft' ? `, round ${old.s.round} of 5` : old.s.phase === 'po' ? ', in the playoffs' : ', before the draft'}.</p><button class="btn go" data-act="resume">Keep playing</button><button class="btn line" data-act="no-resume">Drop it</button>`);
+    if (q.get('beat') && !code) { beatSheet(q.get('beat'), q.get('by')); if (history.replaceState && !preview) history.replaceState(null, '', location.pathname); connect(); return; }
     await connect(); if (!Net.ready || old && !code) return;
     if (code) joinCode(code); else if (off) return; else if (back && Net.user?.name) sheet(`<h2>Go back to your room?</h2><p>You were in room ${esc(back)}.</p><button class="btn go" data-act="rejoin">Rejoin</button><button class="btn line" data-act="close">No thanks</button>`); else if (Net.user && !Net.user.name) auth('name', null);
   })();
