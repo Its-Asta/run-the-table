@@ -13,9 +13,9 @@
   const top = (title, act = 'home') => `<div class="top">${icon('back', act, 'Back')}<h2>${title}</h2></div>`;
   const toast = (m, bad) => { const d = document.createElement('div'); d.className = 'toast' + (bad ? ' bad' : ''); d.textContent = m; const t = $('#toasts'); while ($$('.toast', t).length > 2) $('.toast', t).remove(); t.append(d); setTimeout(() => d.remove(), 2700); };
   const sheet = html => { over.innerHTML = `<div class="sheet" data-act="close-bg"><div role="dialog" aria-modal="true">${html}</div></div>`; $('.sheet button,.sheet input', over)?.focus({ preventScroll: true }); };
-  const closeSheet = () => { over.innerHTML = ''; };
+  const closeSheet = () => { if (app.hidden) { app.hidden = false; stage(back); } over.innerHTML = ''; };
   let back = 'home';
-  const INK = '#0c1330', on = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 255000; };
+  const INK = '#0c1330', on = h => { const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b > .19 ? INK : '#f5f7ff'; };   // readable text for any team colour
   const colors = t => { const st = document.body.style; if (!t) return ['--t1', '--t2', '--on1'].forEach(k => st.removeProperty(k)); st.setProperty('--t1', t.c1); st.setProperty('--t2', t.c2); st.setProperty('--on1', on(t.c1)); };
   window.RTT.on = on; const tint = c => `--c:${c};--f:${on(c)}`;
   const stage = v => { document.body.dataset.view = v; };   // flies the camera to this screen's spot on the court
