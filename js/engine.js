@@ -20,6 +20,8 @@
   const slotsOf = mask => SLOTS.filter((s, i) => mask >> i & 1);
   const fitsSlot = (id, slot) => !!(P[id].mask >> SLOTS.indexOf(slot) & 1);
   const count = roster => SLOTS.filter(s => roster[s]).length;
+
+  /* Seat a new player. Tries an open spot first, then slides team-mates around. Returns a full lineup or null. */
   function seat(roster, id, wanted) {
     const ids = SLOTS.filter(s => roster[s]).map(s => roster[s]);
     if (wanted) {
@@ -42,9 +44,12 @@
     return null;
   }
   const legal = lineup => { const ids = Object.values(lineup); return Object.keys(lineup).every(s => SLOTS.includes(s) && P[lineup[s]] && fitsSlot(lineup[s], s)) && new Set(ids).size === ids.length; };
+
+  /* Playstyles: how the five fit together. The same list lives in rtt.style() in setup.sql. */
   const FIT = {
     nba: { ast: 7, reb: 10, blk: 2, stl: 1.8, pts: 25, pass: 5, big: 6, small: 78 }, col: { ast: 5, reb: 8, blk: 1.8, stl: 1.8, pts: 20, pass: 3.5, big: 4, small: 77 }
   };
+  FIT.star = FIT.nba;
   const BIG = 83;
   const feet = h => Math.floor(h / 12) + "'" + Math.round(h % 12) + '"';
   const STYLES = [
@@ -67,6 +72,9 @@
   const small = (t, f) => t.reduce((a, p) => a + p.tall, 0) <= f.small * 5;
   const notesFor = (ids, mode, sys) => { const t = ids.map(i => P[i]), f = FIT[mode], skip = sys == null ? [] : SYSTEMS[sys].skip; return STYLES.filter(s => !skip.includes(s.n) && s.ok(t, f, mode)).map(s => [s.v, s.n, s.d(f)]); };
   const SHIFT = { nba: 0.5, star: 4, col: 1.5 }; // All-Star pools are stacked, so they need a stronger team for the same record
+  /* ---------- systems and coaches ---------- */
+  /* Each system asks for three things. v(team) is what you have, n is what you need. College numbers come second.
+     The same list lives in rtt.asks() in setup.sql. */
   const sum = (t, k) => t.reduce((a, p) => a + p[k], 0), most = (t, k) => t.reduce((a, p) => Math.max(a, p[k]), 0);
   const shooters = { w: 'shooters', v: x => x.t.filter(p => p.shoot).length };
   const ask = (n, c, w, v) => ({ n, c, w, v });
@@ -87,6 +95,7 @@
   }
   const askText = a => a.tall ? feet(a.need) + ' average height' : a.w.startsWith('a shooter') ? 'A' + a.w.slice(1) : a.need + '+ ' + a.w;
   const COACH = {}; (window.RTT_COACHES || []).forEach(c => COACH[c[0]] = { id: c[0], mode: c[1], name: c[2], eras: c[3], known: Object.entries(c[4]).map(([k, v]) => [['S7', 'PS', 'MO', 'TR', 'PO', 'GG', 'RP', 'ST'].indexOf(k), v]).sort((a, b) => b[1] - a[1]), rate: c[5] });
+  Object.values(COACH).forEach(c => c.prime = c.known[0][0]);
   const coachMode = m => m === 'col' ? 'col' : 'nba';
   const r1 = x => Math.sign(x) * Math.round(Math.abs(x) * 10 + 1e-7) / 10;
   const coachBoost = q => r1(Math.max(-5, Math.min(4, (q - 62) / 8.5)));               // 62 out of 100 is neutral
@@ -106,11 +115,13 @@
     const notes = [...planNotes(ids, plan), ...notesFor(ids, mode, plan?.sys)], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
     return { avg, s: avg + notes.reduce((a, n) => a + n[0], 0), notes };
   }
+  // coaches lift most teams, so the bar moves up with them (and down in tank mode, where everyone hires the wrong man)
   const coachShift = x => !x.coach ? 0 : x.tank ? -10 : { nba: 4, star: 4.5, col: 3 }[x.mode];
   const winP = (s, mode, shift = 0) => {
     s -= SHIFT[mode] + shift; const hi = Math.max(0, s - 92), lo = Math.max(0, 78 - s);
     return 1 / (1 + Math.exp(-(0.1 * (s - 83.5) + (shift > 0 ? 0.03 : 0.072) * hi * hi - 0.009 * lo * lo)));
   };
+  /* luck: real = every game is a coin flip weighted by rating, low = half the swing, none = exactly the expected record */
   const expected = (s, mode, shift) => 82 * winP(s, mode, shift);
   function season(s, mode, luck, shift, rnd = Math.random) {
     const p = winP(s, mode, shift); let w = 0; for (let i = 0; i < 82; i++) if (rnd() < p) w++;
@@ -128,7 +139,9 @@
     const aw = luck === 'none' && a.s !== b.s ? a.s > b.s : rnd() < 1 / (1 + Math.exp(-(a.s - b.s) / (luck === 'low' ? 3 : 6))), hi = 100 + Math.floor(rnd() * 28), lo = hi - 1 - Math.floor(rnd() * 12);
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
+
   const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true };
+  /* four random coaches from one era */
   function coachRoll(mode, taken, eras, not) {
     const free = e => Object.values(COACH).filter(c => c.mode === coachMode(mode) && c.eras.includes(e) && !taken.has(c.id));
     let list = (eras.length ? eras : erasFor(mode)).filter(e => e !== not && free(e).length >= 4); if (!list.length) list = erasFor(mode).filter(e => free(e).length >= 4);
@@ -144,6 +157,7 @@
     Chaos: { ban: true, steal: true, respins: -1 },
     Tank: { tank: true }
   };
+
   const hash = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1000003; return h; };
   const DAILY_MODES = ['nba', 'col', 'star', 'nba', 'col', 'nba', 'star'];
   function daily(day) { // must match rtt.daily() in setup.sql
@@ -157,6 +171,9 @@
     const used = {}, four = []; for (const c of all.filter(c => c.eras.includes(era)).sort(by)) { if (used[c.prime] || four.length === 4) continue; used[c.prime] = 1; four.push(c.id); }
     return { day, mode, spins: out, coaches: { e: era, c: four } };
   }
+
+  /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 ----------
+     Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
   const TEAMS = 16, DAYS = 82;
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
   const edge = (s, mode, shift) => { const p = winP(s, mode, shift); return Math.log(p / (1 - p)); };            // difference between two edges = log-odds of the game
@@ -192,6 +209,8 @@
     const h = t.w.map((w, i) => t.w.reduce((a, v, j) => a + (j !== i && v === w ? t.vs[i][j] - t.vs[j][i] : 0), 0)); return t.w.map((_, i) => i).sort((a, b) => t.w[b] - t.w[a] || h[b] - h[a] || e[b] - e[a] || a - b);
   }
   const reached = (lg, i) => { const k = lg.po.reduce((a, m, n) => m.a === i || m.b === i ? n : a, -1); if (k < 0) return 0; const m = lg.po[k], won = (m.g.at(-1) === '1') === (m.a === i); return k < 4 ? 1 : k < 6 ? 2 : won ? 4 : 3; }; // 0 missed, 1 first round, 2 semifinals, 3 final, 4 champion
+
+  /* ---------- Solo room: same state shape as the online one ---------- */
   const BOTS = ['Coach Clipboard', 'Captain Airball', 'Bricklayer', 'Sixth Man Sam', 'Buzzer Betty', 'Glass Cleaner', 'Heat Check', 'Full Court Fred', 'Dime Dropper', 'Bench Mob'];
   const rand = n => Math.floor(Math.random() * n), pickOne = a => a[rand(a.length)];
   class LocalRoom {
@@ -346,6 +365,7 @@
       this.pick(o[0][1], seat(p.roster, o[0][1]), p.id);
     }
   }
+  /* Daily challenge: same five spins for everyone, no timer, no respins */
   class DailyRoom extends LocalRoom {
     constructor(me, day, saved, submit) {
       const d = daily(day); super(me, { mode: d.mode, respins: 0, timer: 0, league: false }, 0);
