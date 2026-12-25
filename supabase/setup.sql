@@ -207,6 +207,13 @@ begin
   if n<=0 then return 0; end if; insert into rtt.earned(user_id,day,src,n) values(u,d,src,0) on conflict do nothing; select e.n into old from rtt.earned e where e.user_id=u and e.day=d and e.src=pay.src for update;
   k:=least(n,greatest(0,cap-old)); if k>0 then update rtt.earned e set n=e.n+k where e.user_id=u and e.day=d and e.src=pay.src; update public.profiles set coins=coins+k where id=u; end if; return k;
 end $$;
+-- How two people have done against each other: aw and bw = how often each finished ahead, h = who holds the belt (whoever was ahead last time), n = how many in a row
+create or replace function rtt.rival(a uuid, b uuid) returns jsonb language sql stable as $$
+  with g as (select x.place<y.place aw,row_number() over (order by x.at desc,x.gid) n from public.results x join public.results y on y.gid=x.gid and y.user_id=b where x.user_id=a and x.place<>y.place), l as (select aw from g where n=1)
+  select case when count(*)>0 then jsonb_build_object('a',a,'b',b,'aw',count(*) filter (where aw),'bw',count(*) filter (where not aw),'h',case when (select aw from l) then a else b end,'n',coalesce(min(n) filter (where aw<>(select aw from l)),count(*)+1)-1) end from g $$;
+create or replace function rtt.rivals(st jsonb) returns jsonb language sql stable as $$   -- every pair in the room that has history. Guests don't have any
+  with u as (select (p->>'id')::uuid id,o from jsonb_array_elements(coalesce(st->'results'->'lg'->'pl',st->'players')) with ordinality z(p,o) join public.profiles f on f.id=(p->>'id')::uuid and not f.guest)
+  select coalesce(jsonb_agg(r),'[]') from (select rtt.rival(x.id,y.id) r from u x join u y on x.o<y.o) q where r is not null $$;
 create or replace function rtt.record(st jsonb) returns jsonb language plpgsql as $$
 declare g uuid:=gen_random_uuid(); r jsonb; p jsonb; u uuid; pl int; n int:=jsonb_array_length(coalesce(st->'results'->'lg'->'pl',st->'players')); tank boolean:=(st->'settings'->>'tank')::boolean; m text:=st->'settings'->>'mode'; w int; ids int[]; champ boolean; tied boolean; bk jsonb:='{}'; pay int;
 begin
@@ -603,7 +610,7 @@ begin
   st:=(st-'po')||jsonb_build_object('phase','done','deadline',null,'tally',(st->'tally')||jsonb_build_object(champ,coalesce((st->'tally'->>champ)::int,0)+1),
     'results',(st->'results')||jsonb_build_object('rows',rws,'ties','[]'::jsonb,'champ',champ,'order',(select jsonb_agg(y->'id' order by o) from jsonb_array_elements(rws) with ordinality u(y,o)))
       ||case when gp='{}'::jsonb then '{}'::jsonb else jsonb_build_object('gp',gp,'gw',(select coalesce(jsonb_agg(key),'[]') from jsonb_each(gp) where (value->>'p')::int>=5 and (value->>'p')::int=(select max((value->>'p')::int) from jsonb_each(gp)))) end);
-  return jsonb_set(st,'{results,bk}',rtt.record(st));
+  st:=jsonb_set(st,'{results,bk}',rtt.record(st)); return jsonb_set(st,'{results,riv}',rtt.rivals(st));
 end $$;
 create or replace function rtt.finish(st jsonb) returns jsonb language plpgsql volatile as $$
 declare tank boolean:=(st->'settings'->>'tank')::boolean; sg int:=case when tank then -1 else 1 end; m text:=st->'settings'->>'mode';
@@ -635,7 +642,7 @@ begin
     'tally',(st->'tally')||jsonb_build_object(champ,coalesce((st->'tally'->>champ)::int,0)+1),
     'results',jsonb_build_object('at',rtt.ms()+1500,'rows',rws,'ties',ties,'champ',champ,
       'order',jsonb_build_array(champ)||(select coalesce(jsonb_agg(x->>'id' order by o),'[]') from jsonb_array_elements(rws) with ordinality q(x,o) where x->>'id'<>champ)));
-  return jsonb_set(st,'{results,bk}',rtt.record(st));
+  st:=jsonb_set(st,'{results,bk}',rtt.record(st)); return jsonb_set(st,'{results,riv}',rtt.rivals(st));
 end $$;
 create or replace function rtt.next(st jsonb, done text) returns jsonb language plpgsql volatile as $$
 declare o text[]:=array['start','ban','system','coach','staff']; k text; i int;
@@ -795,7 +802,7 @@ begin
   if st->>'phase'='lobby' and jsonb_array_length(st->'players')<8 then st:=jsonb_set(st,'{players}',(st->'players')||jsonb_build_array(me));
   elsif jsonb_array_length(st->'watchers')<12 then st:=jsonb_set(st,'{watchers}',(st->'watchers')||jsonb_build_array(me));
   else perform rtt.fail('That room is full'); end if;
-  return rtt.save(rid,st)||jsonb_build_object('id',rid);
+  if st->>'phase'='lobby' then st:=st||jsonb_build_object('riv',rtt.rivals(st-'results')); end if; return rtt.save(rid,st)||jsonb_build_object('id',rid);
 end $$;
 create or replace function rtt.drop_player(rid uuid, st jsonb, u text) returns jsonb language plpgsql volatile as $$
 begin
@@ -818,7 +825,7 @@ declare st jsonb:=rtt.lock(rid);
 begin perform rtt.host(st); if st->>'phase'<>'lobby' then perform rtt.fail('Finish this game first'); end if; return rtt.save(rid,jsonb_set(st,'{settings}',rtt.clean((st->'settings')||settings))); end $$;
 create or replace function public.room_lobby(rid uuid) returns jsonb language plpgsql security definer set search_path='' as $$
 declare st jsonb:=rtt.lock(rid);
-begin perform rtt.host(st); if st->>'phase'<>'done' then perform rtt.fail('Finish this game first'); end if; return rtt.save(rid,rtt.promote(st)||'{"phase":"lobby"}'); end $$;
+begin perform rtt.host(st); if st->>'phase'<>'done' then perform rtt.fail('Finish this game first'); end if; st:=rtt.promote(st)||'{"phase":"lobby"}'; return rtt.save(rid,st||jsonb_build_object('riv',rtt.rivals(st-'results'))); end $$;
 create or replace function public.room_start(rid uuid) returns jsonb language plpgsql security definer set search_path='' as $$
 declare st jsonb:=rtt.lock(rid); i int; r jsonb; gw jsonb:=coalesce(st->'results'->'gw','[]');
 begin
@@ -831,7 +838,7 @@ begin
   for i in 0..jsonb_array_length(st->'players')-1 loop
     st:=jsonb_set(st,array['players',i::text],((st->'players'->i)-'ban'-'sys'-'coach'-'staff'-'r0'-'fm'-'hot')||jsonb_build_object('cs',null,'rc',r,'as',null,'ra',r,'roster','{}'::jsonb,'picks','[]'::jsonb,'spin',null,'rt',r,'re',r,'steal',st->'settings'->'steal','xr',case when gw ? (st->'players'->i->>'id') and (r#>>'{}')::int>=0 then 1 else 0 end));
   end loop;
-  st:=rtt.next(st,'start');
+  st:=rtt.next(st||jsonb_build_object('riv',rtt.rivals(st)),'start');
   return rtt.save(rid,st);
 end $$;
 create or replace function public.room_ban(rid uuid, pid int) returns jsonb language plpgsql security definer set search_path='' as $$
@@ -1116,7 +1123,7 @@ declare u uuid:=rtt.me(); begin if not exists(select 1 from public.profiles wher
 create or replace function public.friends_list() returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=rtt.real_me();
 begin return (select jsonb_build_object(
-  'friends',coalesce(jsonb_agg(jsonb_build_object('id',p.id,'name',p.username,'online',p.last_seen>now()-interval '70 seconds') order by p.last_seen desc) filter (where f.ok),'[]'),
+  'friends',coalesce(jsonb_agg(jsonb_build_object('id',p.id,'name',p.username,'online',p.last_seen>now()-interval '70 seconds','riv',case when f.ok then rtt.rival(u,p.id) end) order by p.last_seen desc) filter (where f.ok),'[]'),
   'incoming',coalesce(jsonb_agg(jsonb_build_object('id',p.id,'name',p.username) order by f.at) filter (where not f.ok and f.asked_by<>u),'[]'),
   'sent',coalesce(jsonb_agg(jsonb_build_object('id',p.id,'name',p.username) order by f.at) filter (where not f.ok and f.asked_by=u),'[]'),
   'blocked',(select coalesce(jsonb_agg(jsonb_build_object('id',q.id,'name',q.username)),'[]') from public.blocks b join public.profiles q on q.id=b.who where b.by_id=u))
@@ -1174,9 +1181,8 @@ begin
       'fav',(select jsonb_build_object('id',min(i),'n',count(*)) from public.results r, unnest(r.ids) i join rtt.pool p on p.id=i where r.user_id=t group by p.person order by count(*) desc limit 1),
       'badges',(select coalesce(jsonb_agg(badge order by at),'[]') from public.badges where user_id=t),
       'versus',(select coalesce(jsonb_agg(z order by (z->>'w')::int+(z->>'l')::int desc),'[]') from (
-        select jsonb_build_object('name',pr.username,'w',count(*) filter (where x.place<y.place),'l',count(*) filter (where x.place>y.place)) z
-        from public.results x join public.results y on y.gid=x.gid and y.user_id<>t join public.profiles pr on pr.id=y.user_id
-        where x.user_id=t and rtt.friends(t,y.user_id) group by pr.id,pr.username) q));
+        select jsonb_build_object('name',pr.username,'w',(r->>'aw')::int,'l',(r->>'bw')::int,'belt',r->>'h'=t::text,'n',(r->>'n')::int) z
+        from public.friendships f join public.profiles pr on pr.id=case when f.a=t then f.b else f.a end, lateral (select rtt.rival(t,pr.id) r) q where f.ok and t in (f.a,f.b) and r is not null) q));
 end $$;
 
 -- Every team that won you a title in a league with other people, newest first

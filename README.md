@@ -243,6 +243,9 @@ It's part of a season, and it's also a game of its own from the home screen: a r
 
 Online, everyone shoots at the same time and sees the others' scores live. The shots happen on the phones, so the database takes their word for the score, as long as the numbers are possible. That's also why it pays little.
 
+## The belt
+
+Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
 ## Buckets and the shop
 
 Buckets only buy looks: balls, mascot outfits, jerseys, floors and win celebrations. Nothing in the shop changes a game.
