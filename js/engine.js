@@ -153,6 +153,7 @@
   }
 
   const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true };
+  const tradeOn = x => !!(x.trade && x.league && !x.tank), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || x.trade));
   /* four random coaches from one era */
   function coachRoll(mode, taken, eras, not) {
     const free = e => Object.values(COACH).filter(c => c.mode === coachMode(mode) && c.eras.includes(e) && !taken.has(c.id));
@@ -187,7 +188,7 @@
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
-  const TEAMS = 16, DAYS = 82, TIME = { race: 15000, gap: 1400, po: 6500 };   // how long the season and each playoff round take on screen. Same as in setup.sql
+  const TEAMS = 16, DAYS = 82, HALF = 41, TIME = { race: 15000, gap: 1400, po: 6500 };   // how long the season and each playoff round take on screen. Same as in setup.sql
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
   const edge = (s, mode, shift) => { const p = winP(s, mode, shift); return Math.log(p / (1 - p)); };            // difference between two edges = log-odds of the game
   const beat = (a, b) => 1 / (1 + Math.exp(b - a));
@@ -209,37 +210,76 @@
     if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(4); }
     if (luck === 'low') p = 1 / (1 + Math.pow((1 - p) / p, 1.5)); let g = '', a = 0, b = 0; while (a < 4 && b < 4) { if (Math.random() < p) { a++; g += '1'; } else { b++; g += '0'; } } return g;
   }
-  function playSeason(e, luck, adv = () => 0) { // 82 games each. adv(a, b) = the matchup edge between two teams
-    const odds = (a, b) => beat(e[a] - e[b] + adv(a, b), 0);
-    const left = {}, games = {}; for (let d = 0; d < DAYS; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a; games[q] = (games[q] || 0) + 1; }
+  function playDays(odds, luck, from, to) { // games from one day up to another. odds(a, b) = the chance that team a beats team b
+    const left = {}, games = {}; for (let d = from; d < to; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a; games[q] = (games[q] || 0) + 1; }
     for (const q in games) left[q] = [pairWins(odds(q >> 4, q & 15), games[q], luck), games[q]];
-    let days = ''; for (let d = 0; d < DAYS; d++) { let x = 0; for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a, l = left[q], lo = Math.random() < l[0] / l[1]; l[1]--; if (lo) l[0]--; if (lo === (a < b)) x |= 1 << k; } days += x.toString(16).padStart(2, '0'); }
-    return { days, seeds: rank(table(days), e), po: [] };
+    let days = ''; for (let d = from; d < to; d++) { let x = 0; for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a, l = left[q], lo = Math.random() < l[0] / l[1]; l[1]--; if (lo) l[0]--; if (lo === (a < b)) x |= 1 << k; } days += x.toString(16).padStart(2, '0'); } return days;
+  }
+  function playSeason(e, luck, adv = () => 0) { // 82 games each. adv(a, b) = the matchup edge between two teams
+    const days = playDays((a, b) => beat(e[a] - e[b] + adv(a, b), 0), luck, 0, DAYS); return { days, seeds: rank(table(days), e), po: [] };
   }
   const won = m => m.g.at(-1) === '1' ? m.a : m.b;
   function pairs(lg, r) { // who plays who in playoff round 0, 1 or 2, better seed first
     const sd = lg.seeds, w = lg.po.map(won), hi = (a, b) => sd.indexOf(a) < sd.indexOf(b) ? [a, b] : [b, a];
     return r === 0 ? [[0, 7], [3, 4], [1, 6], [2, 5]].map(([a, b]) => [sd[a], sd[b]]) : r === 1 ? [hi(w[0], w[1]), hi(w[2], w[3])] : [hi(w[4], w[5])];
   }
-  /* Playoff moves. Before a series each person makes one: 0 play it straight, 1 double their star, 2 slow it down, 10+n switch to system n.
-     Same numbers as rtt.series_odds() in setup.sql. */
-  const SWITCH = 1.5, SLOW = .7;   // new plays cost 1.5 rating points. A slow game has fewer possessions, so the favorite's edge shrinks to 70%
+  /* ---------- assistant coaches ----------
+     Before every playoff game the other team has something going on: 0 they're ready for tricks, 1 their star is forcing it, 2 they want to
+     run, 3 they're tired. The matching move (same number) pays off, any other trick backfires. Only assistants can see it, and a man who knows
+     their system 80 out of 100 is right 80% of the time. At the trade deadline it's the same with a player's health: 0 hurt, 1 fine, 2 about to get hot.
+     What they say comes from the season's own number (lg.z), so every phone and the database agree on it. What was really going on is
+     only decided once the game is played, with the odds their advice left. So there's no answer to find in the data. */
+  const READ = .7, WRONG = .45, FORM = [-3, 0, 1.5], SWAPS = 2;
+  const mix = t => { let x = hash(t); for (const c of [12345, 678901]) x = (x * x + c) % 1000003; return x / 1000003; };
+  const sure = q => Math.max(.35, Math.min(.97, q / 100));
+  function hear(z, key, c, q, n) { const t = Math.floor(n * mix(z + key)); return mix(z + key + '.' + c) < sure(q) ? t : (t + 1 + Math.floor((n - 1) * mix(z + key + '.' + c + 'x'))) % n; }   // one man's opinion
+  const lean = (z, key, who, n) => { const w = Array.from({ length: n }, (_, o) => who.reduce((a, [c, q]) => a * (hear(z, key, c, q, n) === o ? sure(q) : (1 - sure(q)) / (n - 1)), 1)), t = w.reduce((a, x) => a + x, 0); return w.map(x => x / t); };   // everyone's opinion together
+  const draw = w => { let r = Math.random(); for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return i; return w.length - 1; };
+  const advisers = (t, sys) => sys == null ? [] : (t.staff?.length ? t.staff : t.coach ? [t.coach] : []).map(c => [c, COACH[c].rate[sys]]);   // teams without assistants ask their head coach
+  const gameKey = (r, g, i) => `.g${r}.${g}.${i}`, manKey = (id, i) => `.p${id}.${i}`;
+  const gain = (m, o) => m === 0 || m > 9 ? 0 : m === o ? READ : -WRONG;   // playing it straight is never wrong, it just wins you nothing extra
+
+  /* ---------- playoff games ----------
+     Moves: 0 play it straight, 1 double their star, 2 slow it down, 3 push the pace, 10+n switch to system n for a game. Same numbers as in setup.sql. */
+  const SWITCH = 1.5, SLOW = .7, PUSH = 1.2;   // new plays cost 1.5 rating points. Fewer possessions shrink the favorite's edge to 70%, more of them grow it to 120%
   const inLg = (lg, i) => i < lg.pl.length ? lg.pl[i] : lg.ai[i - lg.pl.length];
   function star(roster, col) { // how much doubling a team's top scorer takes away: a lot from a one-man team, less than nothing if he's surrounded by shooters
     const t = Object.values(roster).map(i => P[i]).sort((a, b) => b.pts - a.pts || a.id - b.id), sh = t.slice(1).filter(p => p.shoot).length, gap = t[0].pts - t[1].pts;
     return { p: t[0], next: t[1], sh, v: r1(Math.min(4.5, gap * (col ? .45 : .35)) - [0, .5, 1.2, 2.4, 3.8][sh]) };
   }
-  function seriesOdds(lg, a, b, ma, mb, set) { // log-odds of team a winning one game against team b
-    const col = set.mode === 'col', sh = coachShift(set), side = (i, mv) => { const t = inLg(lg, i); return mv < 10 ? { t, s: lg.s[i] } : { t: { ...t, sys: mv - 10 }, s: +strength(Object.values(t.roster), set.mode, { ...t, sys: mv - 10 }).s.toFixed(2) - SWITCH }; }, A = side(a, ma), B = side(b, mb);
+  function seriesOdds(lg, a, b, ma, mb, set) { // log-odds of team a winning one game against team b, before anyone's read on the night
+    const col = set.mode === 'col', sh = coachShift(set), side = (i, mv) => { const t = inLg(lg, i); return mv < 10 ? { t, s: lg.s[i] } : { t: { ...t, sys: mv - 10 }, s: +strength(Object.values(t.roster), set.mode, { ...t, sys: mv - 10 }).s.toFixed(2) - SWITCH }; }, A = side(a, ma), B = side(b, mb), pace = m => m === 2 ? SLOW : m === 3 ? PUSH : 1;
     if (ma === 1) B.s -= star(B.t.roster, col).v; if (mb === 1) A.s -= star(A.t.roster, col).v;
-    return (edge(A.s, set.mode, sh) - edge(B.s, set.mode, sh) + matchup(A.t, B.t, set.mode)) * PLAYOFFS * (ma === 2 || mb === 2 ? SLOW : 1);
+    return (edge(A.s, set.mode, sh) - edge(B.s, set.mode, sh) + matchup(A.t, B.t, set.mode)) * PLAYOFFS * pace(ma) * pace(mb);
   }
-  const bestMove = (lg, a, b, set) => [0, 1, 2].map(m => [seriesOdds(lg, a, b, m, 0, set) - (m ? .05 : 0), m]).sort((x, y) => y[0] - x[0] || x[1] - y[1])[0][1];
-  function playRound(lg, r, set, moves = null) { // moves = { team: move } for the people in it. The teams they face get a move of their own half the time
-    const ai = (i, j) => moves && !(i in moves) && j in moves && (set.luck === 'none' || Math.random() < .5) ? bestMove(lg, i, j, set) : 0;
-    lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => { const ma = moves?.[a] ?? ai(a, b), mb = moves?.[b] ?? ai(b, a), m = { a, b, g: series(beat(seriesOdds(lg, a, b, ma, mb, set), 0), set.luck) }; return ma || mb ? { ...m, m: [ma, mb] } : m; })];
+  const gameLean = (lg, i, j, r, g) => lean(lg.z, gameKey(r, g, i), advisers(inLg(lg, i), inLg(lg, j).sys), 4);   // what's going on with team j tonight, going by team i's coaches
+  function staffMove(lg, i, j, set, r, g, ride) { // the best move going by what a team's coaches say. ride = for people who let their staff run the series: they get exactly what the staff told them
+    const w = staffOn(set) ? gameLean(lg, i, j, r, g) : []; let top = -1e9, out = 0;
+    for (const m of [0, 1, 2, 3]) { const v = ride && w.length ? w[m] : seriesOdds(lg, i, j, m, 0, set) - (m ? .05 : 0) + w.reduce((a, p, o) => a + p * gain(m, o), 0); if (v > top + 1e-9) { top = v; out = m; } } return out;
   }
-  function table(days, upto = DAYS) { // wins, losses and head-to-heads after so many days
+  const FIRST = [0, 4, 6, 7], over = m => { const a = m.g.split('1').length - 1; return a > 3 || m.g.length - a > 3; }, roundOf = (lg, r) => lg.po.slice(FIRST[r], FIRST[r + 1]);
+  const roundsDone = lg => [0, 1, 2].filter(r => lg.po.length >= FIRST[r + 1] && roundOf(lg, r).every(over)).length;
+  function openRound(lg, r, set, live = () => false) { // series with nobody from the room in them are played straight away
+    lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => live(a) || live(b) ? { a, b, g: '', x: [] } : { a, b, g: series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck) })];
+  }
+  const oneGame = (x, luck) => luck === 'none' ? x >= 0 : Math.random() < beat(x * (luck === 'low' ? 1.5 : 1), 0);
+  function playGame(lg, r, set, mv) { // the next game in every series that's still going. mv = {team: move} for the people. x keeps both moves and what was going on with the other team
+    const rd = staffOn(set), g = lg.pl.length; lg.po = lg.po.map((m, k) => {
+      if (k < FIRST[r] || over(m)) return m; const n = m.g.length, call = (i, j) => i in mv ? mv[i] : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n) : 0;
+      const ma = call(m.a, m.b), mb = call(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, x = seriesOdds(lg, m.a, m.b, ma, mb, set) + (rd ? gain(ma, oa) - gain(mb, ob) : 0);
+      return { ...m, g: m.g + (oneGame(x, set.luck) ? '1' : '0'), x: [...m.x, [ma, mb, oa, ob]] };
+    });
+  }
+  function calls(lg, i, c, upto = 9) { // how often assistant c has been right in team i's playoff games: [right, all]
+    const out = [0, 0]; lg.po.forEach((m, k) => { const s = m.a === i ? 0 : m.b === i ? 1 : -1; if (s < 0 || !m.x) return; const r = k < 4 ? 0 : k < 6 ? 1 : 2, q = COACH[c].rate[inLg(lg, s ? m.a : m.b).sys]; m.x.slice(0, upto).forEach((x, g) => { if (x[2 + s] < 0) return; out[1]++; if (hear(lg.z, gameKey(r, g, i), c, q, 4) === x[2 + s]) out[0]++; }); }); return out;
+  }
+  function swapIn(ro, out, inn) { // the lineup after trading one man for another, or null if it doesn't work
+    const at = SLOTS.find(s => ro[s] === out), rest = { ...ro }; if (!at) return null; delete rest[at]; const ids = SLOTS.filter(s => rest[s]).map(s => rest[s]); if (ids.some(i => P[i].person === P[inn].person)) return null;
+    return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
+  }
+  const rateOf = (t, mode) => +strength(Object.values(t.roster), mode, t).s.toFixed(2);
+  const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
+  function table(days, upto = days.length / 2) { // wins, losses and head-to-heads after so many days
     const w = Array(TEAMS).fill(0), vs = Array.from({ length: TEAMS }, () => Array(TEAMS).fill(0));
     for (let d = 0; d < upto; d++) { const x = parseInt(days.substr(d * 2, 2), 16); for (let k = 0; k < 8; k++) { const m = match(d, k), a = x >> k & 1 ? m[0] : m[1], b = x >> k & 1 ? m[1] : m[0]; w[a]++; vs[a][b]++; } }
     return { w, vs };
@@ -362,27 +402,63 @@
       const champ = top[0].id, order = [champ, ...rows.map(r => r.id).filter(i => i !== champ)];
       s.results = { at: this.now() + 1200, rows, ties, champ, order }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
-    finishLeague() { // the regular season. If somebody in the room made the playoffs, they play them round by round
+    finishLeague() { // the regular season, up to the trade deadline if there is one
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach }) => ({ id, name, tn, tc, bot, human, roster, sys, coach }));
-      const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai];
-      const rate = all.map(p => +strength(Object.values(p.roster), set.mode, p).s.toFixed(2)), e = rate.map(x => edge(x, set.mode, sh)), lg = { ...playSeason(e, set.luck, (a, b) => matchup(all[a], all[b], set.mode)), s: rate, ai, pl, mx: 1 };
-      s.results = { at: this.now() + 1200, lg }; s.deadline = null;
-      if (set.moves !== false && this.alive(0).length) { s.phase = 'po'; s.po = { r: 0, mv: {}, at: s.results.at + TIME.race + TIME.gap }; lg.rt = []; s.deadline = this.poDl(s.po.at); } else this.endLeague();
+      const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
+      const lg = { z: rand(1e6), days: playDays(this.odds(all, rate), set.luck, 0, tradeOn(set) ? HALF : DAYS), s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
+      if (!tradeOn(set)) return this.playoffs(at + TIME.race + TIME.gap);
     }
-    alive(r) { const lg = this.s.results.lg, l = lg.pl; return pairs(lg, r).flat().filter(i => i < l.length && !l[i].bot && this.p(l[i].id)).sort((a, b) => a - b).map(i => l[i].id); }   // the people still in it
-    owes(id) { const s = this.s; return s.phase === 'po' && !(id in s.po.mv) && this.alive(s.po.r).includes(id); }
-    poDl(at) { const t = this.s.settings.timer; return t ? at + Math.max(30, t) * 1000 : null; }
-    async move(mv, uid = this.me) {
-      const s = this.s; if (!this.owes(uid)) return; if (![0, 1, 2].includes(mv) && !(mv >= 10 && mv < 18 && this.p(uid).sys != null)) throw Error('Pick one of the moves');
-      s.po = { ...s.po, mv: { ...s.po.mv, [uid]: mv } }; if (!this.alive(s.po.r).some(i => !(i in s.po.mv))) this.round2(); this.emit();
+    odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); return (a, b) => beat(e[a] - e[b] + matchup(all[a], all[b], set.mode), 0); }
+    trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
+    /* trade deadline: who = the other person, k = which offer or question, x = the man you send, y = the man you get */
+    async trade(act, { k, who, x, y } = {}, uid = this.me) {
+      const s = this.s; if (s.phase !== 'trade') return; const tr = s.tr = { ...s.tr, ask: [...s.tr.ask], done: { ...s.tr.done }, n: { ...s.tr.n } }, lg = s.results.lg, at = id => lg.pl.findIndex(p => p.id === id), i = at(uid), left = id => SWAPS - (tr.n[id] || 0);
+      if (act === 'done') tr.done[uid] = 1;
+      else if (act === 'deal') { const o = tr.of[uid]?.[k]; if (!o) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!this.swap(i, o.j, o.x, o.y)) throw Error('That deal is gone'); }
+      else if (act === 'ask') {
+        const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y), b = swapIn(lg.pl[j].roster, y, x); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
+        tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (this.likes(j, i, y, x) < .3) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
+      } else if (act === 'yes' || act === 'no') {
+        const q = tr.ask.find(q => q.id === k && (q.t === uid || act === 'no' && q.f === uid)); if (!q) throw Error('That offer is gone'); tr.ask = tr.ask.filter(z => z !== q);
+        if (act === 'no') { if (q.t === uid) this.log('nodeal', uid, q.y, q.f); } else if (!left(uid) || !left(q.f) || !this.swap(at(q.f), i, q.x, q.y)) throw Error('That deal is gone');
+      }
+      this.tradeDone(); this.emit();
     }
-    round2() { // everyone still in it has made a move, so play the round
-      const s = this.s, lg = s.results.lg = { ...s.results.lg }, mv = {}; let r = s.po.r; lg.pl.forEach((p, i) => { if (p.id in s.po.mv) mv[i] = s.po.mv[p.id]; });
-      playRound(lg, r, s.settings, mv); const at = this.now() + 300; lg.rt = [...lg.rt, at]; r++;
-      if (r < 3 && this.alive(r).length) { s.po = { r, mv: {}, at: at + TIME.po }; s.deadline = this.poDl(s.po.at); } else this.endLeague();
+    likes(i, j, x, y) { const lg = this.s.results.lg, t = inLg(lg, i), ro = swapIn(t.roster, x, y); return ro ? rateOf({ ...t, roster: ro }, this.s.settings.mode) - rateOf(t, this.s.settings.mode) + (staffOn(this.s.settings) ? manLean(lg, i, j, y).reduce((a, p, k) => a + p * FORM[k], 0) : 0) : -9; }   // how much a team wants to send x for y
+    swap(i, j, x, y) { // team i sends x to team j and gets y
+      const s = this.s, lg = s.results.lg, A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y), b = swapIn(B.roster, y, x), n = lg.pl.length; if (!a || !b) return false;
+      const put = (k, ro) => { const t = inLg(lg, k), q = { ...t, r0: t.r0 || t.roster, roster: ro }; if (k < n) { lg.pl = lg.pl.map((z, h) => h === k ? q : z); const p = this.p(q.id); if (p) { p.r0 = q.r0; p.roster = ro; } s.tr.n[q.id] = (s.tr.n[q.id] || 0) + 1; } else lg.ai = lg.ai.map((z, h) => h === k - n ? q : z); };
+      put(i, a); put(j, b); lg.tr = [...(lg.tr || []), { i, j, x, y }]; s.tr.ask = s.tr.ask.filter(q => ![x, y].includes(q.x) && ![x, y].includes(q.y)); this.log('deal', A.id, y, j < n ? B.id : String(j)); return true;
     }
-    endLeague() {
-      const s = this.s, set = s.settings, lg = s.results.lg; for (let r = [0, 0, 0, 0, 1, 1, 2, 3][lg.po.length]; r < 3; r++) { playRound(lg, r, set); if (lg.rt) lg.rt = [...lg.rt, r ? lg.rt[r - 1] + TIME.po : this.now()]; }
+    tradeDone() { const s = this.s; if (s.phase === 'trade' && s.players.every(p => s.tr.done[p.id]) && !s.tr.ask.length) this.secondHalf(); }
+    secondHalf() { // find out who was hurt and who gets hot, then play the other 41 games
+      const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, at = this.now() + 900;
+      if (lg.tr) {
+        lg.s0 = lg.s; const full = (t, i) => { if (!t.r0) return t; const fm = {}, old = Object.values(t.r0); if (staffOn(set)) for (const id of Object.values(t.roster)) { if (old.includes(id)) continue; const d = lg.tr.findLast(d => d.i === i && d.y === id || d.j === i && d.x === id), f = FORM[draw(manLean(lg, i, d.i === i ? d.j : d.i, id))]; if (f) fm[id] = f; } return { ...t, fm }; };
+        lg.pl = lg.pl.map((t, i) => { const q = full(t, i), p = this.p(t.id); if (p && q.fm) p.fm = q.fm; return q; }); lg.ai = lg.ai.map((t, k) => full(t, lg.pl.length + k)); lg.s = [...lg.pl, ...lg.ai].map((t, i) => t.r0 ? rateOf(t, set.mode) : lg.s[i]);
+      }
+      lg.days += playDays(this.odds([...lg.pl, ...lg.ai], lg.s), set.luck, HALF, DAYS); lg.at2 = at; s.tr = null; this.playoffs(at + TIME.half + TIME.gap);
+    }
+    playoffs(at) { // at = when the season has played out on screen
+      const s = this.s, set = s.settings, lg = s.results.lg; lg.seeds = rank(table(lg.days), lg.s); lg.rt = []; s.deadline = null; set.moves !== false && this.openPo(0, at) || this.endLeague(at);
+    }
+    human(i) { const l = this.s.results.lg.pl; return i < l.length && !l[i].bot && !!this.p(l[i].id); }
+    openPo(r, at) { const s = this.s, lg = s.results.lg; if (!pairs(lg, r).flat().some(i => this.human(i))) return false; openRound(lg, r, s.settings, i => this.human(i)); s.phase = 'po'; s.po = { r, g: 0, mv: {}, ride: {}, at }; s.deadline = this.poDl(at); return true; }
+    alive() { const s = this.s, lg = s.results.lg; return roundOf(lg, s.po.r).filter(m => !over(m)).flatMap(m => [m.a, m.b]).filter(i => this.human(i)).sort((a, b) => a - b).map(i => lg.pl[i].id); }   // the people with a game to play
+    owes(id) { const s = this.s; return s.phase === 'po' && !(id in s.po.mv) && !s.po.ride[id] && this.alive().includes(id); }
+    poDl(at) { const s = this.s, t = s.settings.timer; return !this.alive().some(i => this.owes(i)) ? at + TIME.call : t ? at + Math.max(30, t) * 1000 : null; }   // when nobody has a decision to make, the games play themselves
+    async move(mv, ride, uid = this.me) { // ride = let the staff call the rest of the series. mv = null with ride false takes the job back
+      const s = this.s; if (s.phase !== 'po' || !this.alive().includes(uid) || uid in s.po.mv) return; if (mv != null && ![0, 1, 2, 3].includes(mv) && !(mv >= 10 && mv < 18 && this.p(uid).sys != null)) throw Error('Pick one of the moves');
+      const po = s.po = { ...s.po, mv: { ...s.po.mv }, ride: { ...s.po.ride } }; if (ride) po.ride[uid] = 1; else delete po.ride[uid]; if (mv != null) po.mv[uid] = mv; if (this.alive().some(i => this.owes(i))) { s.deadline ||= this.poDl(this.now()); } else if (ride && mv == null) s.deadline = this.now() + 300; else this.playNext(); this.emit();
+    }
+    playNext() { // everyone with a game has made a call, so play it
+      const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, mv = {}, { r } = s.po; lg.pl.forEach((p, i) => { if (p.id in s.po.mv) mv[i] = s.po.mv[p.id]; });
+      playGame(lg, r, set, mv); const at = this.now() + 300; while (!this.alive().length && roundsDone(lg) <= r) playGame(lg, r, set, {});
+      if (roundsDone(lg) > r) { lg.rt = [...lg.rt, 0]; if (r === 2 || !this.openPo(r + 1, at + 600)) this.endLeague(at + TIME.end); return; }
+      s.po = { ...s.po, g: s.po.g + 1, mv: {}, at }; s.deadline = this.poDl(at);
+    }
+    endLeague(at) { // rt[r] = when round r starts playing out on screen, or 0 if people played it live. fin = when the last game is over
+      const s = this.s, set = s.settings, lg = s.results.lg; for (let r = roundsDone(lg); r < 3; r++) { openRound(lg, r, set); lg.rt = [...lg.rt, at]; at += TIME.po + (r === 2 ? 900 : 0); } lg.fin = at;
       const t = table(lg.days), rows = lg.pl.map((p, i) => ({ id: p.id, w: t.w[i], l: DAYS - t.w[i], s: lg.s[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), champ = rows[0].id;
       s.phase = 'done'; s.deadline = null; s.po = null; s.results = { ...s.results, rows, ties: [], champ, order: rows.map(x => x.id) }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
@@ -393,11 +469,16 @@
     react() { }
     tick() {
       const s = this.s, now = this.now();
-      if (s.phase === 'po') { if (s.deadline && now > s.deadline) for (const id of this.alive(s.po.r)) if (this.s.phase === 'po') this.move(0, id); return; }
+      if (s.phase === 'po') { if (s.deadline && now > s.deadline) { const late = this.alive().filter(i => this.owes(i)); s.po = { ...s.po, ride: { ...s.po.ride, ...Object.fromEntries(late.map(i => [i, 1])) } }; this.playNext(); this.emit(); } return; }   // whoever runs out of time lets the staff call the series
+      if (s.phase === 'trade') { if (s.deadline && now > s.deadline) { s.tr = { ...s.tr, ask: [], done: Object.fromEntries(s.players.map(p => [p.id, 1])) }; this.tradeDone(); this.emit(); return; } for (const p of s.players) if (p.bot && this.s.phase === 'trade' && !this.s.tr.done[p.id]) this.botTrade(p, now); return; }
       if (['ban', 'system', 'coach', 'draft'].includes(s.phase)) {
         if (s.deadline && now > s.deadline) { const r = s.round, ph = s.phase; for (const p of [...s.players]) { if (s.phase !== ph || s.round !== r) break; ph === 'ban' ? this.ban(null, p.id) : ph === 'draft' ? this.auto(p.id) : this.autoPlan(p); } return; }
         const r = s.round, ph0 = s.phase; for (const p of s.players) if (p.bot) { if (s.round !== r || s.phase !== ph0) break; this.bot(p, now); }
       }
+    }
+    botTrade(p, now) { // takes the best of its offers if it likes one
+      const s = this.s, pl = this.plans[p.id] ||= { at: Math.max(now, s.tr.at) + 1500 + Math.random() * 6000 }; if (now < pl.at && s.players.some(q => !q.bot && !s.tr.done[q.id])) return; const i = s.results.lg.pl.findIndex(q => q.id === p.id), best = s.tr.of[p.id].map((o, k) => [this.likes(i, o.j, o.x, o.y), k]).sort((a, b) => b[0] - a[0])[0];
+      if (best && best[0] > .8 && !s.tr.n[p.id]) { pl.at = now + 1500; this.trade('deal', { k: best[1] }, p.id).catch(() => this.trade('done', {}, p.id)); } else this.trade('done', {}, p.id);
     }
     bot(p, now) {
       const s = this.s, pl = this.plans[p.id] ||= { at: now + 1200 + Math.random() * 3500 }; if (now < pl.at) return;
@@ -425,38 +506,40 @@
   /* Pass and play: 2 to 8 people on one phone, with bots if they want. Same rules as a solo room, but people go one at a time in a
      snake order (1 2 3, then 3 2 1), and the timer only runs for whoever is holding the phone.
      up = the holder is on the clock. s.nx = who gets the phone next. s.cover = the "pass it to" screen is showing. */
-  const PLAY = ['ban', 'system', 'coach', 'draft', 'po'];
+  const PLAY = ['ban', 'system', 'coach', 'staff', 'draft', 'trade', 'po'], TURN = { po: 30, trade: 60 };
   class PassRoom extends LocalRoom {
     constructor(names, settings, bots) {
-      super({ id: 'h0', name: '' }, settings, bots); this.pass = true; this.up = false;
+      super({ id: 'h0', name: '' }, settings, bots); this.pass = true; this.up = false; this.live = 0;
       this.s.players = [...names.map((n, i) => ({ ...(n.name ? n : { name: n }), id: 'h' + i, human: true })), ...this.s.players.slice(1)];
     }
     dl() { return null; }
-    waiting(p) { const s = this.s; return s.phase === 'po' ? this.owes(p.id) : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
+    waiting(p) { const s = this.s; return s.phase === 'po' ? this.owes(p.id) : s.phase === 'trade' ? !s.tr.done[p.id] || s.tr.ask.some(q => q.t === p.id) : s.phase === 'staff' ? !p.staff : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
     async start() { this.up = false; this.key = ''; this.flip = true; this.fresh = true; return super.start(); }
     emit() { this.settle(); super.emit(); }
-    clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + (s.phase === 'po' ? Math.max(30, s.settings.timer) : s.settings.timer) * 1000 : null; }
-    poDl() { return null; }
+    clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + Math.max(TURN[s.phase] || 0, s.settings.timer) * 1000 : null; }
+    poDl(at) { const s = this.s; return s.phase === 'po' && !this.alive().some(i => this.owes(i)) ? at + TIME.call : null; }
+    trDl() { return null; }
     settle() { // whose turn is it now?
       const s = this.s; if (!PLAY.includes(s.phase)) { if (s.phase === 'done') { this.me = null; this.up = false; s.nx = null; s.cover = false; } return; }
-      const po = s.phase === 'po', key = s.game + s.phase + (po ? s.po.r : s.round), turned = key !== this.key; if (turned) { this.key = key; this.flip = !this.flip; if (po) { this.up = false; s.cover = false; } }
+      const po = s.phase === 'po', key = s.game + s.phase + (po ? s.po.r + '.' + s.po.g : s.round), turned = key !== this.key; if (turned) { this.key = key; if (!po || !s.po.g) this.flip = !this.flip; if (po) { this.up = false; s.cover = false; } }
       const cur = this.p(this.me); if (this.up && cur && this.waiting(cur)) { if (turned) this.clock(); return; }
-      const order = s.players.filter(p => p.human); if (this.flip) order.reverse(); const n = order.find(p => this.waiting(p));
-      if (n && n.id === this.me && !s.cover && !this.fresh && !(po && turned)) this.clock(); else { this.up = false; s.deadline = null; s.nx = n ? n.id : null; if (n && this.fresh) s.cover = true; } if (n) this.fresh = false;
+      const order = s.players.filter(p => p.human); if (this.flip) order.reverse(); const n = order.find(p => this.waiting(p)), open = n && po && this.live === s.game && !this.duel(n.id); if (open) this.me = n.id;   // once the playoffs are going, the phone only gets covered when two people play each other
+      if (open || n && n.id === this.me && !s.cover && !this.fresh && !(po && turned)) this.clock(); else { this.up = false; if (n || !po) s.deadline = null; s.nx = n ? n.id : null; if (n && this.fresh) s.cover = true; } if (n) this.fresh = false;
     }
+    duel(id) { const lg = this.s.results.lg, i = lg.pl.findIndex(p => p.id === id), m = roundOf(lg, this.s.po.r).find(m => m.a === i || m.b === i); return !!m && this.human(m.a) && this.human(m.b); }
     async cover() { if (this.s.nx) { this.s.cover = true; this.emit(); } }
-    async take() { const s = this.s; if (!s.nx) return; this.me = s.nx; this.clock(); this.emit(); }
+    async take() { const s = this.s; if (!s.nx) return; this.me = s.nx; if (s.phase === 'po') this.live = s.game; this.clock(); this.emit(); }
     need(uid) { if (uid === this.me && !this.up) throw Error('Pass the phone first'); return super.need(uid); }
     tick() {
-      const s = this.s; if (s.deadline && this.now() > s.deadline) { s.deadline = null; const p = this.p(this.me); if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.move(0, p.id) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
+      const s = this.s, p = this.p(this.me); if (s.deadline && this.now() > s.deadline && (this.up || s.phase !== 'po')) { s.deadline = null; if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.move(null, true, p.id) : s.phase === 'trade' ? (s.tr = { ...s.tr, ask: s.tr.ask.filter(q => q.t !== p.id) }, this.trade('done', {}, p.id)) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
       super.tick();
     }
   }
   /* Games on this device are saved as they go, so a locked phone or a reload doesn't lose them. */
-  LocalRoom.prototype.save = function () { return { v: 1, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
+  LocalRoom.prototype.save = function () { return { v: 2, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
-    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline) r.s.deadline = r.now() + Math.max(r.s.phase === 'po' ? 30 : 0, r.s.settings.timer) * 1000 + 800; return r;
+    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline) r.s.deadline = r.now() + Math.max(TURN[r.s.phase] || 0, r.s.settings.timer) * 1000 + 800; return r;
   }
 
   /* Daily challenge: same five spins for everyone, no timer, no respins */
@@ -485,7 +568,7 @@
   const b36 = n => n.toString(36), un = x => parseInt(x, 36);
   function packTeam(p, tank) { // ids in the order they were drafted, where each one plays, system, coach, the four coaches on offer
     const ids = p.picks.map(k => k.id); if (ids.length !== 5) return null; const eras = erasFor(P[ids[0]].mode), cs = p.cs?.c?.includes(p.coach) ? p.cs : null; if (p.sys != null && !cs) return null;
-    return ['1', ids.map(b36).join('-'), ids.map(i => SLOTS.findIndex(x => p.roster[x] === i)).join(''), tank ? 1 : 0, ...(p.sys == null ? [] : [p.sys, b36(p.coach), eras.indexOf(cs.e), cs.c.map(b36).join('-')])].join('.');
+    return ['1', ids.map(b36).join('-'), ids.map(i => SLOTS.findIndex(x => (p.r0 || p.roster)[x] === i)).join(''), tank ? 1 : 0, ...(p.sys == null ? [] : [p.sys, b36(p.coach), eras.indexOf(cs.e), cs.c.map(b36).join('-')])].join('.');
   }
   function unpackTeam(code) { // null if anything about it is off
     try {
@@ -511,5 +594,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playRound, pairs, seriesOdds, bestMove, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, rateOf, tradeOn, staffOn, FORM, SWAPS, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

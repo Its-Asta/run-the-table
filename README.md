@@ -206,6 +206,15 @@ AI teams are also rated on how good that team really was, using its best three s
 | Slow it down | Shrinks the favorite's edge to 70% |
 | Switch systems | A new system for one series, at a cost of 1.5 rating points |
 
+**Playoff games.** Before every game, each person still in it makes a call. On any night one of four things is going on with the other team, equally likely, and each has a move that fits it:
+
+| What's going on | The right move | What the move does on its own |
+|---|---|---|
+| They're ready for tricks | Play it straight | Nothing. It never backfires |
+| Their star is forcing it | Double their star | Takes 0.35 rating points off them for every point their top scorer averages over the next man (0.45 in college), up to 4.5. Shooters around him give points back: 0.5 for one, 1.2 for two, 2.4 for three and 3.8 for four |
+| They want to run | Slow it down | Shrinks the favorite's edge to 70% |
+| They're tired | Push the pace | Grows the favorite's edge to 120% |
+
 The AI teams and bots that people face pick a move of their own half the time. If someone doesn't choose in time, they play it straight. The host can turn moves off.
 
 **Awards and box scores** are made up from each player's real averages. They don't change who wins.

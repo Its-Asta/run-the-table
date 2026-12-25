@@ -67,7 +67,7 @@
     spin() { return this.act('room_spin'); } respin(what) { return this.act('room_respin', { what }); }
     pick(pid, lineup) { return this.act('room_pick', { pid, lineup }); } arrange(lineup) { return this.act('room_arrange', { lineup }); }
     steal(victim, pid, lineup) { return this.act('room_steal', { victim, pid, lineup }); } ban(pid) { return this.act('room_ban', { pid }); }
-    skip(who) { return this.act('room_skip', { who }); } move(mv) { return this.act('room_move', { mv, r: this.s.po?.r }); } kick(who) { return this.act('room_kick', { who }); } invite(who) { return this.act('room_invite', { who }); }
+    skip(who) { return this.act('room_skip', { who }); } move(mv, ride) { return this.act('room_move', { mv, r: this.s.po?.r }); } kick(who) { return this.act('room_kick', { who }); } invite(who) { return this.act('room_invite', { who }); }
     react(e) { this.ch.send({ type: 'broadcast', event: 'react', payload: { u: this.me, e } }); }
     close() { this.dead = true; clearTimeout(this.t); document.removeEventListener('visibilitychange', this.wake); sb.removeChannel(this.ch); }
     async leave() { this.close(); await rpc('room_leave', { rid: this.id }).catch(() => { }); }
