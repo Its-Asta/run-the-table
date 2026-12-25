@@ -19,3 +19,4 @@ window.makeCard = async function ({ name, ids, w, l, line, sub, plan, color }) {
   x.textAlign = 'center'; x.fillStyle = '#f5f7ff'; x.font = '92px Sofia'; x.fillText('Run The Table', W / 2, 1266); x.font = '700 30px Barlow'; x.fillText(sub, W / 2, 1314);
   return new Promise(r => c.toBlob(r, 'image/png'));
 };
+/* One moment on a picture. kind: shot (with the real flight of the ball), three, game or belt */

@@ -117,7 +117,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `js/extra.js` | Awards, playoff box scores, live endings and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/looks.js` | Balls, outfits, jerseys, floors and celebrations from the shop |
-| `js/sound.js`, `js/card.js` | Sound effects and the share picture |
+| `js/sound.js`, `js/card.js` | Sound effects and the pictures you can share |
 | `sw.js` | Keeps the offline copy. It has to stay next to `index.html` |
 | `manifest.webmanifest` | Name and icon for the Home Screen |
 | `lib/supabase.js` | Supabase's own code for talking to the database |
@@ -201,6 +201,8 @@ AI teams are also rated on how good that team really was, using its best three s
 
 **Assistant coaches.** After the head coach, everyone hires two of six assistants. They don't change the team's rating. They give advice at the trade deadline and before every playoff game, and each man is right as often as his rating in the other team's system says: 80 out of 100 means about 80% of the time (never below 35% or above 97%). The picker is one chart: tap a coach and everyone else's number changes to how many new systems he'd add, with the best partner in gold. This step gets 15 seconds more than the room's timer.
 
+**Season moments.** After 20 games every person gets one of eight events and a choice. The safe answer is always worth +0.5 rating. The gamble is worth +1.7 if it works and -1.1 if it doesn't, and it works 62% of the time if the team is built for it (say, three shooters for "let it fly") and 42% if not. The card says which it is. It counts for the rest of the year. Whoever runs out of time (20 seconds) plays it safe. AI teams don't get them. The events and tests are in `MOMENTS` in `js/engine.js` and `rtt.moment_odds()` in `setup.sql`, and both have to match.
+
 **Trade deadline.** After 41 games everyone sees which of their system's three demands they're still missing. Up to three AI teams call, each wanting a different player. On paper their deals move your rating by -1.5 to +2. Each person also gets one search for players who fix a missing demand (up to +3, because a demand alone is worth 2.5). Every deal shows both players' full stats, what it fixes, what it costs you, and what the assistants think. The deadline lasts 75 seconds. People can also offer trades to each other, and bots answer straight away. Two trades each. Whoever you get is hurt (-3), fine, or about to get hot (+1.5), equally likely, and only the assistants have an idea which. The other 41 games and the playoffs are played with the new teams.
 
 **Playoff games.** Before every game, each person still in it makes a call. On any night one of four things is going on with the other team, equally likely, and each has a move that fits it:
@@ -226,7 +228,7 @@ What the assistants say comes from a number drawn at the start of the season, so
 
 **Predictions.** Anyone who isn't in a round picks who wins each series in it, for 1 point in the first round, 2 in the semifinals and 4 in the final. The best guesser gets an extra respin in the rematch, with at least 5 points. In solo and shared-phone games the bots who are out play along.
 
-The host can switch each of these off. The **Quick** style does it in one tap: best of 3, no assistants, no trades, no contest and 20 seconds a round, for a game of about 5 minutes. In a best-of-3 series only a deciding Game 3 plays out live.
+The host can switch each of these off. The **Quick** style does it in one tap: best of 3, no assistants, no trades, no season moments, no contest and 20 seconds a round, for a game of about 5 minutes. In a best-of-3 series only a deciding Game 3 plays out live.
 
 ## Three-point contest
 
@@ -246,6 +248,11 @@ Online, everyone shoots at the same time and sees the others' scores live. The s
 ## The belt
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
+
+## Highlights
+
+After a game the results screen lists its best moments: last shots that went in, big games, triple-doubles and the three-point contest. Each one has a picture to share or save. For a last shot you watched live, the picture shows how that ball really flew. The drawing code is in `js/card.js`.
+
 ## Buckets and the shop
 
 Buckets only buy looks: balls, mascot outfits, jerseys, floors and win celebrations. Nothing in the shop changes a game.

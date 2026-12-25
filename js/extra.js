@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, before, gain, calls, needs, HOT, inLg: teamAt } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -56,8 +56,8 @@
   /* ---------- why you won or lost ---------- */
   const meets = (i, from, to) => { const n = Array(16).fill(0); for (let d = from; d < to; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k); if (a === i) n[b]++; else if (b === i) n[a]++; } return n; };
   function expWins(lg, set, i, t, s) { // wins an average season would bring. With t and s: if team i had been this team all year
-    const sh = coachShift(set), part = (from, to, old) => { const S = old && lg.s0 || lg.s, at = j => old ? before(teamAt(lg, j)) : teamAt(lg, j), q = t || at(i), me = edge(t ? s : S[i], set.mode, sh); return meets(i, from, to).reduce((w, n, j) => n ? w + n * beat(me - edge(S[j], set.mode, sh) + (lg.mx ? matchup(q, at(j), set.mode) : 0), 0) : w, 0); };
-    return part(0, HALF, true) + part(HALF, DAYS, false);
+    const sh = coachShift(set), part = (from, to, old) => { const S = old > 1 && lg.s00 || old && lg.s0 || lg.s, at = j => old ? before(teamAt(lg, j)) : teamAt(lg, j), q = t || at(i), me = edge(t ? s : S[i], set.mode, sh); return meets(i, from, to).reduce((w, n, j) => n ? w + n * beat(me - edge(S[j], set.mode, sh) + (lg.mx ? matchup(q, at(j), set.mode) : 0), 0) : w, 0); };
+    return part(0, QUARTER, 2) + part(QUARTER, HALF, 1) + part(HALF, DAYS, 0);
   }
   function report(s, id, label) { // label(i) = what to call team i. Returns plain text, the screen escapes it
     const R = s.results, lg = R.lg?.pl ? R.lg : null, i = lg ? lg.pl.findIndex(p => p.id === id) : -1, live = s.players.find(p => p.id === id), p = { ...(i >= 0 ? lg.pl[i] : {}), ...live }, row = R.rows.find(r => r.id === id); if (!row || !p.roster) return null;

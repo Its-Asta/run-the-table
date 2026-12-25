@@ -123,7 +123,7 @@
     return out;
   }
   const realText = (p, mode) => { const c = comboOf(mode, p.t, p.e); return `The real ${eraLabel(p.e)} ${c.short} were ${p.real > 0 ? 'better' : 'weaker'} than this five looks on paper${c.best ? `. Their best season was ${c.best} wins` : ''}`; };
-  const HOT = 1.5, formNotes = p => [...Object.entries(p?.fm || {}).map(([id, v]) => [v, v > 0 ? 'Caught fire' : 'Playing hurt', `${P[id].name} ${v > 0 ? 'got hot' : 'was hurt'} after the trade`]), ...(p?.hot ? [[HOT, 'Hot from three', `${P[p.hot].name} won the three-point contest`]] : [])];   // hot = your shooter, if he won the contest at the halfway point
+  const HOT = 1.5, formNotes = p => [...Object.entries(p?.fm || {}).map(([id, v]) => [v, v > 0 ? 'Caught fire' : 'Playing hurt', `${P[id].name} ${v > 0 ? 'got hot' : 'was hurt'} after the trade`]), ...(p?.hot ? [[HOT, 'Hot from three', `${P[p.hot].name} won the three-point contest`]] : []), ...(p?.mo?.v ? [[p.mo.v, 'Season moment', momentText(p)]] : [])];   // mo = what came out of the season moment. hot = your shooter, if he won the contest at the halfway point
   function strength(ids, mode, plan) {
     const notes = [...planNotes(ids, plan), ...notesFor(ids, mode, plan?.sys), ...plan?.real ? [[plan.real, 'Real-life strength', realText(plan, mode)]] : [], ...formNotes(plan)], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
     return { avg, s: avg + notes.reduce((a, n) => a + n[0], 0), notes };
@@ -153,9 +153,9 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true };
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true };
   const tradeOn = x => !!(x.trade && x.league && !x.tank), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || x.trade));
-  const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank), contestOn = x => !!(x.contest && x.league && !x.tank);
+  const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank), contestOn = x => !!(x.contest && x.league && !x.tank), momentsOn = x => !!(x.moments && x.league && !x.tank);
   /* four random coaches from one era */
   function coachRoll(mode, taken, eras, not) {
     const free = e => Object.values(COACH).filter(c => c.mode === coachMode(mode) && c.eras.includes(e) && !taken.has(c.id));
@@ -167,7 +167,7 @@
   const erasFor = m => m === 'col' ? COL_ERAS : ERAS;
   const PRESETS = {
     Classic: {},
-    Quick: { bo: 3, staff: false, trade: false, contest: false, timer: 20 },
+    Quick: { bo: 3, staff: false, trade: false, contest: false, moments: false, timer: 20 },
     'Ball Knowledge': { stats: false },
     'No Mercy': { stats: false, respins: 0, timer: 15 },
     Chaos: { ban: true, steal: true, respins: -1 },
@@ -191,7 +191,7 @@
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 (or 3 in a quick game) ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
-  const TEAMS = 16, DAYS = 82, HALF = 41, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, trade: 75000, call: 1600, end: 3200 };   // how long everything takes on screen. Same as in setup.sql
+  const TEAMS = 16, DAYS = 82, HALF = 41, QUARTER = 20, STRETCH = { 82: 15000, 62: 11000, 41: 8000, 21: 4600, 20: 4600 }, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, moment: 20000, trade: 75000, call: 1600, end: 3200 };   // how long everything takes on screen. Same as in setup.sql
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
   const edge = (s, mode, shift) => { const p = winP(s, mode, shift); return Math.log(p / (1 - p)); };            // difference between two edges = log-odds of the game
   const beat = (a, b) => 1 / (1 + Math.exp(b - a));
@@ -317,6 +317,26 @@
     const rows = all.map(id => ({ id, p: tot(id), m: sum(id, 'm'), n: sum(id, 'n'), s: Math.max(...hist.map(h => h.ok[id]?.s || 0)), b: Math.max(...hist.map(h => h.off ? 0 : h.ok[id]?.p || 0)), r: last(id) }));
     rows.sort((a, b) => (set.cut ? b.r - a.r || byRound(hist[a.r].ok)(a.id, b.id) : b.p - a.p || hist.reduce((v, h) => v || (h.off ? (h.ok[b.id]?.p ?? -1) - (h.ok[a.id]?.p ?? -1) : 0), 0)) || b.s - a.s || b.m - a.m || (a.id < b.id ? -1 : 1)); return { rows, hist };
   }
+  /* ---------- season moments ----------
+     After 20 games everybody gets one choice: something safe that's always worth SAFE rating points, or a gamble. The gamble pays off 62% of the time if
+     the team is built for it (test), 42% if not. Which moment somebody gets comes from the season's own number, like the assistants' advice.
+     Same tests and numbers as rtt.moment_odds() in setup.sql. x = the five and a function that picks the NBA or the college number. */
+  const SAFE = .5, UPSIDE = 1.7, DOWNSIDE = -1.1, FITS = .62, NOFIT = .42;
+  const MOMENTS = [
+    { t: '{star} wants more shots', d: 'He says he can carry this team if you let him.', a: 'Keep sharing the ball', b: 'Let him cook', y: 'nobody else on your team scores like he does', n: 'you have other scorers who\'d stop getting the ball', test: x => x.p[0] - x.p[1] >= x.c(3.5, 2.5) },
+    { t: 'Your shooters want the green light', d: 'They\'d like to fire from deep whenever they\'re open.', a: 'Take what\'s there', b: 'Let it fly', y: 'you have the shooters for it', n: 'you don\'t have many shooters', test: x => x.t.filter(p => p.shoot).length >= 3 },
+    { t: 'The staff wants to press', d: 'Ninety-four feet of defense, every night, for the rest of the year.', a: 'Save your legs', b: 'Press full court', y: 'you have the quick hands for it', n: 'nobody here steals the ball much', test: x => x.sum('stl') >= 7.5 },
+    { t: 'The front office says go big', d: 'They want everybody in the paint.', a: 'Stay balanced', b: 'Pound it inside', y: 'you\'re tall enough to bully people', n: 'you\'re not that tall', test: x => x.sum('tall') / x.t.length >= 79 },
+    { t: '{pass} wants to run the offense', d: 'Every possession through him, no more play calls.', a: 'Keep calling plays', b: 'Hand him the keys', y: 'he\'s a real playmaker', n: 'he\'s not much of a playmaker', test: x => x.a[0] >= x.c(9, 6) },
+    { t: 'You\'re losing the rebound battle', d: 'You could send everybody to the glass and forget about getting back.', a: 'Get back on defense', b: 'Crash the boards', y: 'you have the rebounders', n: 'you don\'t have the rebounders', test: x => x.sum('reb') >= x.c(40, 34) },
+    { t: 'The crowd wants a show', d: 'Run on every miss and try to outscore everybody.', a: 'Play your normal game', b: 'Run all night', y: 'you have points all over the floor', n: 'you don\'t score enough for that', test: x => x.sum('pts') >= x.c(118, 93) },
+    { t: 'Your defense wants a challenge', d: 'Switch everything, guard everybody, trust each other.', a: 'Keep it simple', b: 'Switch everything', y: 'you have the defenders for it', n: 'you don\'t have the defenders', test: x => x.sum('stl', 'blk') >= x.c(12.5, 12) }
+  ];
+  function moment(lg, i, col) { // which moment team i gets, who it's about, and whether the team is built for the gamble
+    const k = Math.floor(mix(lg.z + '.m' + i) * MOMENTS.length), M = MOMENTS[k], t = Object.values(inLg(lg, i).roster).map(j => P[j]), top = f => [...t].sort((a, b) => b[f] - a[f] || a.id - b.id), R1 = v => Math.round(v * 10) / 10;
+    const x = { t, p: top('pts').map(p => p.pts), a: top('ast').map(p => p.ast), sum: (...f) => R1(t.reduce((a, p) => a + f.reduce((v, k) => v + p[k], 0), 0)), c: (a, b) => col ? b : a }, fit = M.test({ ...x, p: [R1(x.p[0] - x.p[1]), 0] }); return { k, ...M, star: top('pts')[0], pass: top('ast')[0], fit, odds: fit ? FITS : NOFIT };
+  }
+  const momentText = p => { const M = MOMENTS[p.mo.k]; return p.mo.o ? `You gambled on "${M.b.toLowerCase()}" and it ${p.mo.v > 0 ? 'paid off' : 'backfired'}` : `You played it safe: "${M.a.toLowerCase()}"`; };
   /* Buckets: what a finished game is worth. Online games are paid by the database with the same numbers, solo ones are worth less and capped at 100 a day */
   const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50, three: 25, solo3: 15 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15, three: 5, solo3: 3 } }, PAYCAP = { on: 600, solo: 100, daily: 20, three: 90 };   // three = the contest in a draft, solo3 = the contest as a game of its own
   function pay(s, id, kind) { // [[what for, how many]]
@@ -375,8 +395,8 @@
     p(uid) { return this.s.players.find(x => x.id === uid); }
     log(k, uid, a, b) { this.s.log = [...this.s.log.slice(-19), { n: (this.s.log.at(-1)?.n || 0) + 1, k, u: uid, a, b }]; }
     async start() {
-      const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
-      s.players.forEach(p => Object.assign(p, { roster: {}, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
+      const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
+      s.players.forEach(p => Object.assign(p, { roster: {}, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
       this.next('start'); this.emit();
     }
     next(after) { // ban, then system, then coach, then two assistants, then the draft
@@ -489,9 +509,25 @@
     finishLeague() { // the regular season, up to the trade deadline if there is one
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
-      const lg = { z: rand(1e6), days: playDays(this.odds(all, rate), set.luck, 0, tradeOn(set) || contestOn(set) ? HALF : DAYS), s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
-      if (!tradeOn(set) && !contestOn(set)) return this.playoffs(at + TIME.race + TIME.gap); const open = at + TIME.half + 700; if (!tradeOn(set)) return this.contest(open);
-      s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(pl.map((p, i) => [p.id, offers(lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
+      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
+      if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
+    }
+    stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
+    stretch(d0, d1, at) { // plays the games from day d0 to d1, which start showing at that time. Returns when they're over on screen
+      const s = this.s, lg = s.results.lg = { ...s.results.lg }, dur = STRETCH[d1 - d0]; lg.days += playDays(this.odds([...lg.pl, ...lg.ai], lg.s), s.settings.luck, d0, d1); lg.seg = [...(lg.seg || []), [at, d0, d1, dur]]; return at + dur;
+    }
+    halfway(end) { // the trade deadline, the three-point contest, or straight to the playoffs. end = when the games are over on screen
+      const s = this.s, set = s.settings; if (s.results.lg.days.length === DAYS * 2) return this.playoffs(end + TIME.gap); const open = end + 700; if (!tradeOn(set)) return this.contest(open);
+      s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(s.results.lg.pl.map((p, i) => [p.id, offers(s.results.lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
+    }
+    msDl(at) { return this.s.settings.timer ? at + TIME.moment : null; }
+    async moment(o, uid = this.me) { // o = 0 for the safe choice, 1 for the gamble
+      const s = this.s; if (s.phase !== 'moment' || uid in s.ms.ok || !this.p(uid)) return; s.ms = { ...s.ms, ok: { ...s.ms.ok, [uid]: o ? 1 : 0 } }; this.momentDone(); this.emit();
+    }
+    momentDone() { // everybody has chosen: find out how the gambles went, then play on
+      const s = this.s, set = s.settings; if (s.phase !== 'moment' || !s.players.every(p => p.id in s.ms.ok)) return; const lg = s.results.lg = { ...s.results.lg, s00: s.results.lg.s }, col = set.mode === 'col';
+      lg.pl = lg.pl.map((t, i) => { const m = moment(lg, i, col), o = s.ms.ok[t.id] ?? 0, mo = { k: m.k, o, v: o ? Math.random() < m.odds ? UPSIDE : DOWNSIDE : SAFE }, p = this.p(t.id); if (p) p.mo = mo; return { ...t, mo }; }); lg.s = lg.s.map((v, i) => i < lg.pl.length ? rateOf(lg.pl[i], set.mode) : v); s.ms = null;
+      this.halfway(this.stretch(QUARTER, this.stop(), this.now() + 900));
     }
     odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); return (a, b) => beat(e[a] - e[b] + matchup(all[a], all[b], set.mode), 0); }
     trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
@@ -542,7 +578,7 @@
         lg.pl = lg.pl.map((t, i) => { const q = full(t, i), p = this.p(t.id); if (p && q.fm) p.fm = q.fm; return q; }); lg.ai = lg.ai.map((t, k) => full(t, lg.pl.length + k));
         if (win) { const hot = lg.th.man[win], p = this.p(win); lg.pl = lg.pl.map(t => t.id === win ? { ...t, hot } : t); if (p) p.hot = hot; } lg.s = [...lg.pl, ...lg.ai].map((t, i) => t.r0 || t.hot ? rateOf(t, set.mode) : lg.s[i]);
       }
-      lg.days += playDays(this.odds([...lg.pl, ...lg.ai], lg.s), set.luck, HALF, DAYS); lg.at2 = at; s.tr = null; this.playoffs(at + TIME.half + TIME.gap);
+      lg.at2 = at; s.tr = null; this.playoffs(this.stretch(HALF, DAYS, at) + TIME.gap);
     }
     playoffs(at) { // at = when the season has played out on screen
       const s = this.s, set = s.settings, lg = s.results.lg; lg.seeds = rank(table(lg.days), lg.s); lg.rt = []; s.deadline = null; set.moves !== false && this.openPo(0, at) || this.endLeague(at);
@@ -609,6 +645,7 @@
       const s = this.s, now = this.now();
       if (s.phase === 'po') { if (s.deadline && now > s.deadline) { const late = this.alive().filter(i => this.owes(i) && !this.guesses(i)); s.po = { ...s.po, ride: { ...s.po.ride, ...Object.fromEntries(late.map(i => [i, 1])) } }; this.playNext(); this.emit(); } return; }   // whoever runs out of time lets the staff call the series
       if (s.phase === 'three') { const th = s.th; if (!this.pass && th.go && th.ok[this.me] && now > th.go + th.secs * 1000 + 1900) { this.threeOver(); this.emit(); } return; }
+      if (s.phase === 'moment') { if (s.deadline && now > s.deadline) { s.ms = { ...s.ms, ok: { ...Object.fromEntries(s.players.map(p => [p.id, 0])), ...s.ms.ok } }; this.momentDone(); return this.emit(); } for (const p of s.players) if (p.bot && this.s.phase === 'moment' && !(p.id in this.s.ms.ok)) this.moment(moment(s.results.lg, s.results.lg.pl.findIndex(q => q.id === p.id), s.settings.mode === 'col').fit === Math.random() < .8 ? 1 : 0, p.id); return; }
       if (s.phase === 'trade') { if (s.deadline && now > s.deadline) { s.tr = { ...s.tr, ask: [], done: Object.fromEntries(s.players.map(p => [p.id, 1])) }; this.tradeDone(); this.emit(); return; } for (const p of s.players) if (p.bot && this.s.phase === 'trade' && !this.s.tr.done[p.id]) this.botTrade(p, now); return; }
       if (['ban', 'system', 'coach', 'staff', 'draft'].includes(s.phase)) {
         if (s.deadline && now > s.deadline) { const r = s.round, ph = s.phase; for (const p of [...s.players]) { if (s.phase !== ph || s.round !== r) break; ph === 'ban' ? this.ban(null, p.id) : ph === 'draft' ? this.auto(p.id) : this.autoPlan(p); } return; }
@@ -646,14 +683,14 @@
   /* Pass and play: 2 to 8 people on one phone, with bots if they want. Same rules as a solo room, but people go one at a time in a
      snake order (1 2 3, then 3 2 1), and the timer only runs for whoever is holding the phone.
      up = the holder is on the clock. s.nx = who gets the phone next. s.cover = the "pass it to" screen is showing. */
-  const PLAY = ['ban', 'system', 'coach', 'staff', 'draft', 'trade', 'three', 'po'], TURN = { po: 30, trade: 75 }, turn = (ph, t) => Math.max(TURN[ph] || 0, t + (ph === 'staff' ? STAFFTIME : 0)) * 1000;   // how long somebody gets, in milliseconds
+  const PLAY = ['ban', 'system', 'coach', 'staff', 'draft', 'moment', 'trade', 'three', 'po'], TURN = { po: 30, trade: 75, moment: 25 }, turn = (ph, t) => Math.max(TURN[ph] || 0, t + (ph === 'staff' ? STAFFTIME : 0)) * 1000;   // how long somebody gets, in milliseconds
   class PassRoom extends LocalRoom {
     constructor(names, settings, bots) {
       super({ id: 'h0', name: '' }, settings, bots); this.pass = true; this.up = false; this.live = 0;
       this.s.players = [...names.map((n, i) => ({ ...(n.name ? n : { name: n }), id: 'h' + i, human: true })), ...this.s.players.slice(1)];
     }
     dl() { return null; }
-    waiting(p) { const s = this.s; return s.phase === 'three' ? s.th.in.includes(p.id) && !s.th.ok[p.id] : s.phase === 'po' ? this.owes(p.id) : s.phase === 'trade' ? !s.tr.done[p.id] || s.tr.ask.some(q => q.t === p.id) : s.phase === 'staff' ? !p.staff : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
+    waiting(p) { const s = this.s; return s.phase === 'moment' ? !(p.id in s.ms.ok) : s.phase === 'three' ? s.th.in.includes(p.id) && !s.th.ok[p.id] : s.phase === 'po' ? this.owes(p.id) : s.phase === 'trade' ? !s.tr.done[p.id] || s.tr.ask.some(q => q.t === p.id) : s.phase === 'staff' ? !p.staff : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
     async start() { this.up = false; this.key = ''; this.flip = true; this.fresh = true; return super.start(); }
     emit() { this.settle(); super.emit(); }
     clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer && s.phase !== 'three' ? this.now() + turn(s.phase, s.settings.timer) : null; }
@@ -662,7 +699,7 @@
       const s = this.s, was = s.po, one = v => v?.lv ? Object.keys(v.lv.ok).length : v?.sh ? -Object.keys(v.sh.u).length : 0; await super.play(act, v, uid); const po = this.s.po; if (act === 'to' || !po?.st || po.st !== was?.st || one(po) === one(was)) return;
       const at = this.now() + 700; this.s.po = po.lv ? { ...po, lv: { ...po.lv, at } } : { ...po, sh: { ...po.sh, at } }; this.emit();
     }
-    trDl() { return null; }
+    trDl() { return null; } msDl() { return null; }
     settle() { // whose turn is it now?
       const s = this.s; if (!PLAY.includes(s.phase)) { if (s.phase === 'done') { this.me = null; this.up = false; s.nx = null; s.cover = false; } return; }
       const po = s.phase === 'po', key = s.game + s.phase + (po ? s.po.r + '.' + s.po.g : s.phase === 'three' ? s.th.r : s.round), turned = key !== this.key; if (turned) { this.key = key; if (!po || !s.po.g) this.flip = !this.flip; if (po) { this.up = false; s.cover = false; } }
@@ -675,7 +712,7 @@
     async take() { const s = this.s; if (!s.nx) return; this.me = s.nx; if (s.phase === 'po') this.live = s.game; this.clock(); this.emit(); }
     need(uid) { if (uid === this.me && !this.up) throw Error('Pass the phone first'); return super.need(uid); }
     tick() {
-      const s = this.s, p = this.p(this.me); if (s.deadline && this.now() > s.deadline && (this.up || s.phase !== 'po')) { s.deadline = null; if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.guesses(p.id) ? this.guess([], p.id) : this.move(null, true, p.id) : s.phase === 'trade' ? (s.tr = { ...s.tr, ask: s.tr.ask.filter(q => q.t !== p.id) }, this.trade('done', {}, p.id)) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
+      const s = this.s, p = this.p(this.me); if (s.deadline && this.now() > s.deadline && (this.up || s.phase !== 'po')) { s.deadline = null; if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.guesses(p.id) ? this.guess([], p.id) : this.move(null, true, p.id) : s.phase === 'trade' ? (s.tr = { ...s.tr, ask: s.tr.ask.filter(q => q.t !== p.id) }, this.trade('done', {}, p.id)) : s.phase === 'moment' ? this.moment(0, p.id) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
       super.tick();
     }
   }
@@ -738,5 +775,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
