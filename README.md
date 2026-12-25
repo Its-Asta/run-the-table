@@ -210,7 +210,7 @@ AI teams are also rated on how good that team really was, using its best three s
 | They want to run | Slow it down | Shrinks the favorite's edge to 70% |
 | They're tired | Push the pace | Grows the favorite's edge to 120% |
 
-The right trick turns an even game into about 67-33, the wrong one into 39-61. You can also switch systems for one game, at a cost of 1.5 rating points. AI teams and bots make a call half the time, going by their own coaches. If someone lets the staff call the series, or runs out of time, their two assistants decide.
+The right trick turns an even game into about 67-33, the wrong one into 39-61. You can also switch systems for one game, at a cost of 1.5 rating points. The window for that lists all eight with how well the five fit, the coach's rating and the chance of winning on paper. AI teams and bots make a call half the time, going by their own coaches. If someone lets the staff call the series, or runs out of time, their two assistants decide.
 
 What the assistants say comes from a number drawn at the start of the season, so every phone sees the same thing. What was really going on is only decided once the game is played, with the odds their advice left. So nobody can look it up in the browser.
 
