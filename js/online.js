@@ -41,10 +41,10 @@
   };
   class OnlineRoom {
     constructor(r) {
-      this.id = r.id; this.me = Net.user.id; this.s = r.state; this.off = r.now - Date.now(); this.f = []; this.live = false; this.reacts = () => { }; this.gone = () => { };
+      this.id = r.id; this.me = Net.user.id; this.s = r.state; this.off = r.now - Date.now(); this.f = []; this.live = false; this.reacts = this.plays = () => { }; this.gone = () => { };
       this.ch = sb.channel('room:' + r.id, { config: { broadcast: { self: true } } })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: 'id=eq.' + r.id }, m => { if (m.new?.state) this.take(m.new.state); else this.poll(); })
-        .on('broadcast', { event: 'react' }, m => this.reacts(m.payload)).subscribe(st => { this.live = st === 'SUBSCRIBED'; });
+        .on('broadcast', { event: 'react' }, m => this.reacts(m.payload)).on('broadcast', { event: 'play' }, m => this.plays(m.payload)).subscribe(st => { this.live = st === 'SUBSCRIBED'; });
       this.wake = () => { if (!document.hidden) this.poll(); }; document.addEventListener('visibilitychange', this.wake);
       this.loop();
     }
@@ -70,6 +70,7 @@
     skip(who) { return this.act('room_skip', { who }); } move(mv, ride) { return this.act('room_move', { mv, r: this.s.po?.r, g: this.s.po?.g, ride: !!ride }); } play(act, v = null) { return this.act('room_play', { r: this.s.po?.r, g: this.s.po?.g, act, v }); } guess(picks) { return this.act('room_guess', { r: this.s.po?.r, picks }); } staff(ids) { return this.act('room_staff', { ids }); } staffSpin() { return this.act('room_staff_spin'); }
     trade(act, { k = null, who = null, x = null, y = null } = {}) { return this.act('room_trade', { act, k, who, x, y }); } kick(who) { return this.act('room_kick', { who }); } invite(who) { return this.act('room_invite', { who }); }
     three(act, v = {}) { return this.act('room_three', { r: this.s.th?.r, act, p: v.p, m: v.m, s: v.s, n: v.n }); }
+    send(p) { try { this.ch.send({ type: 'broadcast', event: 'play', payload: { u: this.me, ...p } }); } catch { } }   // for what happens too fast to save: shots in the air, jumps, live contest scores
     react(e) { this.ch.send({ type: 'broadcast', event: 'react', payload: { u: this.me, e } }); }
     close() { this.dead = true; clearTimeout(this.t); document.removeEventListener('visibilitychange', this.wake); sb.removeChannel(this.ch); }
     async leave() { this.close(); await rpc('room_leave', { rid: this.id }).catch(() => { }); }

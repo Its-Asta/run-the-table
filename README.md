@@ -220,6 +220,8 @@ What the assistants say comes from a number drawn at the start of the season, so
 
 **Last shots.** A game that lands within 0.28 x min(p, 1-p) of going the other way (p = your chance of winning it) comes down to a last shot, so about one game in five. The person swipes, and the ball decides it: in and you win by 1, out and you lose by 1. For somebody who hits half of them it changes nothing. Your top scorer takes it, or the next man if the other team doubled him. With a great shooter, a rough swipe can still drop. With a man who can't shoot, the swipe has to be nearly perfect. When two people play each other, whoever is behind gets the shot. If nobody shoots in time, he makes 45%. The swipe happens on the phone, so the database takes the phone's word for it: somebody who edits the page could cheat on it, but only in games that were close anyway.
 
+**Blocking.** When two people play each other, the one on defense gets one jump, and he's in the air for 0.9 seconds. If the shot goes up in that time, the shooter's mistakes count more: somebody who hits 75% drops to about 60%. The shooter sees him jump, so he can wait for him to land, or press and hold the ball to fake him first. The jump and the flight of the ball go straight from phone to phone, so everyone in the room watches the same shot.
+
 **Three-point contest.** After the trade deadline (or after 41 games if there are no trades) every person's best shooter takes one round. See below for the rules. The winner's shooter is hot for the rest of the year, which adds 1.5 to the team rating, and the winner gets 25 Buckets. AI teams don't take part.
 
 **Predictions.** Anyone who isn't in a round picks who wins each series in it, for 1 point in the first round, 2 in the semifinals and 4 in the final. The best guesser gets an extra respin in the rematch, with at least 5 points. In solo and shared-phone games the bots who are out play along.
@@ -228,6 +230,7 @@ The host can switch each of these off. The **Quick** style does it in one tap: b
 
 ## Three-point contest
 
+It's part of a season, and it's also a game of its own from the home screen: a room with friends, pass and play, or against bots.
 
 - Five racks of five balls in 30 seconds. The last ball on every rack is gold and counts double, so a perfect round is 30.
 - After every rack the hoop moves to a new spot. With "Gets harder" on, it also sways from round 2.
