@@ -113,7 +113,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `index.html`, `styles.css`, `img`, `fonts` | The page and its look |
 | `js/engine.js` | Game rules, solo mode, pass and play, and bots |
 | `js/ui.js` | All the screens |
-| `js/hoop.js` | The hoop on the home screen and the last shot |
+| `js/hoop.js` | The hoop on the home screen, the last shot and the three-point contest |
 | `js/extra.js` | Awards, playoff box scores, live endings and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/looks.js` | Balls, outfits, jerseys, floors and celebrations from the shop |
@@ -195,7 +195,7 @@ By default every room plays a 16-team league. The people in the room take the fi
 AI teams are also rated on how good that team really was, using its best three seasons in that era. That moves a squad up or down by at most 8 points, so the 1990s Bulls are a problem and the 1980s Heat aren't. Even the worst expansion team keeps a rating of about 76, so it wins a few. If you draft their stars, a great team loses that bonus. All-Star teams don't get this.
 
 - 82 games, 5 or 6 against each team. The chance in each game depends on both teams' ratings.
-- The top 8 make the playoffs. Every series is best of 7. The better team's advantage counts for a fifth more there, because the best players play more.
+- The top 8 make the playoffs. Every series is best of 7, or best of 3 if the host picks that. The better team's advantage counts for a fifth more there, because the best players play more.
 - Ties in the standings go to head-to-head, then team rating.
 - The room's winner is whoever goes furthest in the playoffs, then whoever has the better seed.
 
@@ -220,9 +220,25 @@ What the assistants say comes from a number drawn at the start of the season, so
 
 **Last shots.** A game that lands within 0.28 x min(p, 1-p) of going the other way (p = your chance of winning it) comes down to a last shot, so about one game in five. The person swipes, and the ball decides it: in and you win by 1, out and you lose by 1. For somebody who hits half of them it changes nothing. Your top scorer takes it, or the next man if the other team doubled him. The better he scores and shoots, the more forgiving the rim is. When two people play each other, whoever is behind gets the shot. If nobody shoots in time, he makes 45%. The swipe happens on the phone, so the database takes the phone's word for it: somebody who edits the page could cheat on it, but only in games that were close anyway.
 
+**Three-point contest.** After the trade deadline (or after 41 games if there are no trades) every person's best shooter takes one round. See below for the rules. The winner's shooter is hot for the rest of the year, which adds 1.5 to the team rating, and the winner gets 25 Buckets. AI teams don't take part.
+
 **Predictions.** Anyone who isn't in a round picks who wins each series in it, for 1 point in the first round, 2 in the semifinals and 4 in the final. The best guesser gets an extra respin in the rematch, with at least 5 points. In solo and shared-phone games the bots who are out play along.
 
-The host can switch each of these off.
+The host can switch each of these off. The **Quick** style does it in one tap: best of 3, no assistants, no trades, no contest and 20 seconds a round, for a game of about 5 minutes. In a best-of-3 series only a deciding Game 3 plays out live.
+
+## Three-point contest
+
+
+- Five racks of five balls in 30 seconds. The last ball on every rack is gold and counts double, so a perfect round is 30.
+- After every rack the hoop moves to a new spot. With "Gets harder" on, it also sways from round 2.
+- You can shoot the next ball while the last one is still in the air. A ball that has left your hand before the buzzer counts.
+- **Most points:** 1, 3 or 5 rounds added up. Level at the top means a shoot-off: two racks in 12 seconds.
+- **Knockout:** the lowest score goes home each round, and the bottom two while more than four are left.
+- Level on points in a round? The longest streak wins, then the most shots made.
+- Everybody shoots under the same conditions here. In a season, a better shooter gets away with a rougher swipe.
+- A winner gets 15 Buckets with friends, up to 90 a day, and 3 against bots or on a shared phone.
+
+Online, everyone shoots at the same time and sees the others' scores live. The shots happen on the phones, so the database takes their word for the score, as long as the numbers are possible. That's also why it pays little.
 
 ## Buckets and the shop
 
@@ -235,7 +251,9 @@ Buckets only buy looks: balls, mascot outfits, jerseys, floors and win celebrati
 | Each right prediction | 10 | 3 |
 | Best predictions | 25 | 10 |
 | Winning a room with no league | 50 | 15 |
-| Limit a day | 600 | 100 |
+| Winning the three-point contest in a season | 25 | 5 |
+| Winning a contest on its own | 15 | 3 |
+| Limit a day | 600, plus 90 for contests on their own | 100 |
 
 The daily challenge pays 20. Games with friends are paid by the database. Solo games happen on the phone and can't be checked, so they pay less and stop at 100 a day. Without an account, up to 100 wait on the device until there is one. Some things can't be bought, only won with a badge.
 

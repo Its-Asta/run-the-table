@@ -57,7 +57,7 @@
       catch (e) { if (e.message === 'GONE') { this.close(); this.gone(); } else this.lost = true; }
     }
     loop() { // live updates come over the socket; this keeps the clock honest and covers for a dropped socket
-      if (this.dead) return; const busy = ['ban', 'system', 'coach', 'staff', 'draft', 'trade', 'po'].includes(this.s.phase), d = this.s.deadline && busy ? this.s.deadline - this.now() + 850 : 1e9, base = !this.live ? 1300 : busy ? 5000 : 10000;
+      if (this.dead) return; const busy = ['ban', 'system', 'coach', 'staff', 'draft', 'trade', 'three', 'po'].includes(this.s.phase), d = this.s.deadline && busy ? this.s.deadline - this.now() + 850 : 1e9, base = !this.live ? 1300 : busy ? 5000 : 10000;
       this.t = setTimeout(async () => { await this.poll(); this.loop(); }, Math.max(350, Math.min(base, d)));
     }
     async act(fn, args = {}) { const r = await rpc(fn, { rid: this.id, ...args }).catch(e => { if (e.message === 'TAKEN' || e.message === 'HIRED') this.poll(); throw e; }); if (r?.state) this.take(r.state); return r; }
@@ -69,6 +69,7 @@
     steal(victim, pid, lineup) { return this.act('room_steal', { victim, pid, lineup }); } ban(pid) { return this.act('room_ban', { pid }); }
     skip(who) { return this.act('room_skip', { who }); } move(mv, ride) { return this.act('room_move', { mv, r: this.s.po?.r, g: this.s.po?.g, ride: !!ride }); } play(act, v = null) { return this.act('room_play', { r: this.s.po?.r, g: this.s.po?.g, act, v }); } guess(picks) { return this.act('room_guess', { r: this.s.po?.r, picks }); } staff(ids) { return this.act('room_staff', { ids }); } staffSpin() { return this.act('room_staff_spin'); }
     trade(act, { k = null, who = null, x = null, y = null } = {}) { return this.act('room_trade', { act, k, who, x, y }); } kick(who) { return this.act('room_kick', { who }); } invite(who) { return this.act('room_invite', { who }); }
+    three(act, v = {}) { return this.act('room_three', { r: this.s.th?.r, act, p: v.p, m: v.m, s: v.s, n: v.n }); }
     react(e) { this.ch.send({ type: 'broadcast', event: 'react', payload: { u: this.me, e } }); }
     close() { this.dead = true; clearTimeout(this.t); document.removeEventListener('visibilitychange', this.wake); sb.removeChannel(this.ch); }
     async leave() { this.close(); await rpc('room_leave', { rid: this.id }).catch(() => { }); }

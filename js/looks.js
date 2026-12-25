@@ -4,6 +4,7 @@
   /* balls: c = colour, s = shade, l = seams, f = mouth, d = gradient, x = extra drawing on top of the ball */
   const rad = (id, ...st) => `<defs><radialGradient id="${id}" cx=".36" cy=".3" r=".8">${st.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</radialGradient></defs>`;
   const BALLS = {
+    'b.money': { c: '#ffc93f', s: '#dd9512', l: '#5a3800' },   // the last ball on every rack of the three-point contest. It's not in the shop
     'b.street': { c: '#2d3458', s: '#151a35', l: '#aab6e6', f: W }, 'b.ice': { c: '#c4e8ff', s: '#7fb9e6', l: '#2a6bb0' }, 'b.gum': { c: '#ff8fc8', s: '#dd5a9d', l: '#fff' }, 'b.lime': { c: '#bdea3f', s: '#83b718', l: '#234509' },
     'b.tri': { c: '#f5f7ff', s: '#c3cbe8', l: INK, x: '<path d="M19 23.5A55 55 0 0019 96.5C37 77 37 44 19 23.5z" fill="#e5352b"/><path d="M101 23.5A55 55 0 01101 96.5C83 77 83 44 101 23.5z" fill="#2c62e8"/>' },
     'b.galaxy': { d: rad('gx', [0, '#9b5cff'], [.45, '#4a1fb0'], [1, '#12083a']), c: 'url(#gx)', s: '#0a0426', l: '#b79bff', f: W, x: '<g fill="#fff"><circle cx="24" cy="48" r="1.5"/><circle cx="36" cy="94" r="1.8"/><circle cx="92" cy="44" r="1.4"/><circle cx="99" cy="74" r="1.9"/><circle cx="60" cy="108" r="1.3"/><circle cx="17" cy="72" r="1.2"/><circle cx="83" cy="101" r="1.4"/><circle cx="29" cy="82" r=".9"/><circle cx="88" cy="88" r=".9"/></g><path d="M10 78Q50 104 108 66" stroke="#ff8ce0" stroke-width="5" opacity=".28" fill="none"/>' },

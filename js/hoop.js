@@ -59,19 +59,27 @@
     const dx = z.x - q[0].x, up = q[0].y - z.y; return { dx, up, speed, angle: Math.atan2(dx, up) };
   }
 
+  const again = (el, c) => { el.classList.remove(c); void el.getBoundingClientRect(); el.classList.add(c); };
+  function paintBall(ball, shade, W, s, owed) { // on the rim the ball follows the painted ring, which is seen from a little above
+    const k = 1 / (1 + K * s.z), w = W.w, on = (CAM - s.y - (s.z - HOOPZ) * .173) * .74, late = s.ride || s.made ? 0 : owed, X = (s.x + s.vx * late) * (k + (.74 - k) * s.hug) * w, Y = ((CAM - s.y - s.vy * late) * k * (1 - s.hug) + on * s.hug - CAM) * w; ball.style.transform = `translate3d(${X}px,${Y}px,0) scale(${k}) rotate(${s.spin}deg)`;
+    ball.style.zIndex = s.z > GLASS ? 0 : s.ride ? (s.z > HOOPZ ? 3 : 5) : s.made || (s.y < W.h && s.z > HOOPZ - R) ? 3 : 5; shade.style.transform = `translate(${X}px,${((CAM + .135) * k - CAM - .135) * w}px) scale(${k * clamp(1 - s.y * .28, .4, 1)})`; return [X, Y, k, s.spin];
+  }
+  function swipes(pad, w, o) { // finger on the pad: down(), then up(speed, angle), or up() when it wasn't a swipe
+    let pts = null; const mark = e => pts.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+    pad.addEventListener('pointerdown', e => { if (pts || e.button || !o.can()) return; pts = []; pts.id = e.pointerId; mark(e); o.down(); try { pad.setPointerCapture(e.pointerId); } catch { } });
+    pad.addEventListener('pointermove', e => { if (pts?.id === e.pointerId) (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]).forEach(mark); });
+    pad.addEventListener('pointerup', e => { if (pts?.id !== e.pointerId) return; mark(e); const s = read(pts); pts = null; window.SFX.wake(); if (!s || s.up < w() * .07) o.up(); else o.up(s.speed / w(), s.angle); });
+    pad.addEventListener('pointercancel', e => { if (pts?.id === e.pointerId) { pts = null; o.off?.(); } });
+  }
   function attach(H, o) {
     const $ = q => H.querySelector(q), S = window.SFX, ball = $('.ball'), net = $('.net'), shade = $('.shade'), led = $('#hl'), tip = $('#tip'), parts = [led, $('.pole'), $('.bb'), ...H.querySelectorAll('.rim')];
-    let W, shot = null, pts = null, back = 0, from = null, amp = 0, ph = 0, streak = 0, best = o.best || 0, made = 0, missed = 0, last = 0, owed = 0, run = false, key = 0;
+    let W, shot = null, back = 0, from = null, amp = 0, ph = 0, streak = 0, best = o.best || 0, made = 0, missed = 0, last = 0, owed = 0, run = false, key = 0;
     const alive = () => H.isConnected, hx = () => amp * Math.sin(ph), level = () => Math.min(MOVES.length - 1, Math.floor(streak / 5));
-    const once = o.once;   // a last shot: one ball, and the rim is more or less forgiving. help below 0 makes every mistake bigger
+    const once = o.once;   // a last shot: one ball. help below 0 makes every mistake bigger
     const say = () => { if (once) return; tip.innerHTML = made + missed ? `Streak ${streak}<small>Best ${best}</small>` : best ? `Swipe up to shoot<small>Best streak ${best}</small>` : 'Swipe up to shoot'; };
     const face = c => { ball.classList.remove('ha', 'sa', 'oh'); if (c) ball.classList.add(c); };
-    const again = (el, c) => { el.classList.remove(c); void el.getBoundingClientRect(); el.classList.add(c); };
     const place = (X, Y, s, r) => { ball.style.transform = `translate3d(${X}px,${Y}px,0) scale(${s}) rotate(${r}deg)`; };
-    function draw(s) { // on the rim the ball follows the painted ring, which is seen from a little above
-      const k = 1 / (1 + K * s.z), w = W.w, on = (CAM - s.y - (s.z - HOOPZ) * .173) * .74, late = s.ride || s.made ? 0 : owed, X = (s.x + s.vx * late) * (k + (.74 - k) * s.hug) * w, Y = ((CAM - s.y - s.vy * late) * k * (1 - s.hug) + on * s.hug - CAM) * w; from = [X, Y, k, s.spin]; place(X, Y, k, s.spin);
-      ball.style.zIndex = s.z > GLASS ? 0 : s.ride ? (s.z > HOOPZ ? 3 : 5) : s.made || (s.y < W.h && s.z > HOOPZ - R) ? 3 : 5; shade.style.transform = `translate(${X}px,${((CAM + .135) * k - CAM - .135) * w}px) scale(${k * clamp(1 - s.y * .28, .4, 1)})`;
-    }
+    const draw = s => { from = paintBall(ball, shade, W, s, owed); };
     function call(text, good) {
       const c = document.createElement('b'); c.className = 'call' + (good ? '' : ' off'); c.textContent = text; H.append(c);
       c.animate([{ transform: 'translate(-50%,0) scale(2)', opacity: 0 }, { transform: 'translate(-50%,0)', opacity: 1, offset: .16 }, { transform: 'translate(-48%,0)', opacity: 1, offset: .72 }, { transform: 'translate(-20%,0)', opacity: 0 }], { duration: 950, easing: 'ease-out' }).onfinish = () => c.remove();
@@ -102,15 +110,54 @@
       if (shot || back || amp) requestAnimationFrame(frame); else run = false;
     }
     const wake = () => { if (!run) { run = true; last = performance.now(); requestAnimationFrame(frame); } };
-    let used = false; function fire(speed, angle) { if (shot || back || used) return; W = world(H.offsetWidth, H.offsetHeight); if (once) { if (!once.open()) return; used = true; speed = V0 * (speed / V0) ** (1 - once.help); angle *= 1 - once.help; once.shot(Shot.play(W, speed, angle).made); } shot = new Shot(W, speed, angle); owed = 0; H.classList.add('air'); face('oh'); S.jump(); wake(); }
+    let used = false; function fly(speed, angle, D) { if (shot || back) return; W = world(H.offsetWidth, H.offsetHeight, D); shot = new Shot(W, speed, angle); owed = 0; H.classList.add('air'); face('oh'); S.jump(); wake(); }
+    function fire(speed, angle) {
+      if (shot || back || used) return; if (once) { if (once.watch || !once.open()) return; used = true; const W = world(H.offsetWidth, H.offsetHeight), h = once.help - (once.extra?.() || 0); speed = V0 * (speed / V0) ** (1 - h); angle *= 1 - h; once.shot(Shot.play(W, speed, angle).made, speed, angle, W.D); } fly(speed, angle);
+    }
     const hint = () => { tip.textContent = once ? 'Swipe up' : 'Swipe up to shoot'; again(tip, 'nudge'); };
-    const mark = e => pts.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
-    H.addEventListener('pointerdown', e => { if (shot || back || used || e.button) return; pts = []; mark(e); H.classList.add('hold'); try { H.setPointerCapture(e.pointerId); } catch { } });
-    H.addEventListener('pointermove', e => { if (pts) (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]).forEach(mark); });
-    const up = e => { if (!pts) return; mark(e); const s = read(pts), w = H.offsetWidth; pts = null; H.classList.remove('hold'); S.wake(); if (!s || s.up < w * .07) return hint(); fire(s.speed / w, s.angle); };
-    H.addEventListener('pointerup', up); H.addEventListener('pointercancel', () => { pts = null; H.classList.remove('hold'); });
+    const grip = on => { H.classList.toggle('hold', on); if (!once?.watch) once?.hold?.(on); };
+    swipes(H, () => H.offsetWidth, { can: () => !shot && !back && !used && !once?.watch, down: () => grip(true), off: () => grip(false), up: (speed, angle) => { grip(false); speed ? fire(speed, angle) : hint(); } });
     ball.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { key = performance.now(); e.preventDefault(); } }); ball.addEventListener('keyup', e => { if (key && (e.key === ' ' || e.key === 'Enter')) { const held = Math.min(1400, performance.now() - key); key = 0; S.wake(); fire(V0 * Math.exp((held - 600) / 900), 0); } });   // no mouse or finger: hold the key longer for more power
-    say(); return { get shots() { return made + missed; }, get state() { return { made, missed, streak, best, amp, flying: !!(shot || back) }; } };
+    say(); return { fly, hold: on => H.classList.toggle('hold', on), get shots() { return made + missed; }, get state() { return { made, missed, streak, best, amp, flying: !!(shot || back) }; } };
   }
-  window.Hoop = { attach, world, Shot, read, V0, MOVES };
+
+  /* The three-point contest: racks of five, and the next ball is in your hands before the last one lands. After every rack the hoop moves to a new spot.
+     o: pad = where you can swipe, racks, sway (0 to 2), help, skins = [ball, money ball], from = what the balls you already shot were worth,
+     open() = is the clock running, got(list) = a ball landed, end(list) = the last one is down */
+  const SPOTS = [-.18, .15, -.05, .2, -.12], SWAY = [[0, 4], [.055, 4.4], [.095, 3.5]], FEED = 110;
+  function rack(H, o) {
+    const S = window.SFX, $ = q => H.querySelector(q), pad = o.pad || H, net = $('.net'), bb = $('.bb'), parts = [$('.led'), $('.pole'), bb, ...H.querySelectorAll('.rim')], first = $('.ball'), shade0 = $('.shade'), total = o.racks * 5, got = [...(o.from || [])], w = () => H.offsetWidth;
+    const balls = Array.from({ length: 6 }, (_, i) => { const el = i ? first.cloneNode(true) : first, sh = i ? shade0.cloneNode() : shade0; if (i) H.append(sh, el); el.tabIndex = -1; return { el, sh, skin: 0, shot: null }; }), off = b => { b.shot = null; b.el.classList.add('off'); b.sh.classList.add('off'); }; balls.forEach(off);
+    let W = null, next = got.length, spot = Math.min(o.racks - 1, Math.floor(next / 5)), x = SPOTS[spot], ph = 0, last = 0, hand = null, free = 0, early = null, note = null, ended = false, streak = 0, key = 0;
+    const flying = () => balls.filter(b => b.shot), waiting = () => flying().some(b => !b.told), worth = k => k % 5 === 4 ? 2 : 1;
+    const say = (text, c = '') => { note?.remove(); note = document.createElement('b'); note.className = 'call sm ' + c; note.textContent = text; H.append(note); const n = note; n.animate([{ transform: 'translate(-50%,0) scale(1.6)', opacity: 0 }, { transform: 'translate(-50%,0)', opacity: 1, offset: .15 }, { transform: 'translate(-50%,0)', opacity: 1, offset: .7 }, { transform: 'translate(-50%,-12px)', opacity: 0 }], { duration: 800, easing: 'ease-out' }).onfinish = () => n.remove(); };
+    function feed(t) { // the next ball. On a new rack it waits until the last one is down and the hoop has moved
+      if (hand || next >= total || !o.open() || t < free) return; const b = balls.find(b => !b.shot); if (!b || next % 5 === 0 && waiting()) return; spot = Math.floor(next / 5); hand = b; b.k = next; b.told = false; const gold = next % 5 === 4 ? 1 : 0;
+      if (b.skin !== gold) { b.skin = gold; b.el.querySelector('.sq').innerHTML = o.skins[gold]; } b.el.className = 'ball hand' + (gold ? ' gold' : ''); b.sh.className = 'shade'; b.el.style.transform = b.sh.style.transform = b.el.style.zIndex = ''; if (early) { const e = early; early = null; if (t - e.t < 260) fire(e.speed, e.angle); }
+    }
+    function fire(speed, angle) {
+      if (!hand) { early = { speed, angle, t: performance.now() }; return; } if (!o.open()) return; W = world(w(), H.offsetHeight); const h = o.help || 0; speed = V0 * (speed / V0) ** (1 - h); angle *= 1 - h; const b = hand; hand = null; next++; free = performance.now() + FEED; b.shot = new Shot(W, speed, angle); b.owed = 0; b.el.className = 'ball away oh' + (b.skin ? ' gold' : ''); S.jump();
+    }
+    function settle(b, ok) {
+      if (b.told) return; b.told = true; const v = ok ? worth(b.k) : 0, s = b.shot; got[b.k] = v; b.el.classList.remove('oh'); b.el.classList.add(ok ? 'ha' : 'sa');
+      if (ok) { streak++; S.swish(); again(net, 'go'); navigator.vibrate?.(12); if (v > 1 || streak > 2) { const q = net.getBoundingClientRect(); o.burst?.(q.left + q.width / 2, q.top + 10, v > 1 ? 22 : 12, v > 1 ? ['#ffc93f', '#fff3c2'] : undefined); } say(v > 1 ? '+2' : streak > 2 ? streak + ' straight' : s.glass ? 'Bank!' : s.turns > .5 ? 'Rolled in!' : 'Yes!', v > 1 ? 'gold' : ''); if (streak === 5 || streak === 10) S.crowd(); }
+      else { streak = 0; say(s.why(), 'off'); } o.got(Array.from(got, v => v || 0));
+    }
+    function frame(t) {
+      if (!H.isConnected) return; const dt = Math.min(.034, (t - last) / 1000 || .016), [A, T] = SWAY[o.sway || 0], hoop = () => x + A * Math.sin(ph), h0 = hoop(); last = t; x += (SPOTS[spot] - x) * (1 - Math.exp(-dt * 11)); ph += dt * 6.2832 / T;
+      const h1 = hoop(), px = (h1 * .74 * w()).toFixed(2) + 'px 0'; if (px !== parts.px) { parts.px = px; parts.forEach(e => { e.style.translate = px; }); }
+      for (const b of flying()) {
+        b.owed += dt; for (let n = Math.floor(b.owed * 240 + 1e-6), i = 1; i <= n && b.shot; i++) {
+          b.owed -= 1 / 240; const s = b.shot, ev = s.step(1 / 240, h0 + (h1 - h0) * i / n); if (ev === 'glass') { again(bb, 'hit'); S.clank(); } else if (ev === 'rim') S.clank(); else if (ev === 'roll') S.roll(); else if (ev === 'in') settle(b, true);
+          if (!s.made && !s.ride && s.vy < 0 && s.y < W.h - .13) settle(b, false); if (ev === 'floor' || s.t > 7) { settle(b, false); if (!s.made) S.bounce(); off(b); }
+        } if (b.shot) paintBall(b.el, b.sh, W, b.shot, b.owed);
+      }
+      feed(t); if (!o.open() && o.begun() || next >= total) { if (hand) { off(hand); hand = null; } if (!waiting() && !ended) { ended = true; o.end(Array.from(got, v => v || 0)); } } if (!ended || flying().length) requestAnimationFrame(frame);
+    }
+    swipes(pad, w, { can: () => !ended, down() { hand?.el.classList.add('hold'); }, off() { hand?.el.classList.remove('hold'); }, up(speed, angle) { hand?.el.classList.remove('hold'); if (speed) fire(speed, angle); } });
+    pad.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { key = performance.now(); e.preventDefault(); } }); pad.addEventListener('keyup', e => { if (key && (e.key === ' ' || e.key === 'Enter')) { const held = Math.min(1400, performance.now() - key); key = 0; fire(V0 * Math.exp((held - 450) / 900), Math.atan(SPOTS[spot] * .74 / world(w(), H.offsetHeight).D)); } });   // with a keyboard the aim is done for you, and how long you hold is the power
+    parts.forEach(e => { e.style.translate = (x * .74 * w()).toFixed(2) + 'px 0'; }); requestAnimationFrame(t => { last = t; frame(t); });
+    return { fire, get list() { return Array.from(got, v => v || 0); }, get spot() { return SPOTS[spot]; }, get ready() { return !!hand; }, get next() { return next; } };
+  }
+  window.Hoop = { attach, rack, world, Shot, read, V0, MOVES, SPOTS };
 })();

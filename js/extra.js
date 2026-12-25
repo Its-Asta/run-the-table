@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, before, gain, calls, needs, inLg: teamAt } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, before, gain, calls, needs, HOT, inLg: teamAt } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -70,7 +70,7 @@
     // luck
     const luck = row.w - base; if (!s.daily && !s.beat && set.luck !== 'none' && Math.abs(luck) >= 3.5) add(Math.sign(luck) * Math.min(6, Math.abs(luck) / 2), 'Luck', `A team like yours wins about ${Math.round(base)} games. You got ${row.w}.`);
     // the deadline
-    if (lg?.tr && p.r0) { const got = Object.values(p.roster).filter(x => !Object.values(p.r0).includes(x)), gave = Object.values(p.r0).filter(x => !Object.values(p.roster).includes(x)), d = lg.s[i] - lg.s0[i], fm = p.fm || {}, nm = l => l.map(x => P[x].name).join(' and '); if (got.length) add(Math.abs(d) < .05 ? .05 : d, 'The trade deadline', `You got ${nm(got)} for ${nm(gave)}.${got.filter(x => fm[x]).map(x => fm[x] < 0 ? ` ${short(P[x].name)} was playing hurt.` : ` ${short(P[x].name)} caught fire.`).join('')} Your rating went from ${f1(lg.s0[i])} to ${f1(lg.s[i])}.`); }
+    if (lg?.tr && p.r0) { const got = Object.values(p.roster).filter(x => !Object.values(p.r0).includes(x)), gave = Object.values(p.r0).filter(x => !Object.values(p.roster).includes(x)), d = lg.s[i] - lg.s0[i] - (p.hot ? HOT : 0), fm = p.fm || {}, nm = l => l.map(x => P[x].name).join(' and '); if (got.length) add(Math.abs(d) < .05 ? .05 : d, 'The trade deadline', `You got ${nm(got)} for ${nm(gave)}.${got.filter(x => fm[x]).map(x => fm[x] < 0 ? ` ${short(P[x].name)} was playing hurt.` : ` ${short(P[x].name)} caught fire.`).join('')} Your rating went from ${f1(lg.s0[i])} to ${f1(lg.s0[i] + d)}.`); }
     // playoffs
     if (lg) {
       const k = lg.po.findLastIndex(m => m.a === i || m.b === i), m = lg.po[k]; if (m && row.r < 4) { const mine = m.a === i, o = mine ? m.b : m.a, c = 100 * beat((mine ? 1 : -1) * seriesOdds(lg, m.a, m.b, 0, 0, set), 0), e = lg.mx ? matchup(p, teamAt(lg, o), set.mode) : 0; bad.push({ v: 5, t: `The ${['first round', 'semifinals', 'final'][k < 4 ? 0 : k < 6 ? 1 : 2]}`, d: `On paper you had a ${Math.round(c)}% chance in each game against ${label(o)}.${e < -.05 ? ` Their ${SYSTEMS[teamAt(lg, o).sys].n} beats your ${SYSTEMS[p.sys].n}.` : ''}` }); }
