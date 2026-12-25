@@ -245,6 +245,9 @@ It's part of a season, and it's also a game of its own from the home screen: a r
 
 Online, everyone shoots at the same time and sees the others' scores live. The shots happen on the phones, so the database takes their word for the score, as long as the numbers are possible. That's also why it pays little.
 
+## Tournament
+
+Pick **Tournament** under Style. Everybody drafts, there's no season, and the people in the room go straight into a knockout. It works for 2 to 8 people and it's best with 4 or more. The best team on paper is the first seed. With fewer than 8 teams, the top seeds skip the first round, and they can predict the other series while they wait. Games work like the playoffs: a call before each one, assistants, live endings, last shots and blocks. The host picks best of 7, best of 3 or one game a round. The bracket shows where everyone stands. A tournament counts for belts and wins, but not for the average wins or the best season on your profile.
 ## The belt
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
@@ -266,6 +269,8 @@ Buckets only buy looks: balls, mascot outfits, jerseys, floors and win celebrati
 | Winning a room with no league | 50 | 15 |
 | Winning the three-point contest in a season | 25 | 5 |
 | Winning a contest on its own | 15 | 3 |
+| Winning a tournament | 60 | 20 |
+| Reaching the final of a tournament | 20 | 5 |
 | Limit a day | 600, plus 90 for contests on their own | 100 |
 
 The daily challenge pays 20. Games with friends are paid by the database. Solo games happen on the phone and can't be checked, so they pay less and stop at 100 a day. Without an account, up to 100 wait on the device until there is one. Some things can't be bought, only won with a badge.

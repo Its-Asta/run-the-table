@@ -153,9 +153,9 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true };
-  const tradeOn = x => !!(x.trade && x.league && !x.tank), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || x.trade));
-  const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank), contestOn = x => !!(x.contest && x.league && !x.tank), momentsOn = x => !!(x.moments && x.league && !x.tank);
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
+  const cupOn = x => !!(x.cup && x.league && !x.tank), tradeOn = x => !!(x.trade && x.league && !x.tank && !x.cup), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || tradeOn(x)));
+  const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank), contestOn = x => !!(x.contest && x.league && !x.tank && !x.cup), momentsOn = x => !!(x.moments && x.league && !x.tank && !x.cup);
   /* four random coaches from one era */
   function coachRoll(mode, taken, eras, not) {
     const free = e => Object.values(COACH).filter(c => c.mode === coachMode(mode) && c.eras.includes(e) && !taken.has(c.id));
@@ -168,6 +168,7 @@
   const PRESETS = {
     Classic: {},
     Quick: { bo: 3, staff: false, trade: false, contest: false, moments: false, timer: 20 },
+    Tournament: { cup: true, bo: 3 },
     'Ball Knowledge': { stats: false },
     'No Mercy': { stats: false, respins: 0, timer: 15 },
     Chaos: { ban: true, steal: true, respins: -1 },
@@ -223,8 +224,8 @@
   }
   const won = m => m.g.at(-1) === '1' ? m.a : m.b;
   function pairs(lg, r) { // who plays who in playoff round 0, 1 or 2, better seed first
-    const sd = lg.seeds, w = lg.po.map(won), hi = (a, b) => sd.indexOf(a) < sd.indexOf(b) ? [a, b] : [b, a];
-    return r === 0 ? [[0, 7], [3, 4], [1, 6], [2, 5]].map(([a, b]) => [sd[a], sd[b]]) : r === 1 ? [hi(w[0], w[1]), hi(w[2], w[3])] : [hi(w[4], w[5])];
+    const sd = lg.seeds, w = lg.po.map(won), hi = (a, b) => sd.indexOf(a) < sd.indexOf(b) ? [a, b] : [b, a];   // -1 = nobody. A tournament with fewer than 8 teams has gaps, and whoever is drawn against one goes straight through
+    return r === 0 ? [[0, 7], [3, 4], [1, 6], [2, 5]].map(([a, b]) => [sd[a] ?? -1, sd[b] ?? -1]) : r === 1 ? [hi(w[0], w[1]), hi(w[2], w[3])] : [hi(w[4], w[5])];
   }
   /* ---------- assistant coaches ----------
      Before every playoff game the other team has something going on: 0 they're ready for tricks, 1 their star is forcing it, 2 they want to
@@ -260,18 +261,19 @@
     const w = staffOn(set) ? gameLean(lg, i, j, r, g) : []; let top = -1e9, out = 0;
     for (const m of [0, 1, 2, 3]) { const v = ride && w.length ? w[m] : seriesOdds(lg, i, j, m, 0, set) - (m ? .05 : 0) + w.reduce((a, p, o) => a + p * gain(m, o), 0); if (v > top + 1e-9) { top = v; out = m; } } return out;
   }
-  const FIRST = [0, 4, 6, 7], needs = m => m.n || 4, over = m => { const a = m.g.split('1').length - 1; return a >= needs(m) || m.g.length - a >= needs(m); },   // n = wins it takes, 4 unless it says so
+  const winsFor = set => ({ 1: 1, 3: 2 })[set.bo] || 4, FIRST = [0, 4, 6, 7], needs = m => m.n || 4, over = m => { const a = m.g.split('1').length - 1; return a >= needs(m) || m.g.length - a >= needs(m); },   // n = wins it takes, 4 unless it says so
     roundOf = (lg, r) => lg.po.slice(FIRST[r], FIRST[r + 1]);
   const roundsDone = lg => [0, 1, 2].filter(r => lg.po.length >= FIRST[r + 1] && roundOf(lg, r).every(over)).length;
+  const playing = l => l.filter(m => (Array.isArray(m) ? m[1] : m.b) >= 0).flatMap(m => Array.isArray(m) ? m : [m.a, m.b]), allByes = l => l.every(m => m[1] < 0);   // the teams with an opponent this round
   function openRound(lg, r, set, live = () => false, hold) { // series with nobody from the room in them are played straight away, unless somebody still has to predict them (hold). They have no x
-    const n = set.bo === 3 ? { n: 2 } : {}; lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => live(a) || live(b) ? { a, b, g: '', x: [], ...n } : { a, b, g: hold ? '' : wholeSeries(lg, a, b, set), ...n })];
+    const w = winsFor(set), n = w < 4 ? { n: w } : {}; lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => b < 0 ? { a, b, g: '1', n: 1, bye: 1 } : live(a) || live(b) ? { a, b, g: '', x: [], ...n } : { a, b, g: hold ? '' : wholeSeries(lg, a, b, set), ...n })];
   }
-  const wholeSeries = (lg, a, b, set) => series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck, set.bo === 3 ? 2 : 4);
+  const wholeSeries = (lg, a, b, set) => series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck, winsFor(set));
   /* The end of a close game. In a game that could knock somebody out, people watch the last three minutes and have one timeout. Calling it while the
      other team is on a run is worth TIMEOUT. After that, any game that lands within CLOSE of going the other way comes down to a last shot. For somebody
      who hits half of them it changes nothing. People who let their staff run the series don't get either. Same numbers as in setup.sql. */
   const CLOSE = .28, TIMEOUT = .3, AUTO = .45, LIVE = 19200, SHOTCLOCK = 9000, BLOCK = .35, HANG = 900;   // AUTO = how often a player hits it when nobody shoots for him. BLOCK = how much harder the shot gets with a defender in the air (75% turns into about 60%), HANG = how long he stays up
-  const big = m => { const a = m.g.split('1').length - 1, b = m.g.length - a; return m.n ? a === m.n - 1 && b === a : a === 3 || b === 3; };   // could somebody go home tonight? A quick series only stops for the deciding game
+  const big = m => { const a = m.g.split('1').length - 1, b = m.g.length - a; return m.n ? a === m.n - 1 && b === a : a === 3 || b === 3; };   // could somebody go home tonight? A short series only stops for the deciding game
   function playGame(lg, r, set, mv, c) { // the next game in every series that's still going. mv = {team: move} for the people. x keeps both moves, what was going on with the other team, and how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b)
     const rd = staffOn(set), g = lg.pl.length; lg.po = lg.po.map((m, k) => {
       if (k < FIRST[r] || over(m)) return m; if (!m.x) return { ...m, g: wholeSeries(lg, m.a, m.b, set) };
@@ -289,7 +291,7 @@
   /* predictions: people who are out pick who wins each series. The final counts 4, the semifinals 2 each, the first round 1 each */
   const GP = [1, 2, 4], GMIN = 5;   // the best guesser needs at least 5 points to win the extra respin
   function tipped(lg) { // {id: {n: right, p: points}}
-    const out = {}; (lg.gs || []).forEach((g, r) => Object.entries(g || {}).forEach(([id, l]) => { const o = out[id] ||= { n: 0, p: 0 }; roundOf(lg, r).forEach((m, k) => { if (over(m) && won(m) === l[k]) { o.n++; o.p += GP[r]; } }); })); return out;
+    const out = {}; (lg.gs || []).forEach((g, r) => Object.entries(g || {}).forEach(([id, l]) => { const o = out[id] ||= { n: 0, p: 0 }; roundOf(lg, r).forEach((m, k) => { if (!m.bye && over(m) && won(m) === l[k]) { o.n++; o.p += GP[r]; } }); })); return out;
   }
   /* ---------- three-point contest ----------
      Five racks of five balls in 30 seconds. The last ball on every rack counts double, so a perfect round is 30. In a draft it happens at the
@@ -338,10 +340,10 @@
   }
   const momentText = p => { const M = MOMENTS[p.mo.k]; return p.mo.o ? `You gambled on "${M.b.toLowerCase()}" and it ${p.mo.v > 0 ? 'paid off' : 'backfired'}` : `You played it safe: "${M.a.toLowerCase()}"`; };
   /* Buckets: what a finished game is worth. Online games are paid by the database with the same numbers, solo ones are worth less and capped at 100 a day */
-  const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50, three: 25, solo3: 15 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15, three: 5, solo3: 3 } }, PAYCAP = { on: 600, solo: 100, daily: 20, three: 90 };   // three = the contest in a draft, solo3 = the contest as a game of its own
+  const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50, three: 25, solo3: 15, cup: 60, cup2: 20 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15, three: 5, solo3: 3, cup: 20, cup2: 5 } }, PAYCAP = { on: 600, solo: 100, daily: 20, three: 90 };   // three = the contest in a draft, solo3 = the contest as a game of its own
   function pay(s, id, kind) { // [[what for, how many]]
     const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (!row || R.rows.length < 2) return out; if (R.th) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
-    if (!R.lg) return R.champ === id ? [['Winning the room', w.win]] : out; if (row.r === 4) out.push(['Winning the title', w.title]); if (row.r) out.push(['Making the playoffs', w.po]);
+    if (!R.lg) return R.champ === id ? [['Winning the room', w.win]] : out; if (R.lg.cup) { if (row.r > 2) out.push(row.r === 4 ? ['Winning the tournament', w.cup] : ['Reaching the final', w.cup2]); } else { if (row.r === 4) out.push(['Winning the title', w.title]); if (row.r) out.push(['Making the playoffs', w.po]); }
     const t = R.gp?.[id]; if (t?.n) out.push([`${t.n} right ${t.n === 1 ? 'prediction' : 'predictions'}`, t.n * w.tip]); if (R.gw?.includes(id)) out.push(['Best predictions', w.best]); if (R.lg.th?.w === id) out.push(['The three-point contest', w.three]); return out;
   }
   function calls(lg, i, c, upto = 9) { // how often assistant c has been right in team i's playoff games: [right, all]
@@ -376,6 +378,7 @@
   }
   const reached = (lg, i) => { const k = lg.po.reduce((a, m, n) => m.a === i || m.b === i ? n : a, -1); if (k < 0) return 0; const w = won(lg.po[k]) === i; return k < 4 ? 1 : k < 6 ? 2 : w ? 4 : 3; }; // 0 missed, 1 first round, 2 semifinals, 3 final, 4 champion
 
+  const cupGames = (lg, i) => lg.po.reduce((a, m) => { const q = m.bye ? 0 : m.a === i ? '1' : m.b === i ? '0' : 0; if (q) for (const g of m.g) g === q ? a.w++ : a.l++; return a; }, { w: 0, l: 0 });   // games won and lost in a tournament
   const bestPair = l => { let top = -1, out = l.slice(0, 2); l.forEach((a, i) => l.slice(i + 1).forEach(b => { const v = COACH[a].rate.reduce((t, q, k) => t + Math.max(q, COACH[b].rate[k]), 0); if (v > top) { top = v; out = [a, b]; } })); return out; };   // the two who know the most systems between them
 
   /* ---------- Solo room: same state shape as the online one ---------- */
@@ -507,10 +510,15 @@
       s.results = { at: this.now() + 1200, rows, ties, champ, order }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
     finishLeague() { // the regular season, up to the trade deadline if there is one
+      if (cupOn(this.s.settings)) return this.openCup();
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
       const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
+    }
+    openCup() { // a tournament: no season and no other teams. The best team is the first seed
+      const s = this.s, set = s.settings, pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}) })), rate = pl.map(p => rateOf(p, set.mode)), at = this.now() + 900;
+      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 1, po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
     }
     stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
     stretch(d0, d1, at) { // plays the games from day d0 to d1, which start showing at that time. Returns when they're over on screen
@@ -581,16 +589,16 @@
       lg.at2 = at; s.tr = null; this.playoffs(this.stretch(HALF, DAYS, at) + TIME.gap);
     }
     playoffs(at) { // at = when the season has played out on screen
-      const s = this.s, set = s.settings, lg = s.results.lg; lg.seeds = rank(table(lg.days), lg.s); lg.rt = []; s.deadline = null; set.moves !== false && this.openPo(0, at) || this.endLeague(at);
+      const s = this.s, set = s.settings, lg = s.results.lg; lg.seeds = lg.cup ? lg.pl.map((_, i) => i).sort((a, b) => lg.s[b] - lg.s[a] || a - b) : rank(table(lg.days), lg.s); lg.rt = []; s.deadline = null; set.moves !== false && this.openPo(0, at) || this.endLeague(at);
     }
-    human(i) { const l = this.s.results.lg.pl; return i < l.length && !l[i].bot && !!this.p(l[i].id); }
+    human(i) { const l = this.s.results.lg.pl; return i >= 0 && i < l.length && !l[i].bot && !!this.p(l[i].id); }
     openPo(r, at) {
-      const s = this.s, set = s.settings, lg = s.results.lg, pr = pairs(lg, r), out = this.guessers(pr.flat()); if (!out.length && !pr.flat().some(i => this.human(i))) return false;
+      const s = this.s, set = s.settings, lg = s.results.lg, pr = pairs(lg, r), inn = playing(pr); if (allByes(pr)) { openRound(lg, r, set); lg.rt = [...lg.rt, 0]; return this.openPo(r + 1, at); } const out = this.guessers(inn); if (!out.length && !inn.some(i => this.human(i))) return false;
       openRound(lg, r, set, i => this.human(i), out.length); s.phase = 'po'; s.po = { r, g: 0, mv: {}, ride: {}, at };
-      if (out.length) lg.gs = [0, 1, 2].map(k => ({ ...lg.gs?.[k], ...(k === r ? Object.fromEntries(lg.pl.map((p, i) => [p, i]).filter(([p, i]) => p.bot && !pr.flat().includes(i)).map(([p]) => [p.id, pr.map(([a, b]) => (seriesOdds(lg, a, b, 0, 0, set) > 0) === (Math.random() < .72) ? a : b)])) : {}) }));   // bots who are out play along
+      if (out.length) lg.gs = [0, 1, 2].map(k => ({ ...lg.gs?.[k], ...(k === r ? Object.fromEntries(lg.pl.map((p, i) => [p, i]).filter(([p, i]) => p.bot && !inn.includes(i)).map(([p]) => [p.id, pr.map(([a, b]) => b < 0 ? a : (seriesOdds(lg, a, b, 0, 0, set) > 0) === (Math.random() < .72) ? a : b)])) : {}) }));   // bots who are out play along
       s.deadline = this.poDl(at); return true;
     }
-    guessers(inn) { const s = this.s, lg = s.results.lg; inn ||= roundOf(lg, s.po.r).flatMap(m => [m.a, m.b]); return guessOn(s.settings) ? lg.pl.map((_, i) => i).filter(i => this.human(i) && !inn.includes(i) && !lg.ng?.[lg.pl[i].id]).map(i => lg.pl[i].id) : []; }   // the people who aren't in this round and still want to predict it
+    guessers(inn) { const s = this.s, lg = s.results.lg; inn ||= playing(roundOf(lg, s.po.r)); return guessOn(s.settings) ? lg.pl.map((_, i) => i).filter(i => this.human(i) && !inn.includes(i) && !lg.ng?.[lg.pl[i].id]).map(i => lg.pl[i].id) : []; }   // the people who aren't in this round and still want to predict it
     alive() { const s = this.s, lg = s.results.lg; return roundOf(lg, s.po.r).filter(m => !over(m)).flatMap(m => [m.a, m.b]).filter(i => this.human(i)).sort((a, b) => a - b).map(i => lg.pl[i].id); }   // the people with a game to play
     guesses(id) { const s = this.s; return s.phase === 'po' && !s.po.st && !s.po.g && this.guessers().includes(id) && !s.results.lg.gs?.[s.po.r]?.[id]; }
     owes(id) { const s = this.s; return s.phase === 'po' && !s.po.st && (!(id in s.po.mv) && !s.po.ride[id] && this.alive().includes(id) || this.guesses(id)); }
@@ -631,8 +639,8 @@
       s.po = { r, g: s.po.g + 1, mv: {}, ride: s.po.ride, at }; s.deadline = this.poDl(at);
     }
     endLeague(at) { // rt[r] = when round r starts playing out on screen, or 0 if people played it live. fin = when the last game is over
-      const s = this.s, set = s.settings, lg = s.results.lg; for (let r = roundsDone(lg); r < 3; r++) { openRound(lg, r, set); lg.rt = [...lg.rt, at]; at += TIME.po + (r === 2 ? 900 : 0); } lg.fin = at;
-      const t = table(lg.days), rows = lg.pl.map((p, i) => ({ id: p.id, w: t.w[i], l: DAYS - t.w[i], s: lg.s[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), champ = rows[0].id;
+      const s = this.s, set = s.settings, lg = s.results.lg; for (let r = roundsDone(lg); r < 3; r++) { const no = allByes(pairs(lg, r)); openRound(lg, r, set); lg.rt = [...lg.rt, no ? 0 : at]; if (!no) at += TIME.po + (r === 2 ? 900 : 0); } lg.fin = at;
+      const t = table(lg.days), rows = lg.pl.map((p, i) => ({ id: p.id, ...(lg.cup ? cupGames(lg, i) : { w: t.w[i], l: DAYS - t.w[i] }), s: lg.s[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), champ = rows[0].id;
       s.phase = 'done'; s.deadline = null; s.po = null; const gp = tipped(lg), top = Math.max(0, ...Object.values(gp).map(x => x.p));
       s.results = { ...s.results, rows, ties: [], champ, order: rows.map(x => x.id), ...(Object.keys(gp).length ? { gp, gw: Object.keys(gp).filter(id => gp[id].p === top && top >= GMIN) } : {}) }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
@@ -775,5 +783,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
