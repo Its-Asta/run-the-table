@@ -8,8 +8,8 @@
   const ALONG = .7, TIP = .2, DRAG = .3;   // rolling: how much of the speed has to run along the rim to get caught, how fast the ball tips over, how fast it slows down
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-  function world(w, height) { // the hoop hangs higher on taller screens, so work out the perfect shot for this one
-    const D = (height - 15) / w - .773, h = (D - .26 * CAM) / .74, vy = Math.sqrt(2 * G * (h + .5)), t = vy / G + Math.sqrt(1 / G); return { w, D, h, vy, vz: HOOPZ / t, t };
+  function world(w, height, D = (height - 15) / w - .773) { // the hoop hangs higher on taller screens, so work out the perfect shot for this one
+    const h = (D - .26 * CAM) / .74, vy = Math.sqrt(2 * G * (h + .5)), t = vy / G + Math.sqrt(1 / G); return { w, D, h, vy, vz: HOOPZ / t, t };
   }
   class Shot {
     constructor(W, speed, angle) {
@@ -71,6 +71,7 @@
     pad.addEventListener('pointerup', e => { if (pts?.id !== e.pointerId) return; mark(e); const s = read(pts); pts = null; window.SFX.wake(); if (!s || s.up < w() * .07) o.up(); else o.up(s.speed / w(), s.angle); });
     pad.addEventListener('pointercancel', e => { if (pts?.id === e.pointerId) { pts = null; o.off?.(); } });
   }
+
   function attach(H, o) {
     const $ = q => H.querySelector(q), S = window.SFX, ball = $('.ball'), net = $('.net'), shade = $('.shade'), led = $('#hl'), tip = $('#tip'), parts = [led, $('.pole'), $('.bb'), ...H.querySelectorAll('.rim')];
     let W, shot = null, back = 0, from = null, amp = 0, ph = 0, streak = 0, best = o.best || 0, made = 0, missed = 0, last = 0, owed = 0, run = false, key = 0;
