@@ -6,7 +6,7 @@ Pick a system, hire a coach and two assistants, draft five players, and take you
 |---|---|
 | Play with friends, each on their own phone | Needed |
 | Pass and play: 2 to 8 people sharing one phone | Not needed |
-| Solo against bots | Not needed |
+| Solo against bots, and dynasty mode | Not needed |
 | Daily and weekly challenge | Not needed to play. The score is sent to the leaderboard when you're back online |
 | Challenge a friend with a link | Only to send the link |
 
@@ -248,6 +248,18 @@ Online, everyone shoots at the same time and sees the others' scores live. The s
 ## Tournament
 
 Pick **Tournament** under Style. Everybody drafts, there's no season, and the people in the room go straight into a knockout. It works for 2 to 8 people and it's best with 4 or more. The best team on paper is the first seed. With fewer than 8 teams, the top seeds skip the first round, and they can predict the other series while they wait. Games work like the playoffs: a call before each one, assistants, live endings, last shots and blocks. The host picks best of 7, best of 3 or one game a round. The bracket shows where everyone stands. A tournament counts for belts and wins, but not for the average wins or the best season on your profile.
+
+## Dynasty mode
+
+On the Solo screen. One team for up to 10 seasons, against three rival GMs who draft a new team every year and twelve real squads. It's for one person, it needs no database, it works offline, and it's saved on the device after every move (one dynasty at a time, plus a list of the best finished ones).
+
+- **Ages.** Every man gets an age between 20 and 34 when he joins. Each summer his rating moves: usually up until 28, down after that, and faster past 32. A change of 5 points moves the team rating by 1. From 35 on, a man can retire.
+- **Contracts and the cap.** Salaries follow the rating. The players from the first draft are cheap (60% of their price), which is why the first few years are the easiest to pay for. When a contract is up, he asks for his price today, a little less for each year he's been with you. Long deals cost more for young men and less for men over 30. Everything has to fit under $165M. Releasing somebody costs half his salary for a year.
+- **Signing.** Empty spots are filled by spinning, with one team and one era respin a summer. Every man shows his age, price and contract length.
+- **System and coach.** You can change system every summer and look at four new coaches once.
+- **The owner.** He starts with 2 out of 4 balls of patience. Winning the title gives two, losing the final one, and reaching the semifinals one if he has fewer than 2. Missing the playoffs costs one, or two with fewer than 30 wins. At zero you're fired, but never after the first season.
+
+In 45 simulated dynasties, somebody who used trades, moments and last shots well won about 4 titles in 10 seasons, and somebody who mostly clicked through won about 1. All of it is in `DynastyRoom` in `js/engine.js`, with the main numbers in `DYN` and `GROW`.
 
 ## Weekly challenge
 
