@@ -7,7 +7,7 @@ Pick a system, hire a coach and two assistants, draft five players, and take you
 | Play with friends, each on their own phone | Needed |
 | Pass and play: 2 to 8 people sharing one phone | Not needed |
 | Solo against bots | Not needed |
-| Daily challenge | Not needed to play. The score is sent to the leaderboard when you're back online |
+| Daily and weekly challenge | Not needed to play. The score is sent to the leaderboard when you're back online |
 | Challenge a friend with a link | Only to send the link |
 
 Solo and Pass and play work as soon as the site is online. Friends, rooms and leaderboards need the Supabase setup below. It's all free and you don't need to install anything.
@@ -86,7 +86,7 @@ Open the site once with internet and wait for **Saved to this device**. After th
 
 - **How long it lasts:** the site asks the browser to protect its saved copy. Browsers can say no, and clearing your browsing data always removes it. On iPhone, Safari can delete it after 7 days of using Safari without opening the site.
 - **To make it last:** add it to the Home Screen. On iPhone, tap Share, then **Add to Home Screen**. On Android, use **Install app** in the browser menu. Open it once from there while you have internet, because the Home Screen version can keep its own copy.
-- **Daily challenge:** a result played offline only counts if you reconnect the same day. Days change at midnight UTC.
+- **Daily challenge:** a result played offline only counts if you reconnect the same day. Days change at midnight UTC. Weekly drafts count if you reconnect the same week.
 - **Updates:** phones pick up a new version when the site is next opened with internet. If you edit a file yourself, players see the change the second time they open the site.
 
 ## Challenge a friend
@@ -248,6 +248,11 @@ Online, everyone shoots at the same time and sees the others' scores live. The s
 ## Tournament
 
 Pick **Tournament** under Style. Everybody drafts, there's no season, and the people in the room go straight into a knockout. It works for 2 to 8 people and it's best with 4 or more. The best team on paper is the first seed. With fewer than 8 teams, the top seeds skip the first round, and they can predict the other series while they wait. Games work like the playoffs: a call before each one, assistants, live endings, last shots and blocks. The host picks best of 7, best of 3 or one game a round. The bracket shows where everyone stands. A tournament counts for belts and wins, but not for the average wins or the best season on your profile.
+
+## Weekly challenge
+
+Five drafts a week, the same for everyone, one try at each, NBA mode, no respins and no luck. A draft scores one point for every win the team is good for, plus extra points for each player who fits the week's theme. The eight themes take turns, and the list is `WEEKLY` in `js/engine.js` and `rtt.themed()` in `setup.sql` (they have to match). Weeks run Monday to Sunday in UTC. The database works out every score itself from the picks. Two hours after a week ends, the next person to open the game settles it: whoever is first gets a badge, 100 Buckets and the laurel wreath, which can't be bought. It takes at least two people for there to be a winner. Nothing has to be started or reset by hand.
+
 ## The belt
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
@@ -273,7 +278,7 @@ Buckets only buy looks: balls, mascot outfits, jerseys, floors and win celebrati
 | Reaching the final of a tournament | 20 | 5 |
 | Limit a day | 600, plus 90 for contests on their own | 100 |
 
-The daily challenge pays 20. Games with friends are paid by the database. Solo games happen on the phone and can't be checked, so they pay less and stop at 100 a day. Without an account, up to 100 wait on the device until there is one. Some things can't be bought, only won with a badge.
+The daily challenge pays 20, finishing all five weekly drafts pays 50, and winning the week pays 100. Games with friends are paid by the database. Solo games happen on the phone and can't be checked, so they pay less and stop at 100 a day. Without an account, up to 100 wait on the device until there is one. Some things can't be bought, only won with a badge.
 
 The things for sale and their prices are in `data/shop.js`, and the drawings are in `js/looks.js`. After changing a price, run `python3 tools/build_sql.py` and then `setup.sql` again.
 

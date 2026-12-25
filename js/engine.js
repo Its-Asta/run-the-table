@@ -177,8 +177,8 @@
 
   const hash = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1000003; return h; };
   const DAILY_MODES = ['nba', 'col', 'star', 'nba', 'col', 'nba', 'star'];
-  function daily(day) { // must match rtt.daily() in setup.sql
-    const n = Math.round(Date.parse(day + 'T00:00:00Z') / 864e5), mode = DAILY_MODES[n % 7], hd = hash(day) + 17;
+  function dealt(key, mode) { // five spins and four coaches that are the same for everyone. Must match rtt.dealt() in setup.sql
+    const hd = hash(key) + 17;
     const list = combos.filter(c => c.mode === mode && c.daily).map(c => ({ c, k: hd * (hash(c.team + c.era) + 31) % 1000003 }));
     list.sort((a, b) => a.k - b.k || (a.c.team + a.c.era < b.c.team + b.c.era ? -1 : 1));
     const out = [], seen = {}; for (const { c } of list) { if (mode !== 'star' && seen[c.team]) continue; seen[c.team] = 1; out.push({ team: c.team, era: c.era }); if (out.length === 5) break; }
@@ -186,8 +186,18 @@
     const ck = c => hd * (hash(c.name) + 31) % 1000003, by = (a, b) => ck(a) - ck(b) || a.id - b.id, all = Object.values(COACH).filter(c => c.mode === coachMode(mode));
     const era = [...erasFor(mode)].map(e => [hd * (hash(e) + 31) % 1000003, e]).sort((a, b) => a[0] - b[0]).map(x => x[1]).find(e => new Set(all.filter(c => c.eras.includes(e)).map(c => c.prime)).size >= 4);
     const used = {}, four = []; for (const c of all.filter(c => c.eras.includes(era)).sort(by)) { if (used[c.prime] || four.length === 4) continue; used[c.prime] = 1; four.push(c.id); }
-    return { day, mode, spins: out, coaches: { e: era, c: four } };
+    return { mode, spins: out, coaches: { e: era, c: four } };
   }
+  const daily = day => ({ day, ...dealt(day, DAILY_MODES[Math.round(Date.parse(day + 'T00:00:00Z') / 864e5) % 7]) });
+  /* The weekly challenge: five drafts a week, the same for everyone, one try each. A draft scores its wins, plus v for every player who fits the week's theme.
+     Weeks run from Monday to Sunday in UTC and are called 2026-W52. Same list as rtt.themed() in setup.sql, in the same order */
+  const WEEKLY = [
+    { n: 'Small ball', d: '6\'4" or shorter', v: 4, ok: p => p.tall <= 76 }, { n: 'Nobody famous', d: 'who never made an All-Star team', v: 5, ok: p => !p.star }, { n: 'Pickpockets', d: 'with 1.5 or more steals', v: 3, ok: p => p.stl >= 1.5 }, { n: 'Land of giants', d: '6\'10" or taller', v: 4, ok: p => p.tall >= 82 },
+    { n: 'Glue guys', d: 'scoring under 15 points', v: 5, ok: p => p.pts < 15 }, { n: 'Bombs away', d: 'who can shoot threes', v: 3, ok: p => p.shoot }, { n: 'No fly zone', d: 'with 1.5 or more blocks', v: 4, ok: p => p.blk >= 1.5 }, { n: 'Share the ball', d: 'with 5 or more assists', v: 3, ok: p => p.ast >= 5 }
+  ];
+  const weekStart = id => { const [y, w] = id.split('-W').map(Number), j = Date.UTC(y, 0, 4); return j - (new Date(j).getUTCDay() + 6) % 7 * 864e5 + (w - 1) * 6048e5; };
+  const weekOf = (t = Date.now()) => { const d = Math.floor(t / 864e5), mon = d - (d + 3) % 7, y = new Date((mon + 3) * 864e5).getUTCFullYear(); return y + '-W' + String(1 + Math.round((mon * 864e5 - weekStart(y + '-W01')) / 6048e5)).padStart(2, '0'); };
+  const themeOf = id => WEEKLY[(weekStart(id) / 864e5 - 4) / 7 % WEEKLY.length], weekly = (id, n) => ({ week: id, n, ...dealt(id + '#' + n, 'nba') }), themeBonus = (id, ids) => { const t = themeOf(id); return t.v * ids.filter(i => t.ok(P[i])).length; };
 
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 (or 3 in a quick game) ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
@@ -211,7 +221,7 @@
   }
   function pairWins(p, n, luck) { let w = 0; for (let i = 0; i < n; i++) if (Math.random() < p) w++; return luck === 'none' ? Math.round(n * p) : luck === 'low' ? Math.round(n * p + (w - n * p) / 2) : w; }
   function series(p, luck, need = 4) { // p = chance the better seed wins a game, need = wins it takes. '1' = better seed won
-    if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = need < 4 ? +(x <= .2) : x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(need); }
+    if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = need < 2 ? 0 : need < 4 ? +(x <= .2) : x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(need); }
     if (luck === 'low') p = 1 / (1 + Math.pow((1 - p) / p, 1.5)); let g = '', a = 0, b = 0; while (a < need && b < need) { if (Math.random() < p) { a++; g += '1'; } else { b++; g += '0'; } } return g;
   }
   function playDays(odds, luck, from, to) { // games from one day up to another. odds(a, b) = the chance that team a beats team b
@@ -224,7 +234,7 @@
   }
   const won = m => m.g.at(-1) === '1' ? m.a : m.b;
   function pairs(lg, r) { // who plays who in playoff round 0, 1 or 2, better seed first
-    const sd = lg.seeds, w = lg.po.map(won), hi = (a, b) => sd.indexOf(a) < sd.indexOf(b) ? [a, b] : [b, a];   // -1 = nobody. A tournament with fewer than 8 teams has gaps, and whoever is drawn against one goes straight through
+    const sd = lg.seeds, w = lg.po.map(won), at = i => i < 0 ? 99 : sd.indexOf(i), hi = (a, b) => at(a) <= at(b) ? [a, b] : [b, a];   // -1 = nobody. A tournament with fewer than 8 teams has gaps, and whoever is drawn against one goes straight through
     return r === 0 ? [[0, 7], [3, 4], [1, 6], [2, 5]].map(([a, b]) => [sd[a] ?? -1, sd[b] ?? -1]) : r === 1 ? [hi(w[0], w[1]), hi(w[2], w[3])] : [hi(w[4], w[5])];
   }
   /* ---------- assistant coaches ----------
@@ -733,23 +743,23 @@
 
   /* Daily challenge: same five spins for everyone, no timer, no respins */
   class DailyRoom extends LocalRoom {
-    constructor(me, day, saved, submit) {
-      const d = daily(day); super(me, { mode: d.mode, respins: 0, timer: 0, league: false }, 0);
-      this.day = day; this.spins = d.spins; this.four = d.coaches; this.submit = submit; this.s.daily = day; this.start();
+    constructor(me, day, saved, submit, wk) { // wk = {week, n} for a draft of the weekly challenge
+      const d = wk ? weekly(wk.week, wk.n) : daily(day); super(me, { mode: d.mode, respins: 0, timer: 0, league: false }, 0);
+      this.day = day; this.spins = d.spins; this.four = d.coaches; this.submit = submit; this.s.daily = day; if (wk) this.s.wk = wk; this.start();
       const p0 = this.s.players[0]; if (saved?.sys != null) { p0.sys = saved.sys; this.next('system'); } if (saved?.coach) { p0.coach = saved.coach; this.next('coach'); }
       if (saved?.coach && saved.picks) for (const k of saved.picks) { const p = this.s.players[0]; p.roster = seat(p.roster, k) || p.roster; p.picks.push({ id: k, r: p.picks.length + 1 }); if (this.s.round < 5) this.round(this.s.round + 1); }
       if (saved?.coach && saved.roster) this.s.players[0].roster = saved.roster;
       if (count(this.s.players[0].roster) === 5) this.finish();
     }
     async spin() { const p = this.need(this.me); if (p.spin) return; const d = this.spins[this.s.round - 1]; p.spin = { t: d.team, e: d.era, n: 1, k: 'both' }; this.emit(); }
-    async coachSpin() { const p = this.p(this.me); if (p.cs) throw Error('No respins in the daily challenge'); p.cs = { ...this.four, n: 1 }; this.emit(); }
-    async respin() { throw Error('No respins in the daily challenge'); }
+    async coachSpin() { const p = this.p(this.me); if (p.cs) throw Error('No respins in this one'); p.cs = { ...this.four, n: 1 }; this.emit(); }
+    async respin() { throw Error('No respins in this one'); }
     async finish() {
       let s = this.s; const p = s.players[0], ids = p.picks.map(k => k.id), st = strength(ids, s.settings.mode, p); s.phase = 'saving'; s.deadline = null;
       let res; try { res = await this.submit?.(ids, p.roster, p.sys, p.coach); } catch (e) { this.err = e.message; }
       await null; s = this.s; // emit() swaps the state object while we wait
       const g = res?.mine?.g || seasonFixed(st.s, s.settings.mode, Math.random, coachShift(s.settings)), w = g.split('W').length - 1;
-      s.phase = 'done'; s.results = { at: this.now() + 700, rows: [{ id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(1) }], ties: [], champ: p.id, order: [p.id] }; this.emit();
+      s.phase = 'done'; s.results = { at: this.now() + 700, rows: [{ id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(1) }], ties: [], champ: p.id, order: [p.id], ...(s.wk ? { b: themeBonus(s.wk.week, ids) } : {}) }; this.emit();
     }
   }
   /* "Beat my team": the same five spins and the same four coaches as somebody else. Their team joins at the end, and both records
@@ -783,5 +793,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
