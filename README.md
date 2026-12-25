@@ -1,6 +1,6 @@
 # Run The Table
 
-Pick a system, hire a coach, draft five players, and take your team through an 82-game league, a trade deadline and the playoffs. 2 to 8 players, or solo against bots.
+Pick a system, hire a coach and two assistants, draft five players, and take your team through an 82-game league, a trade deadline and the playoffs. 2 to 8 players, or solo against bots.
 
 | Way to play | Internet |
 |---|---|
@@ -190,14 +190,14 @@ Coaches lift most teams, so with them switched on it takes a higher rating to wi
 
 By default every room plays a 16-team league. The people in the room take the first spots. The rest go to real squads like the 1990s Bulls: the best five of theirs that nobody drafted, with their own coach if he's free. They run whichever system suits their five and their coach best.
 
-AI teams are also rated on how good that team really was, using its best three seasons in that era. That moves a squad up or down by at most 8 points, so the 1990s Bulls are a problem and the 1980s Heat aren't. If you draft their stars, a great team loses that bonus. All-Star teams don't get this.
+AI teams are also rated on how good that team really was, using its best three seasons in that era. That moves a squad up or down by at most 8 points, so the 1990s Bulls are a problem and the 1980s Heat aren't. Even the worst expansion team keeps a rating of about 76, so it wins a few. If you draft their stars, a great team loses that bonus. All-Star teams don't get this.
 
 - 82 games, 5 or 6 against each team. The chance in each game depends on both teams' ratings.
 - The top 8 make the playoffs. Every series is best of 7. The better team's advantage counts for a fifth more there, because the best players play more.
 - Ties in the standings go to head-to-head, then team rating.
 - The room's winner is whoever goes furthest in the playoffs, then whoever has the better seed.
 
-**Playoff moves.** Before every series, each person still in it makes one move:
+**Assistant coaches.** After the head coach, everyone hires two of six assistants. They don't change the team's rating. They give advice at the trade deadline and before every playoff game, and each man is right as often as his rating in the other team's system says: 80 out of 100 means about 80% of the time (never below 35% or above 97%).
 
 **Trade deadline.** After 41 games, up to three AI teams call, each wanting a different player. On paper their deals move your rating by -1.5 to +2. People can also offer trades to each other, and bots answer straight away. Two trades each. Whoever you get is hurt (-3), fine, or about to get hot (+1.5), equally likely, and only the assistants have an idea which. The other 41 games and the playoffs are played with the new teams.
 
@@ -210,7 +210,11 @@ AI teams are also rated on how good that team really was, using its best three s
 | They want to run | Slow it down | Shrinks the favorite's edge to 70% |
 | They're tired | Push the pace | Grows the favorite's edge to 120% |
 
-The AI teams and bots that people face pick a move of their own half the time. If someone doesn't choose in time, they play it straight. The host can turn moves off.
+The right trick turns an even game into about 67-33, the wrong one into 39-61. You can also switch systems for one game, at a cost of 1.5 rating points. AI teams and bots make a call half the time, going by their own coaches. If someone lets the staff call the series, or runs out of time, their two assistants decide.
+
+What the assistants say comes from a number drawn at the start of the season, so every phone sees the same thing. What was really going on is only decided once the game is played, with the odds their advice left. So nobody can look it up in the browser.
+
+The host can switch each of these off.
 
 **Awards and box scores** are made up from each player's real averages. They don't change who wins.
 
