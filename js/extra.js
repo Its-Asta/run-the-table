@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, before, gain, calls, inLg: teamAt } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, before, gain, calls, needs, inLg: teamAt } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -47,8 +47,8 @@
   const SAY = { three: ['{p} from deep. Good!', '{p} for three. Got it!', 'Three for {p}!', '{p} pulls up from way out and hits it'], in: ['{p} throws it down!', '{p} scores inside', '{p} with the hook. Good.', '{p} powers it in'], out: ['{p} drives and scores', 'Pull-up from {p}. Good.', '{p} finishes at the rim', '{p} gets to his spot and scores'], block: ['Blocked by {d}!', '{d} sends it back!', '{d} gets a hand on it'], steal: ['{d} picks his pocket', 'Bad pass. {d} has it.', 'Stolen by {d}!'], miss: ['{p} misses. {d} has it.', '{p} can\'t get it to drop', 'Off the rim. {d} grabs it.', 'Short from {p}'] };
   const callOf = x => SAY[x.k][Math.floor(x.pick * SAY[x.k].length)].replace('{p}', short(x.p.name)).replace('{d}', short(x.d.name));
   function moment(lg, k, col) { // the performance people will remember from a series
-    const g = games(lg, k, col), n = g.length, best = g.flatMap((x, j) => x.lines.filter(l => l.i === x.w).map(l => ({ l, j, v: value(l) + (j === 6 ? 14 : j === n - 1 ? 5 : 0) + (l.reb > 9 && l.ast > 9 && l.pts > 9 ? 12 : 0) }))).reduce((a, b) => b.v > a.v ? b : a), { l, j } = best, z = g[j], at = `Game ${j + 1}`, nm = short(l.p.name);
-    if (n === 7 && g[6].sw - g[6].sl < 4) return `Game 7 finished ${g[6].sw}-${g[6].sl}. ${nm} had ${l.pts}${j === 6 ? '' : ' in ' + at}`;
+    const g = games(lg, k, col), n = g.length, most = needs(lg.po[k]) * 2 - 1, best = g.flatMap((x, j) => x.lines.filter(l => l.i === x.w).map(l => ({ l, j, v: value(l) + (j === most - 1 ? 14 : j === n - 1 ? 5 : 0) + (l.reb > 9 && l.ast > 9 && l.pts > 9 ? 12 : 0) }))).reduce((a, b) => b.v > a.v ? b : a), { l, j } = best, z = g[j], at = `Game ${j + 1}`, nm = short(l.p.name);
+    if (n === most && g[n - 1].sw - g[n - 1].sl < 4) return `Game ${n} finished ${g[n - 1].sw}-${g[n - 1].sl}. ${nm} had ${l.pts}${j === n - 1 ? '' : ' in ' + at}`;
     if (l.reb > 9 && l.ast > 9 && l.pts > 9) return `${nm} had a triple-double in ${at}: ${l.pts} points, ${l.reb} rebounds, ${l.ast} assists`;
     return `${nm} ${l.pts >= (col ? 32 : 40) ? 'dropped' : 'led the way with'} ${l.pts} in ${at}, a ${z.sw}-${z.sl} win`;
   }

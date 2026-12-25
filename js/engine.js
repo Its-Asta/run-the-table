@@ -187,7 +187,7 @@
     return { day, mode, spins: out, coaches: { e: era, c: four } };
   }
 
-  /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 ----------
+  /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 (or 3 in a quick game) ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
   const TEAMS = 16, DAYS = 82, HALF = 41, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, trade: 75000, call: 1600, end: 3200 };   // how long everything takes on screen. Same as in setup.sql
@@ -208,9 +208,9 @@
     return out;
   }
   function pairWins(p, n, luck) { let w = 0; for (let i = 0; i < n; i++) if (Math.random() < p) w++; return luck === 'none' ? Math.round(n * p) : luck === 'low' ? Math.round(n * p + (w - n * p) / 2) : w; }
-  function series(p, luck) { // p = chance the better seed wins a game. '1' = better seed won
-    if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(4); }
-    if (luck === 'low') p = 1 / (1 + Math.pow((1 - p) / p, 1.5)); let g = '', a = 0, b = 0; while (a < 4 && b < 4) { if (Math.random() < p) { a++; g += '1'; } else { b++; g += '0'; } } return g;
+  function series(p, luck, need = 4) { // p = chance the better seed wins a game, need = wins it takes. '1' = better seed won
+    if (luck === 'none') { const l = p >= .5 ? 1 : 0, x = Math.abs(p - .5), k = need < 4 ? +(x <= .2) : x > .4 ? 0 : x > .25 ? 1 : x > .1 ? 2 : 3; return String(1 - l).repeat(k) + String(l).repeat(need); }
+    if (luck === 'low') p = 1 / (1 + Math.pow((1 - p) / p, 1.5)); let g = '', a = 0, b = 0; while (a < need && b < need) { if (Math.random() < p) { a++; g += '1'; } else { b++; g += '0'; } } return g;
   }
   function playDays(odds, luck, from, to) { // games from one day up to another. odds(a, b) = the chance that team a beats team b
     const left = {}, games = {}; for (let d = from; d < to; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k), q = a < b ? a * 16 + b : b * 16 + a; games[q] = (games[q] || 0) + 1; }
@@ -259,17 +259,18 @@
     const w = staffOn(set) ? gameLean(lg, i, j, r, g) : []; let top = -1e9, out = 0;
     for (const m of [0, 1, 2, 3]) { const v = ride && w.length ? w[m] : seriesOdds(lg, i, j, m, 0, set) - (m ? .05 : 0) + w.reduce((a, p, o) => a + p * gain(m, o), 0); if (v > top + 1e-9) { top = v; out = m; } } return out;
   }
-  const FIRST = [0, 4, 6, 7], over = m => { const a = m.g.split('1').length - 1; return a > 3 || m.g.length - a > 3; }, roundOf = (lg, r) => lg.po.slice(FIRST[r], FIRST[r + 1]);
+  const FIRST = [0, 4, 6, 7], needs = m => m.n || 4, over = m => { const a = m.g.split('1').length - 1; return a >= needs(m) || m.g.length - a >= needs(m); },   // n = wins it takes, 4 unless it says so
+    roundOf = (lg, r) => lg.po.slice(FIRST[r], FIRST[r + 1]);
   const roundsDone = lg => [0, 1, 2].filter(r => lg.po.length >= FIRST[r + 1] && roundOf(lg, r).every(over)).length;
   function openRound(lg, r, set, live = () => false, hold) { // series with nobody from the room in them are played straight away, unless somebody still has to predict them (hold). They have no x
-    lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => live(a) || live(b) ? { a, b, g: '', x: [] } : { a, b, g: hold ? '' : wholeSeries(lg, a, b, set) })];
+    const n = set.bo === 3 ? { n: 2 } : {}; lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => live(a) || live(b) ? { a, b, g: '', x: [], ...n } : { a, b, g: hold ? '' : wholeSeries(lg, a, b, set), ...n })];
   }
-  const wholeSeries = (lg, a, b, set) => series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck);
+  const wholeSeries = (lg, a, b, set) => series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck, set.bo === 3 ? 2 : 4);
   /* The end of a close game. In a game that could knock somebody out, people watch the last three minutes and have one timeout. Calling it while the
      other team is on a run is worth TIMEOUT. After that, any game that lands within CLOSE of going the other way comes down to a last shot. For somebody
      who hits half of them it changes nothing. People who let their staff run the series don't get either. Same numbers as in setup.sql. */
   const CLOSE = .28, TIMEOUT = .3, AUTO = .45, LIVE = 19200, SHOTCLOCK = 9000;   // AUTO = how often a player hits it when nobody shoots for him
-  const big = m => { const a = m.g.split('1').length - 1; return a === 3 || m.g.length - a === 3; };
+  const big = m => { const a = m.g.split('1').length - 1, b = m.g.length - a; return m.n ? a === m.n - 1 && b === a : a === 3 || b === 3; };   // could somebody go home tonight? A quick series only stops for the deciding game
   function playGame(lg, r, set, mv, c) { // the next game in every series that's still going. mv = {team: move} for the people. x keeps both moves, what was going on with the other team, and how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b)
     const rd = staffOn(set), g = lg.pl.length; lg.po = lg.po.map((m, k) => {
       if (k < FIRST[r] || over(m)) return m; if (!m.x) return { ...m, g: wholeSeries(lg, m.a, m.b, set) };
@@ -288,6 +289,9 @@
   const GP = [1, 2, 4], GMIN = 5;   // the best guesser needs at least 5 points to win the extra respin
   function tipped(lg) { // {id: {n: right, p: points}}
     const out = {}; (lg.gs || []).forEach((g, r) => Object.entries(g || {}).forEach(([id, l]) => { const o = out[id] ||= { n: 0, p: 0 }; roundOf(lg, r).forEach((m, k) => { if (over(m) && won(m) === l[k]) { o.n++; o.p += GP[r]; } }); })); return out;
+  }
+  function tallyThree(l) { // l = what every ball was worth, in order
+    let s = 0, run = 0, m = 0, p = 0; for (const v of l) { if (v) { m++; p += v; s = Math.max(s, ++run); } else run = 0; } return { p, m, s, n: l.length };
   }
   /* Buckets: what a finished game is worth. Online games are paid by the database with the same numbers, solo ones are worth less and capped at 100 a day */
   const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15 } }, PAYCAP = { on: 600, solo: 100, daily: 20 };
@@ -512,7 +516,7 @@
     guesses(id) { const s = this.s; return s.phase === 'po' && !s.po.st && !s.po.g && this.guessers().includes(id) && !s.results.lg.gs?.[s.po.r]?.[id]; }
     owes(id) { const s = this.s; return s.phase === 'po' && !s.po.st && (!(id in s.po.mv) && !s.po.ride[id] && this.alive().includes(id) || this.guesses(id)); }
     waits() { return this.s.players.some(p => this.owes(p.id)); }
-    poDl(at) { const s = this.s, t = s.settings.timer; return !this.waits() ? at + TIME.call : t ? at + Math.max(30, t) * 1000 : null; }   // when nobody has a decision to make, the games play themselves
+    poDl(at) { const s = this.s, t = s.settings.timer; return !this.waits() ? at + TIME.call : t ? at + Math.max(s.settings.bo === 3 ? 20 : 30, t) * 1000 : null; }   // when nobody has a decision to make, the games play themselves
     async move(mv, ride, uid = this.me) { // ride = let the staff call the rest of the series. mv = null with ride false takes the job back
       const s = this.s; if (s.phase !== 'po' || s.po.st || !this.alive().includes(uid) || uid in s.po.mv) return; if (mv != null && ![0, 1, 2, 3].includes(mv) && !(mv >= 10 && mv < 18 && this.p(uid).sys != null)) throw Error('Pick one of the moves');
       const po = s.po = { ...s.po, mv: { ...s.po.mv }, ride: { ...s.po.ride } }; if (ride) po.ride[uid] = 1; else delete po.ride[uid]; if (mv != null) po.mv[uid] = mv; if (this.waits()) { s.deadline ||= this.poDl(this.now()); } else if (ride && mv == null) s.deadline = this.now() + 300; else this.playNext(); this.emit();
@@ -690,5 +694,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, tallyThree, needs, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
