@@ -84,7 +84,7 @@
       const men = (p.staff || []).map(c => [c, calls(lg, i, c)]).filter(x => x[1][1]); if (men.length) { const d = men.map(([c, [a, b]]) => `${COACH[c].name} was right in ${a} of ${plural(b, 'game')}`).join('. ') + '.', q = men.reduce((a, x) => a + x[1][0], 0) / men.reduce((a, x) => a + x[1][1], 0); (q >= .55 ? good : bad).push({ v: 1.2, t: 'Your assistants', d }); }
     }
     // the draft: what else was on the table in each round
-    if (live && !s.daily) {
+    if (live && !s.daily && !(s.dyn?.y > 1)) {
       const others = new Map(); s.players.forEach(q => { if (q.id !== id && q.id !== 'rival') q.picks.forEach(k => others.set(P[k.id].person, Math.min(k.r, others.get(P[k.id].person) || 9))); }); let miss = null, hit = null;
       p.picks.forEach((k, n) => { if (k.stolen || k.auto) return; const q = P[k.id], slot = SLOTS.find(x => dp.roster[x] === k.id), rest = { ...dp.roster }; if (!slot) return; delete rest[slot]; const own = new Set(Object.values(rest).map(x => P[x].person)); let top = null;
         for (const x of q.combo.ids) { const a = P[x]; if (x === k.id || own.has(a.person) || (s.bans || []).includes(a.person) || !set.dupes && others.has(a.person) && others.get(a.person) <= k.r) continue; const ro = a.mask >> SLOTS.indexOf(slot) & 1 ? { ...rest, [slot]: x } : seat(rest, x); if (!ro) continue; const v = rate({ ...dp, roster: ro }).s * sg; if (!top || v > top.v) top = { v, a, ro }; }
