@@ -220,6 +220,8 @@ What the assistants say comes from a number drawn at the start of the season, so
 
 **Last shots.** A game that lands within 0.28 x min(p, 1-p) of going the other way (p = your chance of winning it) comes down to a last shot, so about one game in five. The person swipes, and the ball decides it: in and you win by 1, out and you lose by 1. For somebody who hits half of them it changes nothing. Your top scorer takes it, or the next man if the other team doubled him. The better he scores and shoots, the more forgiving the rim is. When two people play each other, whoever is behind gets the shot. If nobody shoots in time, he makes 45%. The swipe happens on the phone, so the database takes the phone's word for it: somebody who edits the page could cheat on it, but only in games that were close anyway.
 
+**Predictions.** Anyone who isn't in a round picks who wins each series in it, for 1 point in the first round, 2 in the semifinals and 4 in the final. The best guesser gets an extra respin in the rematch, with at least 5 points. In solo and shared-phone games the bots who are out play along.
+
 The host can switch each of these off.
 
 ## Buckets and the shop
@@ -228,6 +230,10 @@ Buckets only buy looks: balls, mascot outfits, jerseys, floors and win celebrati
 
 | | With friends | Solo and shared phone |
 |---|---|---|
+| Winning the title | 100 | 40 |
+| Making the playoffs | 30 | 10 |
+| Each right prediction | 10 | 3 |
+| Best predictions | 25 | 10 |
 | Winning a room with no league | 50 | 15 |
 | Limit a day | 600 | 100 |
 

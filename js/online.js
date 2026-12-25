@@ -67,7 +67,7 @@
     spin() { return this.act('room_spin'); } respin(what) { return this.act('room_respin', { what }); }
     pick(pid, lineup) { return this.act('room_pick', { pid, lineup }); } arrange(lineup) { return this.act('room_arrange', { lineup }); }
     steal(victim, pid, lineup) { return this.act('room_steal', { victim, pid, lineup }); } ban(pid) { return this.act('room_ban', { pid }); }
-    skip(who) { return this.act('room_skip', { who }); } move(mv, ride) { return this.act('room_move', { mv, r: this.s.po?.r, g: this.s.po?.g, ride: !!ride }); } staff(ids) { return this.act('room_staff', { ids }); } staffSpin() { return this.act('room_staff_spin'); }
+    skip(who) { return this.act('room_skip', { who }); } move(mv, ride) { return this.act('room_move', { mv, r: this.s.po?.r, g: this.s.po?.g, ride: !!ride }); } play(act, v = null) { return this.act('room_play', { r: this.s.po?.r, g: this.s.po?.g, act, v }); } guess(picks) { return this.act('room_guess', { r: this.s.po?.r, picks }); } staff(ids) { return this.act('room_staff', { ids }); } staffSpin() { return this.act('room_staff_spin'); }
     trade(act, { k = null, who = null, x = null, y = null } = {}) { return this.act('room_trade', { act, k, who, x, y }); } kick(who) { return this.act('room_kick', { who }); } invite(who) { return this.act('room_invite', { who }); }
     react(e) { this.ch.send({ type: 'broadcast', event: 'react', payload: { u: this.me, e } }); }
     close() { this.dead = true; clearTimeout(this.t); document.removeEventListener('visibilitychange', this.wake); sb.removeChannel(this.ch); }
