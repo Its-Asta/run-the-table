@@ -293,7 +293,7 @@ begin
   if not rtt.trade_on(x) then st:=jsonb_set(st,'{results,lg,days}',to_jsonb(rtt.play_days(st,0,82))); return rtt.playoffs(st,rtt.ms()+17900); end if;
   st:=jsonb_set(st,'{results,lg,days}',to_jsonb(rtt.play_days(st,0,41))); opens:=rtt.ms()+10200;
   for i in 0..n-1 loop o:=o||jsonb_build_object(st->'players'->i->>'id',rtt.offers(st,i)); end loop;
-  return st||jsonb_build_object('phase','trade','tr',jsonb_build_object('at',opens,'of',o,'ask','[]'::jsonb,'done','{}'::jsonb,'n','{}'::jsonb,'k',0),'deadline',case when (x->>'timer')::int>0 then to_jsonb(opens+60000) else 'null'::jsonb end);
+  return st||jsonb_build_object('phase','trade','tr',jsonb_build_object('at',opens,'of',o,'ask','[]'::jsonb,'done','{}'::jsonb,'n','{}'::jsonb,'k',0),'deadline',case when (x->>'timer')::int>0 then to_jsonb(opens+75000) else 'null'::jsonb end);
 end $$;
 
 -- ---------- trade deadline, after 41 games. Same rules as in js/engine.js ----------
@@ -305,8 +305,8 @@ begin
   if (select (mask>>(array_position(rtt.slots(),sl)-1))&1 from rtt.pool where id=y)=1 then return rest||jsonb_build_object(sl,y); end if;
   return rtt.solve(array(select (rest->>q)::int from unnest(rtt.slots()) with ordinality u(q,o) where rest ? q order by o)||y,'{}',rest);
 end $$;
-create or replace function rtt.offers(st jsonb, i int) returns jsonb language plpgsql volatile as $$   -- three AI teams call, each wanting a different player
-declare lg jsonb:=st->'results'->'lg'; m text:=st->'settings'->>'mode'; n int:=jsonb_array_length(lg->'pl'); me jsonb:=lg->'pl'->i; have numeric:=(lg->'s'->>i)::numeric; c record; t jsonb; a jsonb; b jsonb; d numeric; o jsonb:='[]'; js int[]:='{}'; xs int[]:='{}'; tries int:=0;
+create or replace function rtt.offers(st jsonb, i int) returns jsonb language plpgsql volatile as $$
+declare lg jsonb:=st->'results'->'lg'; m text:=st->'settings'->>'mode'; n int:=jsonb_array_length(lg->'pl'); me jsonb:=lg->'pl'->i; have numeric:=round(rtt.rate(lg->'pl'->i,st->'settings'->>'mode'),2); base int:=0; c record; t jsonb; a jsonb; b jsonb; d numeric; o jsonb:='[]'; js int[]:='{}'; xs int[]:='{}'; tries int:=0;
 begin
   for c in select (k-1+n)::int j,x.id x,y.id y from jsonb_array_elements(lg->'ai') with ordinality u(w,k), jsonb_each_text(w->'roster') e join rtt.pool y on y.id=e.value::int, jsonb_each_text(me->'roster') f join rtt.pool x on x.id=f.value::int where abs(x.ovr-y.ovr)<=7 order by random() loop
     exit when jsonb_array_length(o)=3 or tries>45; continue when c.j=any(js) or c.x=any(xs); tries:=tries+1; t:=lg->'ai'->(c.j-n); a:=rtt.swap_in(me->'roster',c.x,c.y); continue when a is null; b:=rtt.swap_in(t->'roster',c.y,c.x); continue when b is null;
@@ -506,7 +506,7 @@ begin
   foreach k in array o[array_position(o,done)+1:] loop
     if (case k when 'staff' then rtt.staff_on(st->'settings') else coalesce((st->'settings'->>case k when 'ban' then 'ban' else 'coach' end)::boolean,false) end) then
       if k='staff' then for i in 0..jsonb_array_length(st->'players')-1 loop st:=rtt.staff_deal(st,i); end loop; end if;
-      return st||jsonb_build_object('phase',k,'round',0,'deadline',rtt.deadline(st,1500)); end if; end loop;
+      return st||jsonb_build_object('phase',k,'round',0,'deadline',rtt.deadline(st,case when k='staff' then 16500 else 1500 end)); end if; end loop;   -- comparing assistants gets 15 seconds more
   return rtt.new_round(st,1);
 end $$;
 create or replace function rtt.hired(st jsonb) returns int[] language sql immutable as $$

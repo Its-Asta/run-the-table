@@ -189,7 +189,7 @@
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
-  const TEAMS = 16, DAYS = 82, HALF = 41, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, trade: 60000, call: 1600, end: 3200 };   // how long everything takes on screen. Same as in setup.sql
+  const TEAMS = 16, DAYS = 82, HALF = 41, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, trade: 75000, call: 1600, end: 3200 };   // how long everything takes on screen. Same as in setup.sql
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
   const edge = (s, mode, shift) => { const p = winP(s, mode, shift); return Math.log(p / (1 - p)); };            // difference between two edges = log-odds of the game
   const beat = (a, b) => 1 / (1 + Math.exp(b - a));
@@ -230,7 +230,7 @@
      their system 80 out of 100 is right 80% of the time. At the trade deadline it's the same with a player's health: 0 hurt, 1 fine, 2 about to get hot.
      What they say comes from the season's own number (lg.z), so every phone and the database agree on it. What was really going on is
      only decided once the game is played, with the odds their advice left. So there's no answer to find in the data. */
-  const READ = .7, WRONG = .45, FORM = [-3, 0, 1.5], SWAPS = 2;
+  const STAFFTIME = 15, READ = .7, WRONG = .45, FORM = [-3, 0, 1.5], SWAPS = 2;
   const mix = t => { let x = hash(t); for (const c of [12345, 678901]) x = (x * x + c) % 1000003; return x / 1000003; };
   const sure = q => Math.max(.35, Math.min(.97, q / 100));
   function hear(z, key, c, q, n) { const t = Math.floor(n * mix(z + key)); return mix(z + key + '.' + c) < sure(q) ? t : (t + 1 + Math.floor((n - 1) * mix(z + key + '.' + c + 'x'))) % n; }   // one man's opinion
@@ -326,7 +326,7 @@
     }
     next(after) { // ban, then system, then coach, then two assistants, then the draft
       const s = this.s, o = ['start', 'ban', 'system', 'coach', 'staff'], on = { ban: s.settings.ban, system: s.settings.coach, coach: s.settings.coach, staff: staffOn(s.settings) }, ph = o.slice(o.indexOf(after) + 1).find(k => on[k]);
-      if (ph) { s.phase = ph; if (ph === 'staff') s.players.forEach(p => this.dealStaff(p)); s.round = 0; s.deadline = this.dl(1000); this.plans = {}; } else this.round(1);
+      if (ph) { s.phase = ph; if (ph === 'staff') s.players.forEach(p => this.dealStaff(p)); s.round = 0; s.deadline = this.dl(ph === 'staff' ? 1000 + STAFFTIME * 1000 : 1000); this.plans = {}; } else this.round(1);
     }
     dl(extra = 0) { return this.s.settings.timer ? this.now() + this.s.settings.timer * 1000 + extra : null; }
     round(n) { const s = this.s; s.phase = 'draft'; s.round = n; s.deadline = this.dl(n === 1 ? 1500 : 800); s.players.forEach(p => p.spin = null); this.plans = {}; }
@@ -536,7 +536,7 @@
   /* Pass and play: 2 to 8 people on one phone, with bots if they want. Same rules as a solo room, but people go one at a time in a
      snake order (1 2 3, then 3 2 1), and the timer only runs for whoever is holding the phone.
      up = the holder is on the clock. s.nx = who gets the phone next. s.cover = the "pass it to" screen is showing. */
-  const PLAY = ['ban', 'system', 'coach', 'staff', 'draft', 'trade', 'po'], TURN = { po: 30, trade: 60 };
+  const PLAY = ['ban', 'system', 'coach', 'staff', 'draft', 'trade', 'po'], TURN = { po: 30, trade: 75 }, turn = (ph, t) => Math.max(TURN[ph] || 0, t + (ph === 'staff' ? STAFFTIME : 0)) * 1000;   // how long somebody gets, in milliseconds
   class PassRoom extends LocalRoom {
     constructor(names, settings, bots) {
       super({ id: 'h0', name: '' }, settings, bots); this.pass = true; this.up = false; this.live = 0;
@@ -546,7 +546,7 @@
     waiting(p) { const s = this.s; return s.phase === 'po' ? this.owes(p.id) : s.phase === 'trade' ? !s.tr.done[p.id] || s.tr.ask.some(q => q.t === p.id) : s.phase === 'staff' ? !p.staff : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
     async start() { this.up = false; this.key = ''; this.flip = true; this.fresh = true; return super.start(); }
     emit() { this.settle(); super.emit(); }
-    clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + Math.max(TURN[s.phase] || 0, s.settings.timer) * 1000 : null; }
+    clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + turn(s.phase, s.settings.timer) : null; }
     poDl(at) { const s = this.s; return s.phase === 'po' && !this.alive().some(i => this.owes(i)) ? at + TIME.call : null; }
     trDl() { return null; }
     settle() { // whose turn is it now?
@@ -569,7 +569,7 @@
   LocalRoom.prototype.save = function () { return { v: 2, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
-    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline) r.s.deadline = r.now() + Math.max(TURN[r.s.phase] || 0, r.s.settings.timer) * 1000 + 800; return r;
+    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline) r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
   /* Daily challenge: same five spins for everyone, no timer, no respins */
@@ -624,5 +624,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, FORM, SWAPS, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

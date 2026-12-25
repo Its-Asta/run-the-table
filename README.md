@@ -197,7 +197,7 @@ AI teams are also rated on how good that team really was, using its best three s
 - Ties in the standings go to head-to-head, then team rating.
 - The room's winner is whoever goes furthest in the playoffs, then whoever has the better seed.
 
-**Assistant coaches.** After the head coach, everyone hires two of six assistants. They don't change the team's rating. They give advice at the trade deadline and before every playoff game, and each man is right as often as his rating in the other team's system says: 80 out of 100 means about 80% of the time (never below 35% or above 97%).
+**Assistant coaches.** After the head coach, everyone hires two of six assistants. They don't change the team's rating. They give advice at the trade deadline and before every playoff game, and each man is right as often as his rating in the other team's system says: 80 out of 100 means about 80% of the time (never below 35% or above 97%). The picker is one chart: tap a coach and everyone else's number changes to how many new systems he'd add, with the best partner in gold. This step gets 15 seconds more than the room's timer.
 
 **Trade deadline.** After 41 games, up to three AI teams call, each wanting a different player. On paper their deals move your rating by -1.5 to +2. People can also offer trades to each other, and bots answer straight away. Two trades each. Whoever you get is hurt (-3), fine, or about to get hot (+1.5), equally likely, and only the assistants have an idea which. The other 41 games and the playoffs are played with the new teams.
 
