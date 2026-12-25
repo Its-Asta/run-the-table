@@ -281,12 +281,14 @@
     return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
   }
   const rateOf = (t, mode) => +strength(Object.values(t.roster), mode, t).s.toFixed(2);
-  function offers(lg, i, set) { // three teams call, each wanting a different player. On paper it's fair, a bit good or a bit bad
-    const me = inLg(lg, i), n = lg.pl.length, mine = Object.values(me.roster), pool = [], out = [], have = rateOf(me, set.mode);
-    lg.ai.forEach((t, k) => mine.forEach(x => Object.values(t.roster).forEach(y => { if (Math.abs(P[x].ovr - P[y].ovr) <= 7) pool.push([Math.random(), n + k, x, y]); }))); pool.sort((a, b) => a[0] - b[0]);
+  /* Three teams call, each wanting a different player. On paper it's fair, a bit good or a bit bad.
+     fix = the search for somebody who gets the team one more of what its system asks for. That's worth 2.5 rating points by itself, so the limit is higher */
+  function offers(lg, i, set, fix) {
+    const me = inLg(lg, i), n = lg.pl.length, mine = Object.values(me.roster), pool = [], out = [], have = rateOf(me, set.mode), base = fix && me.sys != null ? hits(me, set.mode) : 3; if (fix && base > 2) return out;
+    lg.ai.forEach((t, k) => mine.forEach(x => Object.values(t.roster).forEach(y => { if (Math.abs(P[x].ovr - P[y].ovr) <= (fix ? 10 : 7)) pool.push([Math.random(), n + k, x, y]); }))); pool.sort((a, b) => a[0] - b[0]);
     for (const [, j, x, y] of pool) {
-      if (out.length === 3) break; if (out.some(o => o.j === j || o.x === x)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y), r2 = ro && swapIn(t.roster, y, x); if (!r2) continue;
-      const d = rateOf({ ...me, roster: ro }, set.mode) - have; if (d < -1.5 || d > 2 || rateOf({ ...t, roster: r2 }, set.mode) - lg.s[j] < -2) continue; out.push({ j, x, y });
+      if (out.length === 3) break; if (out.some(o => o.j === j || !fix && o.x === x || o.y === y)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y); if (!ro || fix && hits({ ...me, roster: ro }, set.mode) <= base) continue; const r2 = swapIn(t.roster, y, x); if (!r2) continue;
+      const d = rateOf({ ...me, roster: ro }, set.mode) - have; if (d < -1.5 || d > (fix ? 3 : 2) || rateOf({ ...t, roster: r2 }, set.mode) - rateOf(t, set.mode) < -2) continue; out.push(fix ? { j, x, y, s: 1 } : { j, x, y });
     } return out;
   }
   const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
@@ -435,15 +437,16 @@
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
       const lg = { z: rand(1e6), days: playDays(this.odds(all, rate), set.luck, 0, tradeOn(set) ? HALF : DAYS), s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!tradeOn(set)) return this.playoffs(at + TIME.race + TIME.gap);
-      const open = at + TIME.half + 700; s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(pl.map((p, i) => [p.id, offers(lg, i, set)])), ask: [], done: {}, n: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
+      const open = at + TIME.half + 700; s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(pl.map((p, i) => [p.id, offers(lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
     }
     odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); return (a, b) => beat(e[a] - e[b] + matchup(all[a], all[b], set.mode), 0); }
     trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
-    /* trade deadline: who = the other person, k = which offer or question, x = the man you send, y = the man you get */
+    /* trade deadline: who = the other person, k = which offer or question, x = the man you send, y = the man you get. shop = one search for players who fix what the system is missing */
     async trade(act, { k, who, x, y } = {}, uid = this.me) {
-      const s = this.s; if (s.phase !== 'trade') return; const tr = s.tr = { ...s.tr, ask: [...s.tr.ask], done: { ...s.tr.done }, n: { ...s.tr.n } }, lg = s.results.lg, at = id => lg.pl.findIndex(p => p.id === id), i = at(uid), left = id => SWAPS - (tr.n[id] || 0);
+      const s = this.s; if (s.phase !== 'trade') return; const tr = s.tr = { ...s.tr, ask: [...s.tr.ask], done: { ...s.tr.done }, n: { ...s.tr.n }, sh: { ...s.tr.sh } }, lg = s.results.lg, at = id => lg.pl.findIndex(p => p.id === id), i = at(uid), left = id => SWAPS - (tr.n[id] || 0);
       if (act === 'done') tr.done[uid] = 1;
       else if (act === 'deal') { const o = tr.of[uid]?.[k]; if (!o) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!this.swap(i, o.j, o.x, o.y)) throw Error('That deal is gone'); }
+      else if (act === 'shop') { if (uid in tr.sh) throw Error('You only get one search'); const l = offers(lg, i, s.settings, true); tr.sh[uid] = l.length; tr.of = { ...tr.of, [uid]: [...tr.of[uid], ...l] }; }
       else if (act === 'ask') {
         const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y), b = swapIn(lg.pl[j].roster, y, x); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
         tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (this.likes(j, i, y, x) < .3) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
@@ -506,7 +509,7 @@
       }
     }
     botTrade(p, now) { // takes the best of its offers if it likes one
-      const s = this.s, pl = this.plans[p.id] ||= { at: Math.max(now, s.tr.at) + 1500 + Math.random() * 6000 }; if (now < pl.at && s.players.some(q => !q.bot && !s.tr.done[q.id])) return; const i = s.results.lg.pl.findIndex(q => q.id === p.id), best = s.tr.of[p.id].map((o, k) => [this.likes(i, o.j, o.x, o.y), k]).sort((a, b) => b[0] - a[0])[0];
+      const s = this.s, pl = this.plans[p.id] ||= { at: Math.max(now, s.tr.at) + 1500 + Math.random() * 6000 }; if (now < pl.at && s.players.some(q => !q.bot && !s.tr.done[q.id])) return; const i = s.results.lg.pl.findIndex(q => q.id === p.id); if (s.tr.sh?.[p.id] == null && !s.tr.n[p.id]) { pl.at = now + 400; this.trade('shop', {}, p.id); return; } const best = s.tr.of[p.id].map((o, k) => [this.likes(i, o.j, o.x, o.y), k]).sort((a, b) => b[0] - a[0])[0];
       if (best && best[0] > .8 && !s.tr.n[p.id]) { pl.at = now + 1500; this.trade('deal', { k: best[1] }, p.id).catch(() => this.trade('done', {}, p.id)); } else this.trade('done', {}, p.id);
     }
     bot(p, now) {
