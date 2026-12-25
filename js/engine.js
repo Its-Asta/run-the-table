@@ -123,8 +123,9 @@
     return out;
   }
   const realText = (p, mode) => { const c = comboOf(mode, p.t, p.e); return `The real ${eraLabel(p.e)} ${c.short} were ${p.real > 0 ? 'better' : 'weaker'} than this five looks on paper${c.best ? `. Their best season was ${c.best} wins` : ''}`; };
+  const formNotes = p => Object.entries(p?.fm || {}).map(([id, v]) => [v, v > 0 ? 'Caught fire' : 'Playing hurt', `${P[id].name} ${v > 0 ? 'got hot' : 'was hurt'} after the trade`]);
   function strength(ids, mode, plan) {
-    const notes = [...planNotes(ids, plan), ...notesFor(ids, mode, plan?.sys), ...plan?.real ? [[plan.real, 'Real-life strength', realText(plan, mode)]] : []], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
+    const notes = [...planNotes(ids, plan), ...notesFor(ids, mode, plan?.sys), ...plan?.real ? [[plan.real, 'Real-life strength', realText(plan, mode)]] : [], ...formNotes(plan)], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
     return { avg, s: avg + notes.reduce((a, n) => a + n[0], 0), notes };
   }
   // coaches lift most teams, so the bar moves up with them (and down in tank mode, where everyone hires the wrong man)
@@ -152,7 +153,7 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true };
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, trade: true };
   const tradeOn = x => !!(x.trade && x.league && !x.tank), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || x.trade));
   /* four random coaches from one era */
   function coachRoll(mode, taken, eras, not) {
@@ -188,7 +189,7 @@
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
-  const TEAMS = 16, DAYS = 82, HALF = 41, TIME = { race: 15000, gap: 1400, po: 6500 };   // how long the season and each playoff round take on screen. Same as in setup.sql
+  const TEAMS = 16, DAYS = 82, HALF = 41, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, trade: 60000, call: 1600, end: 3200 };   // how long the season and each playoff round take on screen. Same as in setup.sql
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
   const edge = (s, mode, shift) => { const p = winP(s, mode, shift); return Math.log(p / (1 - p)); };            // difference between two edges = log-odds of the game
   const beat = (a, b) => 1 / (1 + Math.exp(b - a));
@@ -273,12 +274,23 @@
   function calls(lg, i, c, upto = 9) { // how often assistant c has been right in team i's playoff games: [right, all]
     const out = [0, 0]; lg.po.forEach((m, k) => { const s = m.a === i ? 0 : m.b === i ? 1 : -1; if (s < 0 || !m.x) return; const r = k < 4 ? 0 : k < 6 ? 1 : 2, q = COACH[c].rate[inLg(lg, s ? m.a : m.b).sys]; m.x.slice(0, upto).forEach((x, g) => { if (x[2 + s] < 0) return; out[1]++; if (hear(lg.z, gameKey(r, g, i), c, q, 4) === x[2 + s]) out[0]++; }); }); return out;
   }
+
+  /* ---------- trade deadline: after 41 games ---------- */
   function swapIn(ro, out, inn) { // the lineup after trading one man for another, or null if it doesn't work
     const at = SLOTS.find(s => ro[s] === out), rest = { ...ro }; if (!at) return null; delete rest[at]; const ids = SLOTS.filter(s => rest[s]).map(s => rest[s]); if (ids.some(i => P[i].person === P[inn].person)) return null;
     return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
   }
   const rateOf = (t, mode) => +strength(Object.values(t.roster), mode, t).s.toFixed(2);
+  function offers(lg, i, set) { // three teams call, each wanting a different player. On paper it's fair, a bit good or a bit bad
+    const me = inLg(lg, i), n = lg.pl.length, mine = Object.values(me.roster), pool = [], out = [], have = rateOf(me, set.mode);
+    lg.ai.forEach((t, k) => mine.forEach(x => Object.values(t.roster).forEach(y => { if (Math.abs(P[x].ovr - P[y].ovr) <= 7) pool.push([Math.random(), n + k, x, y]); }))); pool.sort((a, b) => a[0] - b[0]);
+    for (const [, j, x, y] of pool) {
+      if (out.length === 3) break; if (out.some(o => o.j === j || o.x === x)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y), r2 = ro && swapIn(t.roster, y, x); if (!r2) continue;
+      const d = rateOf({ ...me, roster: ro }, set.mode) - have; if (d < -1.5 || d > 2 || rateOf({ ...t, roster: r2 }, set.mode) - lg.s[j] < -2) continue; out.push({ j, x, y });
+    } return out;
+  }
   const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
+  const before = t => t.r0 ? { ...t, roster: t.r0, fm: null } : t;   // the team as it was before the deadline
   function table(days, upto = days.length / 2) { // wins, losses and head-to-heads after so many days
     const w = Array(TEAMS).fill(0), vs = Array.from({ length: TEAMS }, () => Array(TEAMS).fill(0));
     for (let d = 0; d < upto; d++) { const x = parseInt(days.substr(d * 2, 2), 16); for (let k = 0; k < 8; k++) { const m = match(d, k), a = x >> k & 1 ? m[0] : m[1], b = x >> k & 1 ? m[1] : m[0]; w[a]++; vs[a][b]++; } }
@@ -407,6 +419,7 @@
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
       const lg = { z: rand(1e6), days: playDays(this.odds(all, rate), set.luck, 0, tradeOn(set) ? HALF : DAYS), s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!tradeOn(set)) return this.playoffs(at + TIME.race + TIME.gap);
+      const open = at + TIME.half + 700; s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(pl.map((p, i) => [p.id, offers(lg, i, set)])), ask: [], done: {}, n: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
     }
     odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); return (a, b) => beat(e[a] - e[b] + matchup(all[a], all[b], set.mode), 0); }
     trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
@@ -594,5 +607,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, rateOf, tradeOn, staffOn, FORM, SWAPS, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, tradeOn, staffOn, FORM, SWAPS, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

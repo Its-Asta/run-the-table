@@ -1,6 +1,6 @@
 # Run The Table
 
-Pick a system, hire a coach, draft five players, and take your team through an 82-game league and the playoffs. 2 to 8 players, or solo against bots.
+Pick a system, hire a coach, draft five players, and take your team through an 82-game league, a trade deadline and the playoffs. 2 to 8 players, or solo against bots.
 
 | Way to play | Internet |
 |---|---|
@@ -199,12 +199,7 @@ AI teams are also rated on how good that team really was, using its best three s
 
 **Playoff moves.** Before every series, each person still in it makes one move:
 
-| Move | What it does |
-|---|---|
-| Play it straight | Nothing |
-| Double their star | Takes 0.35 rating points off them for every point their top scorer averages over the next man (0.45 in college), up to 4.5. Shooters around him give points back: 0.5 for one, 1.2 for two, 2.4 for three and 3.8 for four |
-| Slow it down | Shrinks the favorite's edge to 70% |
-| Switch systems | A new system for one series, at a cost of 1.5 rating points |
+**Trade deadline.** After 41 games, up to three AI teams call, each wanting a different player. On paper their deals move your rating by -1.5 to +2. People can also offer trades to each other, and bots answer straight away. Two trades each. Whoever you get is hurt (-3), fine, or about to get hot (+1.5), equally likely, and only the assistants have an idea which. The other 41 games and the playoffs are played with the new teams.
 
 **Playoff games.** Before every game, each person still in it makes a call. On any night one of four things is going on with the other team, equally likely, and each has a move that fits it:
 

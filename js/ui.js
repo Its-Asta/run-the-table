@@ -1,6 +1,6 @@
 /* Screens */
 (function () {
-  const { P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, strength, expected, DEFAULTS, PRESETS, erasFor, LocalRoom, DailyRoom, daily, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, PassRoom, restore, TEAMS, DAYS, match, edge, beat, table, coachShift, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, seriesOdds, pairs, star, TIME, HALF, SWAPS, FORM, hear, gain, calls, gameKey, swapIn, rateOf, rank, roundsDone, roundOf, over: ended, tradeOn, staffOn, hash, packTeam, unpackTeam, fixedWins, BeatRoom } = window.RTT, X = window.Extra;
+  const { P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, strength, expected, DEFAULTS, PRESETS, erasFor, LocalRoom, DailyRoom, daily, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, PassRoom, restore, TEAMS, DAYS, match, edge, beat, table, coachShift, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, seriesOdds, pairs, star, TIME, HALF, SWAPS, FORM, hear, gain, calls, gameKey, manKey, swapIn, rateOf, rank, roundsDone, roundOf, over: ended, tradeOn, staffOn, hash, packTeam, unpackTeam, fixedWins, BeatRoom } = window.RTT, X = window.Extra;
   const Net = window.Net, SFX = window.SFX, preview = !!window.RTT_CONFIG?.preview;
   const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)], app = $('#app'), over = $('#over');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -71,10 +71,11 @@
     ['The draft', 'You spin a random team and era, then take one player from it. Five rounds, one player at each position. Once a player is drafted, he\'s gone for the whole room. You get one team respin and one era respin per game, and if nobody left fits your lineup, the next spin is free. Tap two spots on the court to swap players.'],
     ['Systems', 'Each system asks your five for three things, like 4 shooters or 46+ points inside. Hit them for a boost, miss them and you pay. Every player also gets a grade from A to F for your system.'],
     ['Coaches', 'You land on an era and see four coaches. A coach\'s card lists every system he makes better. If yours isn\'t on it, he makes your team worse. You get one coach respin.'],
+    ['Assistant coaches', 'You hire two of six. They don\'t change your rating. They give you advice at the trade deadline and before every playoff game. If a coach knows the other team\'s system 80 out of 100, he\'s right about 80% of the time. So hire two who know different systems, and when they disagree, trust the one who knows that system better. You can always ignore them both.'],
     ['Matchups', 'Every system beats two others and loses to two. At full strength that turns an even game into 58-42, but you only get all of it if your team hits all three of its demands.'],
     ['Bonuses and penalties', 'You get a boost for things like a playmaker, a shot blocker or 4 shooters. You lose points for no spacing, being too small, or five players who all need the ball. Tap any bonus on the results screen to see what it means.'],
     ['The league', 'The other teams are real squads like the 1990s Bulls, built from players nobody drafted and rated on how good that team really was. Everyone plays 82 games and the top 8 make the best-of-7 playoffs.'],
-    ['Playoff moves', '<b>Double their star:</b> great against a team with one big scorer, but it backfires if he has shooters around him. <b>Slow it down:</b> fewer possessions, so the favorite\'s edge shrinks. <b>Switch systems:</b> gets you a better matchup, but new plays cost 1.5 rating points. Whoever you face might make a move too.'],
+    ['Trade deadline', 'After 41 games, up to three teams call with an offer, and you can offer trades to anyone in the room. You can make two trades. The man you get might be hurt (3 rating points off for the rest of the year) or about to catch fire (1.5 on), and only your assistants have an idea which.'],
     ['Playoff games', 'You make a call before every game. On any night the other team might be tired (<b>push the pace</b>), looking to run (<b>slow it down</b>), leaning on one man (<b>double their star</b>) or ready for all of it (<b>play it straight</b>). The right trick turns an even game into about 67-33 for you, and the wrong one into 39-61. Playing it straight never hurts you. You can also <b>switch systems</b> for a game, which costs 1.5 rating points. In a hurry? Let your staff call the rest of the series.'],
     ['Challenge a friend', 'After a game, tap Challenge a friend. They get your five spins and your four coaches and try to beat your record. They don\'t need an account.'],
     ['Without internet', 'Solo, Pass and play, the daily, challenges and the hoop all work offline. Rooms with friends need a connection.'],
@@ -111,7 +112,7 @@
   const RULES = ['stats', 'respins', 'timer', 'ban', 'steal', 'tank', 'dupes'];
   const presetOf = s => Object.keys(PRESETS).find(k => { const t = { ...DEFAULTS, ...PRESETS[k] }; return RULES.every(r => t[r] === s[r]); });
   function form(s, solo) {
-    const o = (t, d, body) => `<div class="opt"><b>${t}<span>${d}</span></b>${body}</div>`, yn = [[false, 'Off'], [true, 'On']], er = s.eras || [];
+    const o = (t, d, body) => `<div class="opt"><b>${t}<span>${d}</span></b>${body}</div>`, yn = [[false, 'Off'], [true, 'On']], er = s.eras || [], neu = 'staff' in s, lg = s.league !== false && !s.tank;   // neu is false on a database that hasn't been updated yet
     return o('Players', '', seg('mode', Object.entries(MODES).map(([k, v]) => [k, MODEI[k] + v]), s.mode)) +
       o('Style', { Classic: 'the normal rules', 'Ball Knowledge': 'no stats shown', 'No Mercy': 'no stats, no respins, 15 seconds', Chaos: 'bans, steals and unlimited respins', Tank: 'worst record wins' }[presetOf(s)] || 'your own mix', `<div class="seg">${Object.keys(PRESETS).map(k => `<button data-preset="${k}" aria-pressed="${presetOf(s) === k}">${k}</button>`).join('')}</div>`) +
       (solo === 'pass' ? o('Bots', 'to fill the room', seg('bots', [0, 1, 2, 4, 6].filter(n => n + crew.length <= 8).map(n => [n, n ? '' + n : 'None']), pbots)) : solo ? o('Bots', '', seg('bots', [[1, '1'], [3, '3'], [5, '5'], [7, '7']], bots)) : '') +
@@ -119,9 +120,9 @@
       `<details ${A.more ? 'open' : ''}><summary class="btn line sm" data-act="more">Change the rules</summary><div class="stack" style="gap:18px;padding-top:16px">` +
       o('Player stats', '', seg('stats', [[true, 'Shown'], [false, 'Hidden']], s.stats)) + o('Respins', 'per game, team and era', seg('respins', [[0, 'Off'], [1, '1 each'], [-1, 'Unlimited']], s.respins)) +
       o('Timer', solo === 'pass' ? 'per turn' : 'per round', seg('timer', [[15, '15s'], [30, '30s'], [60, '60s'], [0, 'Off']], s.timer)) + o('Systems and coaches', 'choose both before the draft', seg('coach', yn, s.coach)) + o('Ban phase', 'everyone bans one player first', seg('ban', yn, s.ban)) + o('Steal card', 'once a game, take someone else\'s pick', seg('steal', yn, s.steal)) +
-      (s.tank ? '' : o('Season', s.league !== false ? '16 teams, then best-of-7 playoffs' : 'no games against each other', seg('league', [[true, 'League and playoffs'], [false, 'Best record']], s.league !== false)) + (s.league === false ? '' : o('Playoff moves', 'one move before each series', seg('moves', yn, s.moves !== false)))) + o('Luck', { real: 'upsets happen', low: `the ${s.tank ? 'worse' : 'better'} team usually wins`, none: `the ${s.tank ? 'lowest' : 'highest'} rating always wins` }[s.luck], seg('luck', [['real', 'Realistic'], ['low', 'Low'], ['none', 'None']], s.luck)) + o('Tank mode', 'worst record wins', seg('tank', yn, s.tank)) + o('Drafted players', '', seg('dupes', [[false, 'Gone for everyone'], [true, 'Can repeat']], s.dupes)) + '</div></details>';
+      (s.tank ? '' : o('Season', s.league !== false ? '16 teams, then best-of-7 playoffs' : 'no games against each other', seg('league', [[true, 'League and playoffs'], [false, 'Best record']], s.league !== false)) + (lg && neu ? o('Trade deadline', 'offers after 41 games', seg('trade', yn, !!s.trade)) + o('Playoff games', s.moves !== false ? 'you make a call before each one' : 'they play themselves', seg('moves', [[true, 'Coach them'], [false, 'Just watch']], s.moves !== false)) + (s.coach && (s.trade || s.moves !== false) ? o('Assistant coaches', 'two men with advice, right or wrong', seg('staff', yn, !!s.staff)) : '') : '')) + o('Luck', { real: 'upsets happen', low: `the ${s.tank ? 'worse' : 'better'} team usually wins`, none: `the ${s.tank ? 'lowest' : 'highest'} rating always wins` }[s.luck], seg('luck', [['real', 'Realistic'], ['low', 'Low'], ['none', 'None']], s.luck)) + o('Tank mode', 'worst record wins', seg('tank', yn, s.tank)) + o('Drafted players', '', seg('dupes', [[false, 'Gone for everyone'], [true, 'Can repeat']], s.dupes)) + '</div></details>';
   }
-  const summary = s => [MODES[s.mode], presetOf(s) || 'Custom rules', s.eras.length ? [...s.eras].sort().map(eraLabel).join(', ') : 'all eras', s.timer ? s.timer + ' seconds' : 'no timer', s.league && !s.tank ? 'league and playoffs' : 'best record wins', ...(s.coach ? [] : ['no coaches']), ...({ low: ['low luck'], none: ['no luck'] }[s.luck] || [])].join(', ');
+  const summary = s => [MODES[s.mode], presetOf(s) || 'Custom rules', s.eras.length ? [...s.eras].sort().map(eraLabel).join(', ') : 'all eras', s.timer ? s.timer + ' seconds' : 'no timer', s.league && !s.tank ? 'league and playoffs' : 'best record wins', ...(s.coach ? [] : ['no coaches']), ...(tradeOn(s) ? ['trade deadline'] : []), ...({ low: ['low luck'], none: ['no luck'] }[s.luck] || [])].join(', ');
   function setup(solo) { view = 'setup'; A.solo = solo; colors(); stage('setup'); app.innerHTML = `<div class="page">${top(solo ? 'Solo vs bots' : 'New room')}<div id="kit">${kitRow()}</div><div class="stack" id="form" style="gap:20px">${form(settings, solo)}</div><button class="btn go" data-act="${solo ? 'go-solo' : 'go-room'}">${solo ? 'Tip off' : 'Create room'}</button></div>`; }
   /* team names and colours */
   const kitDot = (c, k) => `<i class="kit" style="--c:${c != null ? KIT[c] : PAL[k % 8]}"></i>`;
@@ -163,7 +164,7 @@
   function onState(s) {
     news(s);
     if (s.results?.lg && !s.results.lg.pl) s.results.lg.pl = s.players.map(({ id, name, roster, sys, coach }) => ({ id, name, roster, sys, coach }));   // a database that hasn't been updated yet
-    const v = s.phase === 'saving' ? 'draft' : s.cover ? 'cover' : s.phase === 'po' ? 'done' : s.phase;
+    const v = s.phase === 'saving' ? 'draft' : s.cover ? 'cover' : s.phase === 'po' || s.phase === 'trade' ? 'done' : s.phase;
     if (v !== view || s.game !== A.game) { const from = view; view = v; A.game = s.game; closeSheet(); stage(v); ({ lobby, ban: banView, system: systemView, coach: coachView, draft: draftView, done: raceView, cover: coverView })[v](s, from); }
     ({ cover: () => { }, lobby: paintLobby, ban: paintBan, system: paintSystem, coach: paintCoach, draft: paintDraft, done: paintDone })[v](s);
   }
@@ -171,12 +172,13 @@
   const passBtn = s => room.pass && s.nx ? `<button class="btn go" style="width:100%" data-act="cover">Pass to ${esc(s.players.find(p => p.id === s.nx).name)}</button>` : '';
   function coverView(s) {
     colors(); stage('auth'); const p = s.players.find(x => x.id === s.nx), st = s.phase === 'draft' && s.log.filter(l => l.k === 'steal' && l.b === p.id).at(-1), lost = st && count(p.roster) < s.round && p.picks.length < s.round && !Object.values(p.roster).includes(st.a) && fresh('st', s.game + ':' + st.n);
-    app.innerHTML = `<div class="page cover"><div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave the game')}</div>${drib}<h1>Pass to ${esc(p.name)}</h1><p>${lost ? `${esc(nameOf(s, st.u) === 'You' ? s.players.find(x => x.id === st.u).name : nameOf(s, st.u))} stole ${esc(P[st.a].name)} from you, so you pick again.` : { ban: 'Ban one player before the draft.', system: 'Pick the system your team will run.', coach: 'Spin for a coach.', draft: `Round ${s.round} of 5. Spin and draft.`, po: s.phase === 'po' ? `${ROUND[s.po.r]}, Game ${s.po.g + 1} against ${esc(the(s, foe(s, p.id)))}.` : '' }[s.phase]}</p><button class="btn go" data-act="take">I'm ${esc(p.name)}</button></div>`; pop($('.cover h1')); SFX.pop();
+    app.innerHTML = `<div class="page cover"><div class="top" style="margin:0"><h2></h2>${soundBtn()}${icon('out', 'quit', 'Leave the game')}</div>${drib}<h1>Pass to ${esc(p.name)}</h1><p>${lost ? `${esc(nameOf(s, st.u) === 'You' ? s.players.find(x => x.id === st.u).name : nameOf(s, st.u))} stole ${esc(P[st.a].name)} from you, so you pick again.` : { ban: 'Ban one player before the draft.', system: 'Pick the system your team will run.', coach: 'Spin for a coach.', draft: `Round ${s.round} of 5. Spin and draft.`, trade: s.phase === 'trade' ? `Trade deadline. ${s.tr.ask.some(q => q.t === p.id) ? 'Somebody has an offer for you.' : 'See who\'s calling.'}` : '', po: s.phase === 'po' ? `${ROUND[s.po.r]}, Game ${s.po.g + 1} against ${esc(the(s, foe(s, p.id)))}.` : '' }[s.phase]}</p><button class="btn go" data-act="take">I'm ${esc(p.name)}</button></div>`; pop($('.cover h1')); SFX.pop();
   }
   function news(s) {
     if (!s.log.length) A.seen = 0;
     s.log.filter(l => l.n > A.seen).forEach(l => {
       A.seen = l.n; if (l.k === 'hire') { if (!isMe(l.u) && mine(s) && !mine(s).coach && mine(s).cs?.c.includes(l.a)) toast(`${nameOf(s, l.u)} hired ${COACH[l.a].name}`); return; } const p = P[l.a]; if (!p) return;
+      if (l.k === 'deal') { SFX.pick(); return toast(isMe(l.u) ? `You got ${p.name}` : `${nameOf(s, l.u)} got ${p.name}${isMe(l.b) ? ' from you' : ''}`); } if (l.k === 'nodeal') { if (isMe(l.b)) { SFX.taken(); toast(`${nameOf(s, l.u)} said no`, true); } return; }
       if (l.k === 'steal') { SFX.steal(); toast(`${nameOf(s, l.u)} stole ${p.name} from ${isMe(l.b) ? 'you' : nameOf(s, l.b)}`, isMe(l.b)); }
       else if (l.k === 'ban' && !isMe(l.u)) toast(`${nameOf(s, l.u)} banned ${p.name}`);
       else if (l.k === 'pick' && !isMe(l.u)) { const m = mine(s), mySpin = m?.spin && comboOf(s.settings.mode, m.spin.t, m.spin.e); if (mySpin && !s.settings.dupes && mySpin.ids.some(i => P[i].person === p.person)) { SFX.taken(); toast(`${nameOf(s, l.u)} just took ${p.name}`, true); } }
@@ -412,20 +414,26 @@
     A.rows = $$('#lt>div'); if (racing(s)) SFX.buzzer(); cancelAnimationFrame(A.raf); const r = room, step = () => { if (room !== r || view !== 'done' || A.final) return; leagueStep(room.s); A.raf = requestAnimationFrame(step); }; step();
   }
   const reveal = (s, r) => s.results.lg.rt?.[r] ?? s.results.at + PO0 + r * PO, played_live = (s, r) => s.results.lg.rt?.[r] === 0;   // when round r starts playing out on screen, unless somebody played it live
-  const inSeason = s => !A.sk && room.now() < s.results.at + PO0 && !(s.results.lg.rt?.length && room.now() >= s.results.lg.rt[0]) && !(s.phase === 'po' && s.po.r > 0);
   function racing(s) { // the stretch of the season that's playing out on screen right now, if there is one
     const L = s.results.lg, now = room.now(); if (s.phase === 'trade') return A.sk1 || now >= s.tr.at ? null : { at: s.results.at, dur: TIME.half, d0: 0, d1: HALF };
     if (A.sk || s.phase === 'po' && (s.po.r || s.po.g)) return null; const at = L.at2 || s.results.at, dur = L.at2 ? TIME.half : RACE; return now >= at + dur + TIME.gap ? null : { at, dur, d0: L.at2 ? HALF : 0, d1: DAYS };
   }
-  const leagueOver = s => s.phase === 'done' && (A.fast?.[2] || room.now() > reveal(s, 2) + PO + 900);
+  const leagueOver = s => s.phase === 'done' && (A.fast?.[2] || room.now() > (s.results.lg.fin || reveal(s, 2) + PO + 900));
+  function standings(s, day) { // moves the table on to this day
+    const L = s.results.lg; if (!A.lw) { A.lw = Array(TEAMS).fill(0); A.ld = 0; A.placed = false; } if (day <= A.ld && A.placed) return false;
+    for (; A.ld < day; A.ld++) { const x = parseInt(L.days.substr(A.ld * 2, 2), 16); for (let k = 0; k < 8; k++) { const m = match(A.ld, k); A.lw[x >> k & 1 ? m[0] : m[1]]++; } }
+    const o = day >= DAYS ? L.seeds : day === HALF && s.phase === 'trade' ? rank(table(L.days), L.s) : A.lw.map((_, i) => i).sort((a, b) => A.lw[b] - A.lw[a] || a - b); A.placed = true;
+    o.forEach((i, k) => { const el = A.rows[i], w = A.lw[i]; if (el._k !== k) { el._k = k; el.style.transform = `translate3d(0,${k * A.lh}px,0)`; el.children[0].textContent = k + 1; el.classList.toggle('out', k > 7); } if (el._w !== w + '-' + day) { el._w = w + '-' + day; el.children[2].textContent = w + '-' + (day - w); } }); return true;
+  }
   const title = t => { const e = $('#rt2'); if (e.textContent !== t) e.textContent = t; }, showTable = on => { const e = $('#lt'); if (e.hidden === on) { e.hidden = !on; if (!on) scrollTo(0, 0); } };
   function leagueStep(s) {
     const now = room.now(), run_ = racing(s);
     if (run_) {
       const f = 1 - (1 - Math.max(0, Math.min(1, (now - run_.at) / run_.dur))) ** 1.55, day = run_.d0 + Math.floor((run_.d1 - run_.d0) * f + .0001); $('#trk').hidden = false; roll((run_.d0 + (run_.d1 - run_.d0) * f) / DAYS); showTable(true); paint('mv', ''); paint('po', ''); A.lp = null;
-        if (day && day % 2 === 0 && day < DAYS) SFX.tick(); const h = day >= DAYS ? 'Final standings' : day ? 'Game ' + day : 'The season'; if ($('#rt2').textContent !== h) $('#rt2').textContent = h; if (day === DAYS) SFX.crowd();
-      return paint('sk', `<button class="btn line sm" style="width:100%" data-act="skip-season">${s.phase === 'po' ? 'Skip to the playoffs' : 'Skip to the results'}</button>`);
+      if (standings(s, day)) { if (day && day % 2 === 0 && day < DAYS) SFX.tick(); title(day >= DAYS ? 'Final standings' : day ? 'Game ' + day : 'The season'); if (day === DAYS) SFX.crowd(); if (day === HALF && s.phase === 'trade') SFX.buzzer(); }
+      return paint('sk', `<button class="btn line sm" style="width:100%" data-act="skip-season">${s.phase === 'trade' ? 'Skip to the trade deadline' : s.phase === 'po' ? 'Skip to the playoffs' : 'Skip to the results'}</button>`);
     }
+    if (s.phase === 'trade') { const key = 't' + s.v; $('#trk').hidden = true; standings(s, HALF); showTable(true); title('Trade deadline'); if (key !== A.lp) { A.lp = key; tradeHTML(s); paint('sk', ''); if (fresh('tr', s.results.at)) scrollTo(0, 0); } return; }
     // the playoffs: rounds that people played are there already, the others show their games one by one
     $('#trk').hidden = true; showTable(false); title('Playoffs');
     const L = s.results.lg, n = roundsDone(L); let r = 0, g = 9; for (let k = 0; k < n; k++) { const live = played_live(s, k); if (live || A.fast[k] || now >= reveal(s, k)) { r = k + 1; g = live || A.fast[k] || now >= reveal(s, k) + PO ? 9 : Math.min(7, Math.floor((now - reveal(s, k)) / (PO * .78) * 7) + 1); } }
@@ -433,7 +441,7 @@
     if (key !== A.lp) {
       const auto = r && !played_live(s, r - 1); if (auto && g < 9 && A.said !== r) { A.said = r; SFX.buzzer(); scrollTo(0, 0); } else if (auto && g < 8 && A.lp) SFX.tick(); A.lp = key;
       const next = s.phase === 'po' && caught; paint('po', (next ? roundHTML(s, s.po.r, s.po.g) : '') + Array.from({ length: r }, (_, k) => r - 1 - k).map(k => roundHTML(s, k, k === r - 1 ? g : 9)).join(''));
-      if (next) gameHTML(s); else paint('mv', ''); paint('sk', s.phase === 'done' && r ? '<button class="btn line sm" style="width:100%" data-act="skip-round">Skip ahead</button>' : ''); if (r && fresh('rd', s.results.at + '.' + r + (next ? 'n' : ''))) deal($$('#po .rd:first-child .sr'), 45);
+      if (next) gameHTML(s); else paint('mv', s.phase === 'done' && !auto && r ? lastWord(s) : ''); recapPop(s); paint('sk', s.phase === 'done' && r ? '<button class="btn line sm" style="width:100%" data-act="skip-round">Skip ahead</button>' : ''); if (r && auto && fresh('rd', s.results.at + '.' + r)) deal($$('#po .rd:first-child .sr'), 45);
     }
     if (leagueOver(s)) final(s);
   }
@@ -445,14 +453,15 @@
       if (over) say = X.moment(L, k0 + k, s.settings.mode === 'col'); else if (g.length) { const x = boxes(s, k0 + k)[g.length - 1], t = x.lines.filter(l => l.i === x.w).sort((p, q) => q.pts - p.pts)[0]; say = `Game ${g.length}: ${tName(s, x.w)} ${x.sw}-${x.sl}. ${X.short(t.p.name)} ${t.pts}`; } else if (u) say = `${slight(u) ? 'Slight edge' : 'Edge'} to ${the(s, u > 0 ? m.a : m.b)}. ${whyEdge(s, m.a, m.b)}`;
       return `<div class="sr">${line(m.a, a, a === 4, u > 0)}${line(m.b, b, b === 4, u < 0)}${say ? `<p class="mx">${esc(say)}</p>` : ''}</div>`; }).join('')}</div>`;
   }
-  /* ---------- playoff moves ---------- */
+  /* ---------- trade deadline ---------- */
   const at = (s, id) => folk(s).findIndex(p => p.id === id), nth = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'), SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>';
   const worth = (s, i, x, y) => { const t = teamOf(s, i), ro = swapIn(t.roster, x, y); return ro && rateOf({ ...t, roster: ro }, s.settings.mode) - rateOf(t, s.settings.mode); };
+  const advice = (s, i, j, y, d) => (teamOf(s, i).staff || []).map(c => { const sys = teamOf(s, j).sys, q = COACH[c].rate[sys], k = hear(s.results.lg.z, manKey(y, i), c, q, 3), v = d + FORM[k], hide = !s.settings.stats; return speak(c, hide ? null : q, hide ? '' : `${SYSTEMS[sys].n}: ${q}`, `${fill(oneOf(MAN[k], c + '.' + y), short(P[y].name))} ${v >= .5 ? 'I\'d do it.' : v <= -.5 ? 'I\'d pass.' : 'Could go either way.'}`); }).join('');
   function dealHTML(s, i, j, x, y, head, foot) { // team i sends x to team j and gets y
     const d = worth(s, i, x, y), hide = !s.settings.stats, sys = teamOf(s, i).sys; if (d == null) return '';
     const man = (id, l) => { const p = P[id], g = sys == null ? '' : grade(+p.fit[sys]); return `<div><small>${l}</small><b>${esc(p.name)}</b><span>${g && !hide ? `<i class="gr g${g}">${g}</i>` : ''}${slotsOf(p.mask).join(' ')}${!hide && p.shoot ? ', shooter' : ''}</span>${hide ? '' : `<span class="st">${p.pts.toFixed(0)} pts, ${p.reb.toFixed(0)} reb, ${p.ast.toFixed(0)} ast</span>`}</div>`; };
+    return `<div class="card deal"><h3>${head}</h3><div class="sw">${man(x, 'You send')}${SWAP}${man(y, 'You get')}</div>${hide ? '' : `<p>On paper your rating goes <b class="${d >= 0 ? 'up' : 'dn'}">${d >= 0 ? 'up' : 'down'} ${Math.abs(d).toFixed(1)}</b>.</p>`}${advice(s, i, j, y, d)}${foot}</div>`;
   }
-  const i2 = (s, id) => { const lg = s.results.lg, i = lg.pl.findIndex(p => p.id === id); return i >= 0 && pairs(lg, s.po.r).flat().includes(i); };   // still in the playoffs?
   const dealsHTML = s => { const l = s.results.lg.tr; return l ? `<div class="card"><h3>Deals so far</h3>${l.map(d => `<p>${esc(tName(s, d.i))} got <b>${esc(P[d.y].name)}</b> from ${esc(the(s, d.j))} for <b>${esc(P[d.x].name)}</b>.</p>`).join('')}</div>` : ''; };
   function tradeHTML(s) {
     const lg = s.results.lg, tr = s.tr, id = room.me, i = at(s, id), wait = p => !p.bot && (!tr.done[p.id] || tr.ask.some(q => q.t === p.id)), asks = tr.ask.filter(q => q.t === id), sent = tr.ask.find(q => q.f === id), left = SWAPS - (tr.n[id] || 0), pal = q => esc(nameOf(s, q)); paint('po', dealsHTML(s));
@@ -466,6 +475,14 @@
       ${pals.length ? `<div class="card"><h3>Trade with the room</h3><div class="people">${pals.map(p => `<div>${ava(p.name, p.id)}<span class="grow"><b>${esc(p.name)}</b>${p.sys != null ? `<br><span class="dim small">${SYSTEMS[p.sys].n}</span>` : ''}</span><button class="btn sm" data-act="tr-with" data-id="${esc(p.id)}">Make an offer</button></div>`).join('')}</div></div>` : ''}
       <button class="btn go" data-act="tr-done">${tr.n[id] || sent ? 'I\'m done trading' : 'Keep my team'}</button></div>`);
   }
+  function tradeSheet(id) { // pick one of yours and one of theirs
+    const s = room.s; A.trd = { id, x: null, y: null }; sheet(`<div class="row"><h2 class="grow">Trade with ${esc(nameOf(s, id))}</h2>${icon('x', 'close', 'Close')}</div><div id="tw"></div>`); paintTrade();
+  }
+  function paintTrade() {
+    const s = room.s, w = A.trd; if (!w || s.phase !== 'trade') return closeSheet(); const i = at(s, room.me), j = at(s, w.id), sys = teamOf(s, i).sys, hide = !s.settings.stats, { x, y } = w, d = x && y ? worth(s, i, x, y) : null, ok = d != null && worth(s, j, y, x) != null;
+    const col = (t, k, h) => `<div><h3>${h}</h3>${SLOTS.map(z => { const p = P[t.roster[z]], g = sys == null ? '' : grade(+p.fit[sys]); return `<button data-act="tw" data-k="${k}" data-id="${p.id}" aria-pressed="${w[k] === p.id}"><b>${esc(short(p.name))}</b><span>${z}${hide ? '' : ` ${g ? `<i class="gr g${g}">${g}</i>` : ''}${p.pts.toFixed(0)} pts`}</span></button>`; }).join('')}</div>`;
+    paint('tw', `<div class="two">${col(teamOf(s, i), 'x', 'You send')}${col(teamOf(s, j), 'y', 'You get')}</div>${!x || !y ? '<p class="dim">Tap one of yours and one of theirs.</p>' : !ok ? '<p>That leaves somebody without a full lineup. Try another pair.</p>' : `${hide ? '' : `<p>On paper your rating goes <b class="${d >= 0 ? 'up' : 'dn'}">${d >= 0 ? 'up' : 'down'} ${Math.abs(d).toFixed(1)}</b>.</p>`}${advice(s, i, j, y, d)}<button class="btn go" data-act="tr-ask">Offer this trade</button>`}`);
+  }
 
   /* ---------- playoff games ---------- */
   const starOf = (s, o) => short(star(teamOf(s, o).roster, s.settings.mode === 'col').p.name);
@@ -478,6 +495,11 @@
     const why = z.was < 0 ? '' : `${fill(WAS[z.was], st)}${v > 0 ? `, and ${low} paid off.` : v < 0 ? `, so ${low} backfired.` : z.was ? z.mv ? '.' : ', and you let it slide.' : ', so you were right not to try anything.'}`, he = z.theirs ? ` They tried ${z.theirs === 1 ? `doubling ${starOf(s, i)}` : z.theirs === 2 ? 'slowing it down' : 'pushing the pace'}${z.saw < 0 ? '' : z.theirs === z.saw ? ', and it worked' : ', and it cost them'}.` : '';
     const men = z.was < 0 ? [] : (folk(s)[i].staff || []).map(c => [short(COACH[c].name), hear(lg.z, gameKey(z.r, z.n - 1, i), c, COACH[c].rate[sys], 4) === z.was]), yes = men.filter(x => x[1]).map(x => x[0]), no = men.filter(x => !x[1]).map(x => x[0]);
     return `<div class="rcp ${z.won ? 'w' : 'l'}"><div class="row"><b class="grow">${z.over ? (z.won ? `You beat ${esc(the(s, z.o))} <span class="nb">${z.w}-${z.l}</span>` : `${esc(the(s, z.o)).replace(/^t/, 'T')} beat you <span class="nb">${z.l}-${z.w}</span>`) : `You ${z.won ? 'won' : 'lost'} Game ${z.n}`}</b><span class="sc" data-a="${z.a}" data-b="${z.b}">${z.a}-${z.b}</span></div><p>${esc(why + he)}${men.length ? ` <b>${esc(!no.length ? `${both(yes)} both called it.` : !yes.length ? `${both(no)} both got it wrong.` : `${yes[0]} called it. ${no[0]} didn't.`)}</b>` : ''}</p></div>`;
+  }
+  const lastWord = s => { const i = at(s, room.pass ? bestHuman(s)?.id : room.me), z = recap(s, i); return z ? `<div class="card">${z}</div>` : ''; };   // stays up for a few seconds when somebody's playoffs are over
+  function recapPop(s) { // the score of the last game runs up
+    const e = $('.rcp .sc'), i = at(s, room.me); if (!e || !fresh('rc', (i >= 0 && lastGame(s, i)?.key) + '.' + i)) return; const { a, b } = e.dataset, t0 = performance.now(), won = +a > +b; won ? SFX.crowd() : SFX.taken(); if (calm) return; pop(e.closest('.rcp'));
+    const f = t => { if (!e.isConnected) return; const x = Math.min(1, (t - t0) / 750), y = 1 - (1 - x) ** 3; e.textContent = Math.round(a * y) + '-' + Math.round(b * y); if (x < 1) requestAnimationFrame(f); }; requestAnimationFrame(f);
   }
   function gameHTML(s) {
     const lg = s.results.lg, set = s.settings, id = room.me, i = at(s, id), po = s.po, hide = !set.stats, col = set.mode === 'col', live = roundOf(lg, po.r).filter(m => !ended(m)).flatMap(m => [m.a, m.b]).map(k => folk(s)[k]).filter(p => p && !p.bot && s.players.some(q => q.id === p.id)), owes = p => live.some(q => q.id === p.id) && !(p.id in po.mv) && !po.ride[p.id], mine_ = live.some(p => p.id === id), last = recap(s, i);
@@ -498,7 +520,10 @@
   const moveSay = (s, i, v) => v === 1 ? `You're doubling ${starOf(s, foe(s, folk(s)[i].id))}` : v === 2 ? 'You\'re slowing it down' : v === 3 ? 'You\'re pushing the pace' : v >= 10 ? `You're switching to ${SYSTEMS[v - 10].n}` : 'You\'re playing it straight';
   function path(s, i) { // one line on how the year ended
     const L = s.results.lg; if (!L.seeds) { const w = table(L.days).w[i]; return `${w}-${L.days.length / 2 - w} so far`; } const sd = L.seeds.indexOf(i) + 1, mine_ = L.po.map((m, k) => [m, k]).filter(([m]) => m.a === i || m.b === i), last = mine_.at(-1); if (!last) return `Finished ${sd}th and missed the playoffs`;
-    const [m, k] = last, sc = score(m), won = wonBy(m) === i, r = `${Math.max(...sc)}-${Math.min(...sc)}`, o = the(s, m.a === i ? m.b : m.a); return `${sd} seed. ` + (won ? `Won the title, beating ${o} ${r} in the final` : `Lost ${r} to ${o} in the ${['first round', 'semifinals', 'final'][k < 4 ? 0 : k < 6 ? 1 : 2]}`);
+    const [m, k] = last; if (!ended(m)) return `${sd} seed, still in it`; const sc = score(m), won = wonBy(m) === i, r = `${Math.max(...sc)}-${Math.min(...sc)}`, o = the(s, m.a === i ? m.b : m.a); return `${sd} seed. ` + (won ? `Won the title, beating ${o} ${r} in the final` : `Lost ${r} to ${o} in the ${['first round', 'semifinals', 'final'][k < 4 ? 0 : k < 6 ? 1 : 2]}`);
+  }
+  function tradeLine(s, i) { // how this person's trades turned out
+    const p = folk(s)[i]; if (!p.r0) return ''; const now = Object.values(p.roster), old = Object.values(p.r0), got = now.filter(x => !old.includes(x)), gave = old.filter(x => !now.includes(x)), nm = l => both(l.map(x => P[x].name)); return got.length ? `<p>Traded ${esc(nm(gave))} for ${esc(nm(got))}.${got.map(x => p.fm?.[x] ? ` ${esc(short(P[x].name))} ${p.fm[x] < 0 ? 'played hurt' : 'caught fire'}.` : '').join('')}</p>` : '';
   }
   function rivalry(s, i) { // how this person's system matched up with everyone else's in the room
     const l = folk(s), n = l.length, by = v => l.map((_, j) => j).filter(j => j !== i && Math.sign(upper(s, i, j)) === v).map(j => `${esc(the(s, j))} (${SYSTEMS[l[j].sys].n})`), u = by(1), d = by(-1);
@@ -516,7 +541,7 @@
       <div class="row">${me_ ? '<button class="btn grow" data-act="card">Share my result</button>' : shareBest(s)}<div class="grow" id="again"></div></div>${beatBtn(s)}
       ${whyCard(s)}
       <div><h3 style="margin-bottom:8px">Awards</h3><div class="aw">${X.awards(L, col).map(([h, x, d]) => `<div style="${tint(teamInfo(x.p.mode, x.p.team).c1)}"><span class="f">${jersey(x.p, SLOTS.find(z => teamOf(s, x.i).roster[z] === x.p.id))}</span><span class="grow"><small>${h}</small><b>${esc(x.p.name)}</b><span class="dim small">${esc(tName(s, x.i))}. ${d}</span></span></div>`).join('')}</div></div>
-      ${h2hHTML(s, t)}<div><h3 style="margin-bottom:8px">How everyone finished</h3>${R.order.map(id => { const i = pl.findIndex(p => p.id === id); return i < 0 ? '' : stand(s, R.rows.find(r => r.id === id), pl[i], `<p><b>${esc(path(s, i))}</b></p>${rivalry(s, i)}`); }).join('')}</div>
+      ${h2hHTML(s, t)}<div><h3 style="margin-bottom:8px">How everyone finished</h3>${R.order.map(id => { const i = pl.findIndex(p => p.id === id); return i < 0 ? '' : stand(s, R.rows.find(r => r.id === id), pl[i], `<p><b>${esc(path(s, i))}</b></p>${tradeLine(s, i)}${rivalry(s, i)}`); }).join('')}</div>
       <div><h3 style="margin-bottom:4px">Playoffs</h3>${[2, 1, 0].map(r => roundHTML(s, r)).join('')}</div>
       <div><h3 style="margin-bottom:8px">Final standings</h3><p class="dim small" style="margin-bottom:6px">Tap a team to see its players and coach.</p><div class="ft">${L.seeds.map((i, k) => `<button data-act="lt" data-i="${i}" class="${side(s, i)} ${k === 7 ? 'cut' : ''}"><i>${k + 1}</i><b>${esc(tName(s, i))}${owner(s, i)}</b><span>${w(i)}</span></button>`).join('')}</div></div><div id="tally"></div><div id="below"></div></div>${room.solo ? '' : REACT}`;
     colors(top < n && pl[top].tc != null ? { c1: KIT[pl[top].tc], c2: '#ffc247' } : teamInfo(b.mode, b.team)); if (mineTop) { SFX.roar(); confetti(); } else SFX.crowd();
@@ -686,9 +711,11 @@
     team: b => teamSheet(b.dataset.id), 'steal-open': () => { const s = room.s; sheet(`<div class="row"><h2 class="grow">Steal from</h2>${icon('x', 'close', 'Close')}</div><div class="people">${s.players.filter(p => !isMe(p.id) && count(p.roster)).map(p => `<div><b class="grow">${esc(p.name)}</b><button class="btn sm" data-act="team" data-id="${esc(p.id)}">See team</button></div>`).join('')}</div>`); },
     steal: b => run('pick', async () => { const id = +b.dataset.id, l = seat(mine(room.s).roster, id); await room.steal(b.dataset.v, id, l); closeSheet(); }),
     'react-open': b => b.parentElement.classList.toggle('open'), react: b => { b.parentElement.classList.remove('open'); if (Date.now() - (A.rt0 || 0) > 700) { A.rt0 = Date.now(); room.react(b.dataset.e); } },
-    styles: b => stylesSheet(b.dataset.id), lt: b => leagueTeam(+b.dataset.i), 'skip-season': () => { if (room.s.phase === 'done') return final(room.s); A.sk = true; }, 'skip-round': () => { const n = roundsDone(room.s.results.lg); for (let k = 0; k < n; k++) A.fast[k] = true; }, why: b => whySheet(b.dataset.id), cups: () => cups(), 'f-cups': b => cups(b.dataset.id, b.dataset.n), kit: b => kitSheet(b.dataset.i), 'kit-any': () => { $('#k-name').value = pickOne(CITY) + ' ' + pickOne(NICK); SFX.pop(); }, 'kit-c': b => { A.kit.c = +b.dataset.c; $$('.kits button').forEach(x => x.setAttribute('aria-pressed', x === b)); SFX.pop(); },
+    styles: b => stylesSheet(b.dataset.id), lt: b => leagueTeam(+b.dataset.i), 'skip-season': () => { if (room.s.phase === 'done') return final(room.s); room.s.phase === 'trade' ? A.sk1 = true : A.sk = true; }, 'skip-round': () => { const n = roundsDone(room.s.results.lg); for (let k = 0; k < n; k++) A.fast[k] = true; }, why: b => whySheet(b.dataset.id), cups: () => cups(), 'f-cups': b => cups(b.dataset.id, b.dataset.n), kit: b => kitSheet(b.dataset.i), 'kit-any': () => { $('#k-name').value = pickOne(CITY) + ' ' + pickOne(NICK); SFX.pop(); }, 'kit-c': b => { A.kit.c = +b.dataset.c; $$('.kits button').forEach(x => x.setAttribute('aria-pressed', x === b)); SFX.pop(); },
     mv: b => { const v = +b.dataset.v, main = !b.closest('.sys2'); A.mv.open = v >= 10; if (v >= 10 && main && !A.mv.sys) A.mv.pick = 10; else A.mv.pick = v; if (v >= 10 && !main) A.mv.sys = true; if (v < 10) A.mv.sys = false; SFX.squeak(); gameHTML(room.s); if (v >= 10 && main) $('.sys2')?.scrollIntoView({ block: 'nearest' }); },
     'mv-go': () => run('mv', async () => { const v = A.mv?.pick; if (v == null) return; A.mv = null; (A.tips ||= {}).po = 1; await room.move(v); SFX.lock(); toTop(); }), 'mv-ride': () => run('mv', async () => { A.mv = null; await room.move(null, true); SFX.lock(); toTop(); }), 'mv-back': () => run('mv', () => room.move(null, false)),
+    'tr-deal': b => run('tr', async () => { await room.trade('deal', { k: +b.dataset.k }); toTop(); }), 'tr-yes': b => run('tr', () => room.trade('yes', { k: +b.dataset.k })), 'tr-no': b => run('tr', () => room.trade('no', { k: +b.dataset.k })), 'tr-done': () => run('tr', async () => { (A.tips ||= {}).trade = 1; await room.trade('done'); SFX.lock(); toTop(); }),
+    'tr-with': b => tradeSheet(b.dataset.id), tw: b => { const k = b.dataset.k, v = +b.dataset.id; A.trd[k] = A.trd[k] === v ? null : v; SFX.squeak(); paintTrade(); }, 'tr-ask': () => run('tr', async () => { const { id, x, y } = A.trd; await room.trade('ask', { who: id, x, y }); closeSheet(); if (room?.s.tr?.ask.some(q => q.f === room.me)) toast('Offer sent'); toTop(); }),
     sys: b => { A.pick = +b.dataset.id; SFX.squeak(); paintSystem(room.s); }, 'sys-go': () => run('plan', async () => { await room.system(A.pick); SFX.lock(); }),
     cspin: () => run('plan', () => room.coachSpin()), hire: b => run('plan', async () => { const id = +b.dataset.id, m = mine(room.s); await room.hire(id); if (!room.s.settings.stats || coachBoost(COACH[id].rate[m.sys]) >= 0) SFX.pick(); else SFX.taken(); }),
     card: () => run('card', shareCard), 'share-file': () => navigator.share({ files: [new File([A.blob], 'run-the-table.png', { type: 'image/png' })], text: 'Can you beat this?' }).catch(() => { }),
@@ -721,7 +748,7 @@
   window.__last = store.get('room', null); home(); intro(); window.__ready = performance.now();
   (async () => {
     const q = new URLSearchParams(location.search), code = q.get('room'), back = window.__last ?? store.get('room', null), old = savedGame(); ACT.rejoin = () => joinCode(back);
-    if (old && !code && !q.get('beat')) sheet(`<h2>Finish your game?</h2><p>${old.pass ? 'Pass and play with ' + esc(old.s.players.filter(p => p.human).map(p => p.name).join(', ')) : 'Solo vs bots'}${old.s.phase === 'draft' ? `, round ${old.s.round} of 5` : old.s.phase === 'po' ? ', in the playoffs' : ', before the draft'}.</p><button class="btn go" data-act="resume">Keep playing</button><button class="btn line" data-act="no-resume">Drop it</button>`);
+    if (old && !code && !q.get('beat')) sheet(`<h2>Finish your game?</h2><p>${old.pass ? 'Pass and play with ' + esc(old.s.players.filter(p => p.human).map(p => p.name).join(', ')) : 'Solo vs bots'}${old.s.phase === 'draft' ? `, round ${old.s.round} of 5` : old.s.phase === 'po' ? ', in the playoffs' : old.s.phase === 'trade' ? ', at the trade deadline' : ', before the draft'}.</p><button class="btn go" data-act="resume">Keep playing</button><button class="btn line" data-act="no-resume">Drop it</button>`);
     if (q.get('beat') && !code) { beatSheet(q.get('beat'), q.get('by')); if (history.replaceState && !preview) history.replaceState(null, '', location.pathname); connect(); return; }
     await connect(); if (!Net.ready || old && !code) return;
     if (code) joinCode(code); else if (off) return; else if (back && Net.user?.name) sheet(`<h2>Go back to your room?</h2><p>You were in room ${esc(back)}.</p><button class="btn go" data-act="rejoin">Rejoin</button><button class="btn line" data-act="close">No thanks</button>`); else if (Net.user && !Net.user.name) auth('name', null);
