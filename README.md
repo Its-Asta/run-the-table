@@ -78,7 +78,7 @@ In Supabase, go to **Authentication > URL Configuration**. Put your link in **Si
 
 **Hidden stats** only hides the numbers on screen. Someone who digs through the site's files can still find them. Picks, spins, respins, bans, steals and results are checked by the database.
 
-**Updating later.** When the rules or players change, run `setup.sql` again in the SQL Editor. It keeps accounts, friends and stats. Do it when nobody is in the middle of a game. `data/players.js`, `data/coaches.js` and `supabase/setup.sql` belong together, so always replace all three.
+**Updating later.** When the rules or players change, run `setup.sql` again in the SQL Editor. It keeps accounts, friends and stats. Do it when nobody is in the middle of a game. `data/players.js`, `data/coaches.js`, `data/shop.js` and `supabase/setup.sql` belong together, so always replace all four.
 
 ## Playing offline
 
@@ -116,12 +116,14 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `js/hoop.js` | The hoop on the home screen |
 | `js/extra.js` | Awards, playoff box scores, live endings and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
+| `js/looks.js` | Balls, outfits, jerseys, floors and celebrations from the shop |
 | `js/sound.js`, `js/card.js` | Sound effects and the share picture |
 | `sw.js` | Keeps the offline copy. It has to stay next to `index.html` |
 | `manifest.webmanifest` | Name and icon for the Home Screen |
 | `lib/supabase.js` | Supabase's own code for talking to the database |
 | `data/players.js` | Players and stats |
 | `data/coaches.js` | Coaches and their systems |
+| `data/shop.js` | What's in the shop and what it costs |
 | `supabase/setup.sql` | Database, server-side rules and players |
 
 ## How ratings work
@@ -215,7 +217,21 @@ The right trick turns an even game into about 67-33, the wrong one into 39-61. Y
 What the assistants say comes from a number drawn at the start of the season, so every phone sees the same thing. What was really going on is only decided once the game is played, with the odds their advice left. So nobody can look it up in the browser.
 
 **Live endings.** When a team is one win from going through, that game's last three minutes play out live in about 19 seconds. Each team goes on one run of four straight baskets, and each person has one timeout. Calling it after the second basket of the other team's run and before the fourth adds 0.3 to the log-odds, which turns an even game into about 57-43. At any other time it does nothing. Everyone in the room sees the same plays.
+
 The host can switch each of these off.
+
+## Buckets and the shop
+
+Buckets only buy looks: balls, mascot outfits, jerseys, floors and win celebrations. Nothing in the shop changes a game.
+
+| | With friends | Solo and shared phone |
+|---|---|---|
+| Winning a room with no league | 50 | 15 |
+| Limit a day | 600 | 100 |
+
+The daily challenge pays 20. Games with friends are paid by the database. Solo games happen on the phone and can't be checked, so they pay less and stop at 100 a day. Without an account, up to 100 wait on the device until there is one. Some things can't be bought, only won with a badge.
+
+The things for sale and their prices are in `data/shop.js`, and the drawings are in `js/looks.js`. After changing a price, run `python3 tools/build_sql.py` and then `setup.sql` again.
 
 **Awards and box scores** are made up from each player's real averages. They don't change who wins.
 

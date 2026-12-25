@@ -279,7 +279,17 @@
       return { ...m, g: m.g + (oneGame(x, set.luck) ? '1' : '0'), x: [...m.x, [ma, mb, oa, ob]] };
     });
   }
+  function shooter(lg, m, side, col, row = m.x.at(-1)) { // who takes the last shot for a team. If they doubled the star, he passes it to the next man
+    const st = star(inLg(lg, side ? m.b : m.a).roster, col); return row[side ? 0 : 1] === 1 ? st.next : st.p;
+  }
   const touch = (p, col) => Math.max(0, Math.min(1, (p.pts - (col ? 12 : 16)) / (col ? 12 : 16))) * .6 + (p.shoot ? .4 : 0);   // how good a man is with the game on the line, 0 to 1. It decides how forgiving the rim is
+  /* Buckets: what a finished game is worth. Online games are paid by the database with the same numbers, solo ones are worth less and capped at 100 a day */
+  const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15 } }, PAYCAP = { on: 600, solo: 100, daily: 20 };
+  function pay(s, id, kind) { // [[what for, how many]]
+    const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (!row || R.rows.length < 2) return out;
+    if (!R.lg) return R.champ === id ? [['Winning the room', w.win]] : out; if (row.r === 4) out.push(['Winning the title', w.title]); if (row.r) out.push(['Making the playoffs', w.po]);
+    const t = R.gp?.[id]; if (t?.n) out.push([`${t.n} right ${t.n === 1 ? 'prediction' : 'predictions'}`, t.n * w.tip]); if (R.gw?.includes(id)) out.push(['Best predictions', w.best]); return out;
+  }
   function calls(lg, i, c, upto = 9) { // how often assistant c has been right in team i's playoff games: [right, all]
     const out = [0, 0]; lg.po.forEach((m, k) => { const s = m.a === i ? 0 : m.b === i ? 1 : -1; if (s < 0 || !m.x) return; const r = k < 4 ? 0 : k < 6 ? 1 : 2, q = COACH[c].rate[inLg(lg, s ? m.a : m.b).sys]; m.x.slice(0, upto).forEach((x, g) => { if (x[2 + s] < 0) return; out[1]++; if (hear(lg.z, gameKey(r, g, i), c, q, 4) === x[2 + s]) out[0]++; }); }); return out;
   }
@@ -662,5 +672,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, big, touch, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, big, shooter, touch, pay, PAYCAP, PAY, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
