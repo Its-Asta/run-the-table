@@ -1,12 +1,15 @@
-/* The shareable result image */
+/* The pictures you can share: your result, and a highlight */
+function paintCourt(x, color, HZ = 520) { // sunset over the court
+  const W = 1080, H = 1350, poly = (c, ...p) => { x.fillStyle = c; x.beginPath(); p.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.fill(); }, sky = x.createLinearGradient(0, 0, 0, HZ); [[0, '#101a4c'], [.4, '#24408f'], [.66, '#6d5a9c'], [.86, '#e2704d'], [1, '#ffb562']].forEach(a => sky.addColorStop(...a)); x.fillStyle = sky; x.fillRect(0, 0, W, HZ);
+  x.fillStyle = '#101a4a'; [[0, 90, 120], [90, 120, 70], [210, 80, 150], [790, 90, 130], [880, 110, 85], [990, 90, 160], [0, W, 46]].forEach(([a, b, c]) => x.fillRect(a, HZ - c, b, c));
+  x.fillStyle = color; x.fillRect(0, HZ, W, H - HZ); poly('#0002', [330, HZ], [750, HZ], [980, H], [100, H]); x.strokeStyle = '#f5f7ff8c'; x.lineWidth = 10; [[330, 100], [750, 980], [120, -420], [960, 1500]].forEach(([a, b]) => { x.beginPath(); x.moveTo(a, HZ); x.lineTo(b, H); x.stroke(); }); const sh = x.createLinearGradient(0, HZ, 0, H); sh.addColorStop(0, '#050a2400'); sh.addColorStop(1, '#050a24b0'); x.fillStyle = sh; x.fillRect(0, HZ, W, H - HZ);
+}
 window.makeCard = async function ({ name, ids, w, l, line, sub, plan, color }) {
   const { P, comboOf, teamInfo, eraLabel, SLOTS } = window.RTT, W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   await Promise.all(['60px Sofia', '700 30px Barlow', '600 30px BarlowC', '60px LED'].map(f => document.fonts.load(f, name + SLOTS.map(s => P[ids[s]].name).join('') + 'aA0').catch(() => { })));
   const best = SLOTS.map(s => P[ids[s]]).sort((a, b) => b.ovr - a.ovr)[0], t = teamInfo(best.mode, best.team);
   // sunset over the court, painted in the colours of your best player's team
-  const poly = (c, ...p) => { x.fillStyle = c; x.beginPath(); p.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.fill(); }, HZ = 520, sky = x.createLinearGradient(0, 0, 0, HZ); [[0, '#101a4c'], [.4, '#24408f'], [.66, '#6d5a9c'], [.86, '#e2704d'], [1, '#ffb562']].forEach(a => sky.addColorStop(...a)); x.fillStyle = sky; x.fillRect(0, 0, W, HZ);
-  x.fillStyle = '#101a4a'; [[0, 90, 120], [90, 120, 70], [210, 80, 150], [790, 90, 130], [880, 110, 85], [990, 90, 160], [0, W, 46]].forEach(([a, b, c]) => x.fillRect(a, HZ - c, b, c));
-  x.fillStyle = color || t.c1; x.fillRect(0, HZ, W, H - HZ); poly('#0002', [330, HZ], [750, HZ], [980, H], [100, H]); x.strokeStyle = '#f5f7ff8c'; x.lineWidth = 10; [[330, 100], [750, 980], [120, -420], [960, 1500]].forEach(([a, b]) => { x.beginPath(); x.moveTo(a, HZ); x.lineTo(b, H); x.stroke(); }); const sh = x.createLinearGradient(0, HZ, 0, H); sh.addColorStop(0, '#050a2400'); sh.addColorStop(1, '#050a24b0'); x.fillStyle = sh; x.fillRect(0, HZ, W, H - HZ);
+  paintCourt(x, color || t.c1);
   const plate = (c, y, h, k = 14) => { x.fillStyle = c; x.beginPath(); x.moveTo(90 + k, y); x.lineTo(990 + k, y); x.lineTo(990 - k, y + h); x.lineTo(90 - k, y + h); x.closePath(); x.fill(); };
   const fit = (s, max, size, font) => { do { x.font = font.replace('#', size); size -= 2; } while (x.measureText(s).width > max && size > 14); };
   x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(90, 60, 900, 434, 22); x.fill();
@@ -19,4 +22,28 @@ window.makeCard = async function ({ name, ids, w, l, line, sub, plan, color }) {
   x.textAlign = 'center'; x.fillStyle = '#f5f7ff'; x.font = '92px Sofia'; x.fillText('Run The Table', W / 2, 1266); x.font = '700 30px Barlow'; x.fillText(sub, W / 2, 1314);
   return new Promise(r => c.toBlob(r, 'image/png'));
 };
+
 /* One moment on a picture. kind: shot (with the real flight of the ball), three, game or belt */
+window.makeHighlight = async function ({ kind, name, big, score, line, sub, color, arc, foot }) {
+  const { P, teamInfo } = window.RTT, W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), INK = '#0c1330', WH = '#f5f7ff';
+  await Promise.all(['60px Sofia', '700 30px Barlow', '60px LED'].map(f => document.fonts.load(f, name + 'aA0').catch(() => { }))); const base = color || '#1f55d6'; paintCourt(x, base, 610);
+  const fit = (s, max, size, font) => { do { x.font = font.replace('#', size); size -= 2; } while (x.measureText(s).width > max && size > 14); }, disc = (a, b, q, col = '#f27a28') => { x.save(); x.translate(a, b); x.fillStyle = col; x.beginPath(); x.arc(0, 0, q, 0, 7); x.fill(); x.clip(); x.strokeStyle = INK; x.lineWidth = q * .065; x.beginPath(); x.moveTo(-q, 0); x.lineTo(q, 0); x.moveTo(0, -q); x.lineTo(0, q); x.moveTo(-q * .75, -q * .75); x.quadraticCurveTo(-q * .1, 0, -q * .75, q * .75); x.moveTo(q * .75, -q * .75); x.quadraticCurveTo(q * .1, 0, q * .75, q * .75); x.stroke(); x.restore(); x.strokeStyle = INK; x.lineWidth = q * .05; x.beginPath(); x.arc(a, b, q, 0, 7); x.stroke(); };
+  if (kind === 'game') { // the jersey he did it in
+    const m = Object.values(P).find(p => p.name === name), t = m && teamInfo(m.mode, m.team), svg = window.Looks.jersey(t || { c1: base, c2: WH }, WH, '', '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="700" height="700" '), im = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(svg); await im.decode().catch(() => { }); x.save(); x.shadowColor = '#050a24aa'; x.shadowBlur = 60; x.shadowOffsetY = 24; try { x.drawImage(im, 190, 110, 700, 700); } catch { } x.restore();
+    x.textAlign = 'center'; x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(score.length > 4 ? 280 : 350, 395, score.length > 4 ? 520 : 380, 210, 20); x.fill(); x.fillStyle = '#ff5a41'; x.shadowColor = '#ff5a41'; x.shadowBlur = 34; fit(score, score.length > 4 ? 460 : 320, 150, '#px LED'); x.fillText(score, W / 2, score.length > 4 ? 532 : 574); x.shadowBlur = 0;
+  } else { // the hoop, and the ball on its way
+    const w = 640, cx = W / 2, ry = 455, by = ry - .533 * w; x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(cx - 132, by - 88, 264, 96, 12); x.fill(); x.textAlign = 'center'; x.fillStyle = '#ff5a41'; x.shadowColor = '#ff5a41'; x.shadowBlur = 24; x.font = '58px LED'; x.fillText(kind === 'three' ? '0:00' : '0.0', cx, by - 16); x.shadowBlur = 0;
+    x.fillStyle = '#33417f'; x.fillRect(cx - 13, ry, 26, 270); x.fillStyle = '#0d174ddd'; x.strokeStyle = WH; x.lineWidth = 9; x.beginPath(); x.roundRect(cx - w / 2, by, w, .56 * w, 9); x.fill(); x.stroke(); x.fillStyle = '#ffffff1c'; x.beginPath(); x.moveTo(cx - w * .3, by + 5); x.lineTo(cx - w * .08, by + 5); x.lineTo(cx - w * .24, by + .55 * w); x.lineTo(cx - w * .46, by + .55 * w); x.fill();
+    x.lineWidth = 7; x.strokeRect(cx - .17 * w, by + .3 * w, .34 * w, .21 * w);
+    const rim = (up, col, lw) => { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); x.ellipse(cx, ry, .165 * w, .03 * w, 0, up ? Math.PI : 0, up ? 2 * Math.PI : Math.PI); x.stroke(); }; rim(true, '#a83a10', 13);
+    const shots = kind === 'three' ? [[5.2, 0, .62], [5.3, .05, .62], [5.12, -.04, .62]] : [arc && window.Hoop.trail(...arc).made ? arc : [5.2, 0, .62]], T = shots.map(a => window.Hoop.trail(...a)), D = T[0].D, sy = ry + D * w, at = d => [cx + d[0] * w, sy - d[1] * w];
+    x.lineCap = 'round'; T.forEach((t, k) => { x.shadowColor = '#ff9a3d'; x.shadowBlur = k ? 0 : 26; t.dots.forEach((d, i) => { if (!i) return; const p = at(t.dots[i - 1]), q = at(d); x.globalAlpha = (k ? .4 : 1) * (.2 + .8 * i / t.dots.length); x.strokeStyle = '#ffc93f'; x.lineWidth = 30 * d[2] - 6; x.beginPath(); x.moveTo(...p); x.lineTo(...q); x.stroke(); }); }); x.globalAlpha = 1; x.shadowBlur = 0; x.lineCap = 'butt'; { const m = T[0].dots, top = m.reduce((a, d) => d[1] > a[1] ? d : a); [m[Math.floor(m.length * .22)], top].forEach((d, i) => { x.globalAlpha = .45 + .3 * i; disc(...at(d), .135 * w * d[2]); }); x.globalAlpha = 1; }
+    x.strokeStyle = '#f5f7ffd9'; x.lineWidth = 5; for (let i = 0; i < 7; i++) { const a = cx + (-.16 + i * .0533) * w; [[-1, 1], [1, 1]].forEach(([q]) => { x.beginPath(); x.moveTo(a, ry + 12); x.lineTo(cx + (a - cx) * .82 + q * .03 * w, ry + 62); x.lineTo(cx + (a - cx) * .62, ry + 112); x.stroke(); }); }
+    const L = T[0].dots, end = at([0, D - .02]); disc(end[0], end[1] + 26, .135 * w * .72); rim(false, '#ff6a1a', 15); x.shadowColor = '#ffc93f'; x.shadowBlur = 0; const st = at(L[0]); x.globalAlpha = .4; disc(st[0], st[1], .135 * w); x.globalAlpha = 1;
+  }
+  const g = x.createLinearGradient(0, 760, 0, 940); g.addColorStop(0, '#050a2400'); g.addColorStop(1, '#050a24e6'); x.fillStyle = g; x.fillRect(0, 760, W, H - 760);
+  x.textAlign = 'center'; x.fillStyle = WH; x.shadowColor = '#050a24'; x.shadowOffsetY = 7; const last = name.split(' ').length > 1 ? name.split(' ').slice(1).join(' ') : name; fit(last, 960, 176, '#px Sofia'); x.fillText(last, W / 2, 965); x.fillStyle = '#ffc93f'; fit(big, 900, 84, '#px Sofia'); x.fillText(big, W / 2, 1050); x.shadowOffsetY = 0;
+  if (kind !== 'game') { fit(score, 500, 92, '#px LED'); const wd = x.measureText(score).width + 90; x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(W / 2 - wd / 2, 1078, wd, 122, 14); x.fill(); x.fillStyle = '#ff5a41'; x.shadowColor = '#ff5a41'; x.shadowBlur = 26; x.fillText(score, W / 2, 1184 - 2); x.shadowBlur = 0; }
+  x.fillStyle = WH; fit(line, 900, 38, '700 #px Barlow'); x.fillText(line, W / 2, kind === 'game' ? 1130 : 1242); x.globalAlpha = .85; fit(sub, 940, 32, '700 #px Barlow'); x.fillText(sub, W / 2, kind === 'game' ? 1182 : 1284); x.globalAlpha = 1; x.fillStyle = '#ffc93f'; x.font = '700 26px Barlow'; x.fillText('Run The Table  |  ' + foot, W / 2, 1328);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+};

@@ -160,5 +160,8 @@
     parts.forEach(e => { e.style.translate = (x * .74 * w()).toFixed(2) + 'px 0'; }); requestAnimationFrame(t => { last = t; frame(t); });
     return { fire, get list() { return Array.from(got, v => v || 0); }, get spot() { return SPOTS[spot]; }, get ready() { return !!hand; }, get next() { return next; } };
   }
-  window.Hoop = { attach, rack, world, Shot, read, V0, MOVES, SPOTS };
+  function trail(speed = V0, angle = 0, D = .6) { // the flight of a shot as points to draw: [x, y, size] in hoop widths from where the ball starts, y going up
+    const W = world(1, 0, D), s = new Shot(W, speed, angle), out = []; let n = 0; while (s.t < 6 && !s.floor && !(s.made && s.y < W.h - .1)) { if (n++ % 9 === 0) { const k = 1 / (1 + K * s.z); out.push([s.x * k, CAM - (CAM - s.y) * k, k, s.z > HOOPZ - R && s.vy < 0]); } s.step(1 / 240, 0); } return { D, dots: out, made: s.made };
+  }
+  window.Hoop = { attach, rack, trail, world, Shot, read, V0, MOVES, SPOTS };
 })();
