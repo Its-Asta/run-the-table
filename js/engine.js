@@ -153,8 +153,9 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true };
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true };
   const tradeOn = x => !!(x.trade && x.league && !x.tank), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || x.trade));
+  const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank);
   /* four random coaches from one era */
   function coachRoll(mode, taken, eras, not) {
     const free = e => Object.values(COACH).filter(c => c.mode === coachMode(mode) && c.eras.includes(e) && !taken.has(c.id));
@@ -260,17 +261,25 @@
   }
   const FIRST = [0, 4, 6, 7], over = m => { const a = m.g.split('1').length - 1; return a > 3 || m.g.length - a > 3; }, roundOf = (lg, r) => lg.po.slice(FIRST[r], FIRST[r + 1]);
   const roundsDone = lg => [0, 1, 2].filter(r => lg.po.length >= FIRST[r + 1] && roundOf(lg, r).every(over)).length;
-  function openRound(lg, r, set, live = () => false) { // series with nobody from the room in them are played straight away
-    lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => live(a) || live(b) ? { a, b, g: '', x: [] } : { a, b, g: series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck) })];
+  function openRound(lg, r, set, live = () => false, hold) { // series with nobody from the room in them are played straight away
+    lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => live(a) || live(b) ? { a, b, g: '', x: [] } : { a, b, g: hold ? '' : wholeSeries(lg, a, b, set) })];
   }
   const oneGame = (x, luck) => luck === 'none' ? x >= 0 : Math.random() < beat(x * (luck === 'low' ? 1.5 : 1), 0);
-  function playGame(lg, r, set, mv) { // the next game in every series that's still going. mv = {team: move} for the people. x keeps both moves and what was going on with the other team
+  const wholeSeries = (lg, a, b, set) => series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck);
+  /* The end of a close game. In a game that could knock somebody out, people watch the last three minutes and have one timeout. Calling it while the
+     who hits half of them it changes nothing. People who let their staff run the series don't get either. Same numbers as in setup.sql. */
+  const CLOSE = .28, TIMEOUT = .3, AUTO = .45, LIVE = 19200, SHOTCLOCK = 9000;   // AUTO = how often a player hits it when nobody shoots for him
+  const big = m => { const a = m.g.split('1').length - 1; return a === 3 || m.g.length - a === 3; };
+  function playGame(lg, r, set, mv, c) { // the next game in every series that's still going. mv = {team: move} for the people. x keeps both moves, what was going on with the other team, and how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b)
     const rd = staffOn(set), g = lg.pl.length; lg.po = lg.po.map((m, k) => {
-      if (k < FIRST[r] || over(m)) return m; const n = m.g.length, call = (i, j) => i in mv ? mv[i] : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n) : 0;
-      const ma = call(m.a, m.b), mb = call(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, x = seriesOdds(lg, m.a, m.b, ma, mb, set) + (rd ? gain(ma, oa) - gain(mb, ob) : 0);
+      if (k < FIRST[r] || over(m)) return m; if (!m.x) return { ...m, g: wholeSeries(lg, m.a, m.b, set) };
+      const n = m.g.length, call = (i, j) => i in mv ? mv[i] : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n) : 0;
+      const ma = call(m.a, m.b), mb = call(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT;
+      const p = set.luck === 'none' ? +(x >= 0) : beat(x * (set.luck === 'low' ? 1.5 : 1), 0), u = Math.random(), w = u < p, row = [ma, mb, oa, ob, ...(clutchOn(set) ? [(c?.live(m.a) || c?.live(m.b) ? 1 : 0) + 2 * ta + 4 * tb] : [])];
       return { ...m, g: m.g + (oneGame(x, set.luck) ? '1' : '0'), x: [...m.x, [ma, mb, oa, ob]] };
     });
   }
+  const touch = (p, col) => Math.max(0, Math.min(1, (p.pts - (col ? 12 : 16)) / (col ? 12 : 16))) * .6 + (p.shoot ? .4 : 0);   // how good a man is with the game on the line, 0 to 1. It decides how forgiving the rim is
   function calls(lg, i, c, upto = 9) { // how often assistant c has been right in team i's playoff games: [right, all]
     const out = [0, 0]; lg.po.forEach((m, k) => { const s = m.a === i ? 0 : m.b === i ? 1 : -1; if (s < 0 || !m.x) return; const r = k < 4 ? 0 : k < 6 ? 1 : 2, q = COACH[c].rate[inLg(lg, s ? m.a : m.b).sys]; m.x.slice(0, upto).forEach((x, g) => { if (x[2 + s] < 0) return; out[1]++; if (hear(lg.z, gameKey(r, g, i), c, q, 4) === x[2 + s]) out[0]++; }); }); return out;
   }
@@ -475,19 +484,41 @@
       const s = this.s, set = s.settings, lg = s.results.lg; lg.seeds = rank(table(lg.days), lg.s); lg.rt = []; s.deadline = null; set.moves !== false && this.openPo(0, at) || this.endLeague(at);
     }
     human(i) { const l = this.s.results.lg.pl; return i < l.length && !l[i].bot && !!this.p(l[i].id); }
-    openPo(r, at) { const s = this.s, lg = s.results.lg; if (!pairs(lg, r).flat().some(i => this.human(i))) return false; openRound(lg, r, s.settings, i => this.human(i)); s.phase = 'po'; s.po = { r, g: 0, mv: {}, ride: {}, at }; s.deadline = this.poDl(at); return true; }
-    alive() { const s = this.s, lg = s.results.lg; return roundOf(lg, s.po.r).filter(m => !over(m)).flatMap(m => [m.a, m.b]).filter(i => this.human(i)).sort((a, b) => a - b).map(i => lg.pl[i].id); }   // the people with a game to play
-    owes(id) { const s = this.s; return s.phase === 'po' && !(id in s.po.mv) && !s.po.ride[id] && this.alive().includes(id); }
-    poDl(at) { const s = this.s, t = s.settings.timer; return !this.alive().some(i => this.owes(i)) ? at + TIME.call : t ? at + Math.max(30, t) * 1000 : null; }   // when nobody has a decision to make, the games play themselves
-    async move(mv, ride, uid = this.me) { // ride = let the staff call the rest of the series. mv = null with ride false takes the job back
-      const s = this.s; if (s.phase !== 'po' || !this.alive().includes(uid) || uid in s.po.mv) return; if (mv != null && ![0, 1, 2, 3].includes(mv) && !(mv >= 10 && mv < 18 && this.p(uid).sys != null)) throw Error('Pick one of the moves');
-      const po = s.po = { ...s.po, mv: { ...s.po.mv }, ride: { ...s.po.ride } }; if (ride) po.ride[uid] = 1; else delete po.ride[uid]; if (mv != null) po.mv[uid] = mv; if (this.alive().some(i => this.owes(i))) { s.deadline ||= this.poDl(this.now()); } else if (ride && mv == null) s.deadline = this.now() + 300; else this.playNext(); this.emit();
+    openPo(r, at) {
+      const s = this.s, set = s.settings, lg = s.results.lg, pr = pairs(lg, r), out = this.guessers(pr.flat()); if (!out.length && !pr.flat().some(i => this.human(i))) return false;
+      openRound(lg, r, set, i => this.human(i), out.length); s.phase = 'po'; s.po = { r, g: 0, mv: {}, ride: {}, at };
+      if (out.length) lg.gs = [0, 1, 2].map(k => ({ ...lg.gs?.[k], ...(k === r ? Object.fromEntries(lg.pl.map((p, i) => [p, i]).filter(([p, i]) => p.bot && !pr.flat().includes(i)).map(([p]) => [p.id, pr.map(([a, b]) => (seriesOdds(lg, a, b, 0, 0, set) > 0) === (Math.random() < .72) ? a : b)])) : {}) }));   // bots who are out play along
+      s.deadline = this.poDl(at); return true;
     }
-    playNext() { // everyone with a game has made a call, so play it
-      const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, mv = {}, { r } = s.po; lg.pl.forEach((p, i) => { if (p.id in s.po.mv) mv[i] = s.po.mv[p.id]; });
-      playGame(lg, r, set, mv); const at = this.now() + 300; while (!this.alive().length && roundsDone(lg) <= r) playGame(lg, r, set, {});
-      if (roundsDone(lg) > r) { lg.rt = [...lg.rt, 0]; if (r === 2 || !this.openPo(r + 1, at + 600)) this.endLeague(at + TIME.end); return; }
-      s.po = { ...s.po, g: s.po.g + 1, mv: {}, at }; s.deadline = this.poDl(at);
+    guessers(inn) { const s = this.s, lg = s.results.lg; inn ||= roundOf(lg, s.po.r).flatMap(m => [m.a, m.b]); return guessOn(s.settings) ? lg.pl.map((_, i) => i).filter(i => this.human(i) && !inn.includes(i) && !lg.ng?.[lg.pl[i].id]).map(i => lg.pl[i].id) : []; }   // the people who aren't in this round and still want to predict it
+    alive() { const s = this.s, lg = s.results.lg; return roundOf(lg, s.po.r).filter(m => !over(m)).flatMap(m => [m.a, m.b]).filter(i => this.human(i)).sort((a, b) => a - b).map(i => lg.pl[i].id); }   // the people with a game to play
+    guesses(id) { const s = this.s; return s.phase === 'po' && !s.po.st && !s.po.g && this.guessers().includes(id) && !s.results.lg.gs?.[s.po.r]?.[id]; }
+    owes(id) { const s = this.s; return s.phase === 'po' && !s.po.st && (!(id in s.po.mv) && !s.po.ride[id] && this.alive().includes(id) || this.guesses(id)); }
+    waits() { return this.s.players.some(p => this.owes(p.id)); }
+    poDl(at) { const s = this.s, t = s.settings.timer; return !this.waits() ? at + TIME.call : t ? at + Math.max(30, t) * 1000 : null; }   // when nobody has a decision to make, the games play themselves
+    async move(mv, ride, uid = this.me) { // ride = let the staff call the rest of the series. mv = null with ride false takes the job back
+      const s = this.s; if (s.phase !== 'po' || s.po.st || !this.alive().includes(uid) || uid in s.po.mv) return; if (mv != null && ![0, 1, 2, 3].includes(mv) && !(mv >= 10 && mv < 18 && this.p(uid).sys != null)) throw Error('Pick one of the moves');
+      const po = s.po = { ...s.po, mv: { ...s.po.mv }, ride: { ...s.po.ride } }; if (ride) po.ride[uid] = 1; else delete po.ride[uid]; if (mv != null) po.mv[uid] = mv; if (this.waits()) { s.deadline ||= this.poDl(this.now()); } else if (ride && mv == null) s.deadline = this.now() + 300; else this.playNext(); this.emit();
+    }
+    playNext() { // everyone with a game has made a call. If somebody could go home tonight, show the end of the game first
+      const s = this.s, lg = s.results.lg, at = this.now() + 700, u = clutchOn(s.settings) ? this.alive().filter(id => { const i = lg.pl.findIndex(p => p.id === id); return !s.po.ride[id] && big(roundOf(lg, s.po.r).find(m => m.a === i || m.b === i)); }) : [];
+      if (!u.length) return this.playIt(); s.po = { ...s.po, st: 'live', lv: { at, u, to: {}, ok: {} } }; s.deadline = null;
+    }
+    playIt() {
+      const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, po = s.po, mv = {}, to = {}, id = i => lg.pl[i]?.id, pend = []; lg.pl.forEach((p, i) => { if (p.id in po.mv) mv[i] = po.mv[p.id]; if (po.lv?.to[p.id]) to[i] = 1; });
+      playGame(lg, po.r, set, mv, clutchOn(set) ? { to, pend, live: i => !!po.lv?.u.includes(id(i)), own: i => this.human(i), can: i => !po.ride[id(i)] } : null);
+      this.played();
+    }
+    /* the end of a game: to = use the timeout (v = did it stop a run), ok = done watching, shot = the last shot (v = did it go in, null = nobody took it) */
+    async play(act, v, uid = this.me) {
+      const s = this.s, st = s.po?.st; if (s.phase !== 'po' || !st) return;
+      if (st === 'live' && act !== 'shot') { const lv = { ...s.po.lv, to: { ...s.po.lv.to }, ok: { ...s.po.lv.ok } }; if (!lv.u.includes(uid) || act === 'to' && uid in lv.to) return; if (act === 'to') lv.to[uid] = v ? 1 : 0; else lv.ok[uid] = 1; s.po = { ...s.po, lv }; if (lv.u.every(i => lv.ok[i])) this.playIt(); }
+      this.emit();
+    }
+    played() { // tonight's games are over: the next game, the next round, or the end
+      const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, { r } = s.po; let at = this.now() + 300; while (!this.alive().length && roundsDone(lg) <= r) playGame(lg, r, set, {});
+      if (roundsDone(lg) > r) { const seen = roundOf(lg, r).some(m => m.x); lg.rt = [...lg.rt, seen ? 0 : at]; if (!seen) at += TIME.po; if (r === 2 || !this.openPo(r + 1, at + 600)) this.endLeague(seen ? at + TIME.end : at + 900 * (r === 2)); return; }
+      s.po = { r, g: s.po.g + 1, mv: {}, ride: s.po.ride, at }; s.deadline = this.poDl(at);
     }
     endLeague(at) { // rt[r] = when round r starts playing out on screen, or 0 if people played it live. fin = when the last game is over
       const s = this.s, set = s.settings, lg = s.results.lg; for (let r = roundsDone(lg); r < 3; r++) { openRound(lg, r, set); lg.rt = [...lg.rt, at]; at += TIME.po + (r === 2 ? 900 : 0); } lg.fin = at;
@@ -550,7 +581,11 @@
     async start() { this.up = false; this.key = ''; this.flip = true; this.fresh = true; return super.start(); }
     emit() { this.settle(); super.emit(); }
     clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer ? this.now() + turn(s.phase, s.settings.timer) : null; }
-    poDl(at) { const s = this.s; return s.phase === 'po' && !this.alive().some(i => this.owes(i)) ? at + TIME.call : null; }
+    poDl(at) { return this.s.phase === 'po' && !this.waits() ? at + TIME.call : null; }
+    async play(act, v, uid) { // people take turns on a shared phone, so every live ending and every shot starts when the one before it is over
+      const s = this.s, was = s.po, one = v => v?.lv ? Object.keys(v.lv.ok).length : v?.sh ? -Object.keys(v.sh.u).length : 0; await super.play(act, v, uid); const po = this.s.po; if (act === 'to' || !po?.st || po.st !== was?.st || one(po) === one(was)) return;
+      const at = this.now() + 700; this.s.po = po.lv ? { ...po, lv: { ...po.lv, at } } : { ...po, sh: { ...po.sh, at } }; this.emit();
+    }
     trDl() { return null; }
     settle() { // whose turn is it now?
       const s = this.s; if (!PLAY.includes(s.phase)) { if (s.phase === 'done') { this.me = null; this.up = false; s.nx = null; s.cover = false; } return; }
@@ -627,5 +662,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, LocalRoom, PassRoom, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, big, touch, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

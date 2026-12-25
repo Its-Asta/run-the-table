@@ -114,7 +114,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `js/engine.js` | Game rules, solo mode, pass and play, and bots |
 | `js/ui.js` | All the screens |
 | `js/hoop.js` | The hoop on the home screen |
-| `js/extra.js` | Awards, playoff box scores and the report after a game |
+| `js/extra.js` | Awards, playoff box scores, live endings and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/sound.js`, `js/card.js` | Sound effects and the share picture |
 | `sw.js` | Keeps the offline copy. It has to stay next to `index.html` |
@@ -214,6 +214,7 @@ The right trick turns an even game into about 67-33, the wrong one into 39-61. Y
 
 What the assistants say comes from a number drawn at the start of the season, so every phone sees the same thing. What was really going on is only decided once the game is played, with the odds their advice left. So nobody can look it up in the browser.
 
+**Live endings.** When a team is one win from going through, that game's last three minutes play out live in about 19 seconds. Each team goes on one run of four straight baskets, and each person has one timeout. Calling it after the second basket of the other team's run and before the fourth adds 0.3 to the log-odds, which turns an even game into about 57-43. At any other time it does nothing. Everyone in the room sees the same plays.
 The host can switch each of these off.
 
 **Awards and box scores** are made up from each player's real averages. They don't change who wins.

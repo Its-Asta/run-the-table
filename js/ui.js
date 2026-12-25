@@ -1,6 +1,6 @@
 /* Screens */
 (function () {
-  const { P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, strength, expected, DEFAULTS, PRESETS, erasFor, LocalRoom, DailyRoom, daily, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, PassRoom, restore, TEAMS, DAYS, match, edge, beat, table, coachShift, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, seriesOdds, pairs, star, TIME, HALF, SWAPS, STAFFTIME, FORM, hear, gain, calls, gameKey, manKey, swapIn, rateOf, rank, roundsDone, roundOf, over: ended, tradeOn, staffOn, hash, packTeam, unpackTeam, fixedWins, before, BeatRoom } = window.RTT, X = window.Extra;
+  const { P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, strength, expected, DEFAULTS, PRESETS, erasFor, LocalRoom, DailyRoom, daily, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, PassRoom, restore, TEAMS, DAYS, match, edge, beat, table, coachShift, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, seriesOdds, pairs, star, TIME, HALF, SWAPS, STAFFTIME, FORM, hear, gain, calls, gameKey, manKey, swapIn, rateOf, rank, roundsDone, roundOf, over: ended, tradeOn, staffOn, clutchOn, guessOn, LIVE, SHOTCLOCK, hash, packTeam, unpackTeam, fixedWins, before, BeatRoom } = window.RTT, X = window.Extra;
   const Net = window.Net, SFX = window.SFX, preview = !!window.RTT_CONFIG?.preview;
   const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)], app = $('#app'), over = $('#over');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -442,6 +442,7 @@
   }
   const title = t => { const e = $('#rt2'); if (e.textContent !== t) e.textContent = t; }, showTable = on => { const e = $('#lt'); if (e.hidden === on) { e.hidden = !on; if (!on) scrollTo(0, 0); } };
   function leagueStep(s) {
+    if (A.hold) { if (performance.now() < A.hold) return; A.hold = 0; A.lp = null; } if (A.hum && s.po?.st !== 'live') { A.hum = 0; SFX.hum(0); }   // a last shot gets to finish before anything else changes
     const now = room.now(), run_ = racing(s);
     if (run_) {
       const f = 1 - (1 - Math.max(0, Math.min(1, (now - run_.at) / run_.dur))) ** 1.55, day = run_.d0 + Math.floor((run_.d1 - run_.d0) * f + .0001); $('#trk').hidden = false; roll((run_.d0 + (run_.d1 - run_.d0) * f) / DAYS); showTable(true); paint('mv', ''); paint('po', ''); A.lp = null;
@@ -456,15 +457,16 @@
     if (key !== A.lp) {
       const auto = r && !played_live(s, r - 1); if (auto && g < 9 && A.said !== r) { A.said = r; SFX.buzzer(); scrollTo(0, 0); } else if (auto && g < 8 && A.lp) SFX.tick(); A.lp = key;
       const next = s.phase === 'po' && caught; paint('po', (next ? roundHTML(s, s.po.r, s.po.g) : '') + Array.from({ length: r }, (_, k) => r - 1 - k).map(k => roundHTML(s, k, k === r - 1 ? g : 9)).join(''));
-      if (next) gameHTML(s); else paint('mv', s.phase === 'done' && !auto && r ? lastWord(s) : ''); recapPop(s); paint('sk', s.phase === 'done' && r ? '<button class="btn line sm" style="width:100%" data-act="skip-round">Skip ahead</button>' : ''); if (r && auto && fresh('rd', s.results.at + '.' + r)) deal($$('#po .rd:first-child .sr'), 45);
+      if (next) gameHTML(s); else paint('mv', s.phase === 'done' && !auto && r ? lastWord(s) : ''); recapPop(s); paint('sk', (s.phase === 'done' || !caught) && r ? '<button class="btn line sm" style="width:100%" data-act="skip-round">Skip ahead</button>' : ''); if (r && auto && fresh('rd', s.results.at + '.' + r)) deal($$('#po .rd:first-child .sr'), 45);
     }
+    if (s.phase === 'po' && caught && s.po.st) liveTick(s);
     if (leagueOver(s)) final(s);
   }
   const boxes = (s, k) => (A.gm ||= {})[k + ':' + s.results.lg.po[k].g.length + ':' + s.results.at] ||= X.games(s.results.lg, k, s.settings.mode === 'col');
   function roundHTML(s, r, upto = 9) { // upto = how many games to show, 9 for all of them
     const L = s.results.lg, k0 = [0, 4, 6][r], list = roundOf(L, r);
     return `<div class="rd"><h3>${ROUND[r]}</h3>${list.map((m, k) => {
-      const g = m.x ? m.g : m.g.slice(0, upto), a = g.split('1').length - 1, b = g.length - a, over = a === 4 || b === 4, u = upper(s, m.a, m.b), line = (i, w, won, e) => `<button data-act="lt" data-i="${i}" class="${side(s, i)} ${over && !won ? 'lost' : ''}"><i>${L.seeds.indexOf(i) + 1}</i><b>${esc(tName(s, i))}${owner(s, i)}${e ? '<em>edge</em>' : ''}</b><span>${w}</span></button>`; let say = '';
+      const g = m.x ? m.g : m.g.slice(0, upto), a = g.split('1').length - 1, b = g.length - a, over = a === 4 || b === 4, u = upper(s, m.a, m.b), tip_ = L.gs?.[r]?.[room.pass ? '' : room.me]?.[k], line = (i, w, won, e) => `<button data-act="lt" data-i="${i}" class="${side(s, i)} ${over && !won ? 'lost' : ''}"><i>${L.seeds.indexOf(i) + 1}</i><b>${esc(tName(s, i))}${owner(s, i)}${e ? '<em>edge</em>' : ''}${tip_ === i ? `<em class="pk ${over ? won ? 'yes' : 'nope' : ''}">${over ? won ? 'called it' : 'missed' : 'your pick'}</em>` : ''}</b><span>${w}</span></button>`; let say = '';
       if (over) say = X.moment(L, k0 + k, s.settings.mode === 'col'); else if (g.length) { const x = boxes(s, k0 + k)[g.length - 1], t = x.lines.filter(l => l.i === x.w).sort((p, q) => q.pts - p.pts)[0]; say = `Game ${g.length}: ${tName(s, x.w)} ${x.sw}-${x.sl}. ${X.short(t.p.name)} ${t.pts}`; } else if (u) say = `${slight(u) ? 'Slight edge' : 'Edge'} to ${the(s, u > 0 ? m.a : m.b)}. ${whyEdge(s, m.a, m.b)}`;
       return `<div class="sr">${line(m.a, a, a === 4, u > 0)}${line(m.b, b, b === 4, u < 0)}${say ? `<p class="mx">${esc(say)}</p>` : ''}</div>`; }).join('')}</div>`;
   }
@@ -520,8 +522,8 @@
   /* ---------- playoff games ---------- */
   const starOf = (s, o) => short(star(teamOf(s, o).roster, s.settings.mode === 'col').p.name);
   function lastGame(s, i) { // team i's last playoff game: who won, what was going on, and who saw it coming
-    const lg = s.results.lg, k = lg.po.findLastIndex(m => (m.a === i || m.b === i) && m.x?.length), m = lg.po[k]; if (!m) return null; const q = m.a === i ? 0 : 1, o = q ? m.a : m.b, n = m.x.length, x = m.x[n - 1], b = boxes(s, k)[n - 1], won = b.w === i, wins = [...m.g].filter(c => (c === '1') === !q).length;
-    return { key: s.results.at + '.' + k + '.' + n, m, k, o, n, won, a: won ? b.sw : b.sl, b: won ? b.sl : b.sw, mv: x[q], was: x[2 + q], theirs: x[1 - q], saw: x[3 - q], w: wins, l: n - wins, over: ended(m), r: k < 4 ? 0 : k < 6 ? 1 : 2 };
+    const lg = s.results.lg, k = lg.po.findLastIndex(m => (m.a === i || m.b === i) && m.x?.length && m.g), m = lg.po[k]; if (!m) return null; const q = m.a === i ? 0 : 1, o = q ? m.a : m.b, n = m.g.length, x = m.x[n - 1], b = boxes(s, k)[n - 1], won = b.w === i, wins = [...m.g].filter(c => (c === '1') === !q).length;
+    return { key: s.results.at + '.' + k + '.' + n, m, k, o, n, won, a: won ? b.sw : b.sl, b: won ? b.sl : b.sw, mv: x[q], was: x[2 + q], theirs: x[1 - q], saw: x[3 - q], q, x, f: x[4] || 0, w: wins, l: n - wins, over: ended(m), r: k < 4 ? 0 : k < 6 ? 1 : 2 };
   }
   function recap(s, i) {
     const z = i >= 0 && lastGame(s, i); if (!z) return ''; const lg = s.results.lg, st = starOf(s, z.o), sys = teamOf(s, z.o).sys, v = z.was < 0 ? 0 : gain(z.mv, z.was), did = X.moveName(lg, z.o, z.mv), low = did[0].toLowerCase() + did.slice(1);
@@ -544,7 +546,43 @@
       return on ? `<button class="sy" data-act="mv" data-v="${10 + x.k}" aria-pressed="${pk === 10 + x.k}" aria-label="${x.n}. Your five fit it at ${x.g} and hit ${x.h} of 3 demands. Your coach is ${x.co} out of 100. ${v ? v > 0 ? 'It beats their system. ' : 'It loses to their system. ' : ''}You win ${pct(x)}% of the time.">${in_}</button>` : `<div class="sy cur">${in_}</div>`; };
     return `<div class="chart sys2"><p class="say">${say}</p><div class="sy syh"><span></span><span>Your five</span><span>Coach</span><span>You win</span></div>${row(now)}${l.filter(x => x !== now).sort((a, b) => b.p - a.p).map(row).join('')}<p class="key">Gold is the best in each column. Your five: how well they fit it, and how many of its 3 demands they hit. Coach: how well ${esc(c?.name || 'your coach')} knows it, out of 100. You win: your chance in this game on paper, with everything counted.</p></div>`;
   }
+  /* ---------- live endings ---------- */
+  const secs = v => Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'), idOf = (s, i) => folk(s)[i]?.id, dotOf = (s, i) => { const c = kitOf(s, i); return c.startsWith('var') ? side(s, i) === 'me' ? 'var(--orange)' : '#8fa3c7' : c; };
+  const lName = (s, i) => room.pass && folk(s)[i] ? folk(s)[i].tn || folk(s)[i].name : tName(s, i);   // on a shared phone everybody is watching, so nobody is 'you'
+  const board = (s, m, flip, a, b) => [0, 1].map(z => { const h = flip ? 1 - z : z, i = h ? m.b : m.a; return `<div class="${room.pass ? '' : side(s, i)}" style="--c:${kitOf(s, i)}"><b>${esc(lName(s, i))}</b><span class="led" id="ls${h}">${(h ? b : a) ?? ''}</span></div>`; }).join('');
+  function liveNow(s) { // which game this phone is showing
+    const lv = s.po.lv, lg = s.results.lg, first = lv.u.find(u => !lv.ok[u]) || lv.u[0], uid = !room.pass && lv.u.includes(room.me) ? room.me : first, i = at(s, uid), q = roundOf(lg, s.po.r).findIndex(m => m.a === i || m.b === i), k = [0, 4, 6][s.po.r] + q, m = lg.po[k], key = lv.at + '.' + k + '.' + m.g.length;
+    if (A.lv?.key !== key) A.lv = { key, k, m, j: m.g.length, i, flip: m.b === i, own: room.pass || lv.u.includes(room.me), ppl: [m.a, m.b].map(t => lv.u.includes(idOf(s, t)) ? idOf(s, t) : null), stop: [null, null], used: [0, 0], n: -2 }; return A.lv;
+  }
+  function liveHTML(s) {
+    const v = liveNow(s), w = score(v.m), h = v.flip ? 1 : 0, mine_ = w[h], their = w[1 - h], who_ = z => v.ppl[z] && (room.pass ? v.ppl[0] && v.ppl[1] ? `${esc(folk(s)[z ? v.m.b : v.m.a].name)}: timeout` : 'Timeout' : isMe(v.ppl[z]) ? 'Timeout' : ''), fin = s.po.r === 2, duel = v.ppl[0] && v.ppl[1] && room.pass, us = room.pass ? esc(folk(s)[v.i].name) : 'you', be = room.pass ? ' is' : '\'re', stake = !v.own ? '' : mine_ === 3 && their === 3 ? fin ? 'Winner takes the title' : 'Win or go home' : duel ? `${esc(lName(s, (mine_ === 3) !== v.flip ? v.m.a : v.m.b))} can end it here` : mine_ === 3 ? fin ? `Win and it's ${room.pass ? us + '\'s' : 'yours'}` : `Win and ${us}${be} through` : fin ? 'Lose and it\'s over' : `Lose and ${us}${be} out`;
+    if (fresh('lv', v.key)) { scrollTo(0, 0); SFX.buzzer(); }
+    paint('mv', `<div class="live"><div class="row"><h3 class="grow">Game ${v.j + 1}<small>${s.po.r === 2 ? 'The final' : ROUND[s.po.r]}${stake ? '. ' + stake : ''}</small></h3><span class="led" id="lc">3:00</span></div><div class="lsb">${board(s, v.m, v.flip)}</div><div class="mom" aria-hidden="true"><i id="lm"></i></div><div class="feed" id="lf" aria-live="off"></div>${v.own ? `<div class="row to">${(v.flip ? [1, 0] : [0, 1]).filter(who_).map(z => `<button class="btn" id="to${z}" data-act="timeout" data-z="${z}">${who_(z)}</button>`).join('')}</div>${tip('live', 'You get one timeout. Save it for when they score a few times in a row, then stop the run.')}<button class="btn sm line" data-act="live-skip">Skip to the end</button>` : ''}<div id="lw"></div></div>`);
+  }
+  function liveTick(s) {
+    const v = liveNow(s), lv = s.po.lv, t = room.now() - lv.at, n = Math.max(-1, Math.min(X.BEATS - 1, Math.floor(t / X.BEAT))), col = s.settings.mode === 'col', e = $('#lc'); if (!e) return A.lp = null;
+    [0, 1].forEach(z => { const u = v.ppl[z]; if (!u || lv.to[u] == null || v.used[z]) return; v.used[z] = 1; if (lv.to[u]) { v.stop[1 - z] ??= n < 0 ? 99 : n + 1; v.E = null; } }); v.E ||= X.ending(s.results.lg, v.k, v.j, col, v.stop);   // timeouts other people called
+    const c = secs(Math.max(8, Math.ceil(180 - 172 * Math.max(0, t) / (X.BEAT * X.BEATS)))); if (e.textContent !== c) e.textContent = c;
+    if (n !== v.n) {
+      const sc = [...v.E.start], run_ = [0, 0]; v.E.ev.slice(0, n + 1).forEach(x => { sc[x.i] += x.v; if (x.v) { run_[x.i] += x.v; run_[1 - x.i] = 0; } }); const x = v.E.ev[n], hot = run_[0] >= 6 ? 0 : run_[1] >= 6 ? 1 : -1, me_ = v.own && !(v.ppl[0] && v.ppl[1] && room.pass) ? v.flip ? 1 : 0 : -1; v.n = n; v.hot = hot;
+      [0, 1].forEach(z => { const el = $('#ls' + z), old = el.textContent; el.textContent = sc[z]; if (x?.i === z && x.v && old && old !== String(sc[z])) bump(el); }); if (x) { x.v ? x.i === me_ ? SFX.swish() : SFX.bounce() : SFX.tick(); }
+      const d = Math.max(-12, Math.min(12, (run_[v.flip ? 1 : 0] - run_[v.flip ? 0 : 1]) * 1.4)); $('#lm').style.transform = `translateX(${d * 3.4}%)`;
+      const hotText = hot < 0 ? '' : `<b class="hot ${me_ < 0 ? '' : hot === me_ ? 'up' : 'dn'}">${esc(lName(s, hot ? v.m.b : v.m.a) === 'You' ? 'You\'ve' : lName(s, hot ? v.m.b : v.m.a) + ' ' + (hot && v.m.b < folk(s).length || !hot && v.m.a < folk(s).length ? 'has' : 'have'))} scored ${run_[hot]} straight</b>`;
+      paint('lf', (hotText || '<b class="hot none">&nbsp;</b>') + (n < 0 ? '<p class="new">Three minutes left.</p>' : v.E.ev.slice(Math.max(0, n - 2), n + 1).reverse().map((y, z) => `<p class="${z ? '' : 'new'} ${y.v ? 'sc' : ''}" style="--c:${dotOf(s, y.i ? v.m.b : v.m.a)}"><i></i>${esc(X.callOf(y))}${y.v ? ` <b>+${y.v}</b>` : ''}</p>`).join('')));
+      [0, 1].forEach(z => $('#to' + z)?.classList.toggle('go', !v.used[z] && hot === 1 - z)); A.hum = 1; SFX.hum(.15 + .45 * Math.max(0, n) / X.BEATS + (hot >= 0 ? .3 : 0));
+    }
+    [0, 1].forEach(z => { const b = $('#to' + z); if (b && v.used[z] && !b.disabled) { b.disabled = true; b.textContent = 'Timeout used'; } });
+    if (t > LIVE) liveDone(s);
+  }
+  function liveDone(s) {
+    const v = A.lv; if (!v || v.sent) return; v.sent = true; if (!v.own) return; paint('lw', room.solo ? '' : '<p class="dim">Waiting for the other games to finish</p>'); const l = room.pass ? v.ppl.filter(Boolean) : [room.me]; run('live', async () => { for (const u of l) await room.play('ok', null, u); });
+  }
+  function timeout(z) { // the whistle. It only helps while the other team is on a run: after their second straight basket, before the fourth
+    const s = room.s, v = A.lv; if (s.po?.st !== 'live' || !v || v.used[z] || v.sent) return; const q = v.E.runs.find(q => q.i === 1 - z), good = v.n >= q.s + 2 && v.n < q.s + 6; v.used[z] = 1; SFX.whistle(); if (good) { v.stop[1 - z] = v.n + 1; v.E = null; SFX.crowd(); } (A.tips ||= {}).live = 1;
+    const d = document.createElement('div'); d.className = 'whis'; d.innerHTML = `<b>Timeout</b><span>${good ? 'Run over. Good call.' : 'They weren\'t on a run, so it changed nothing.'}</span>`; $('.live')?.append(d); setTimeout(() => d.remove(), 1500); run('to' + z, () => room.play('to', good, v.ppl[z]));
+  }
   function gameHTML(s) {
+    const stage_ = s.po.st; if ($('#po').hidden !== !!stage_) $('#po').hidden = !!stage_; if (stage_) return liveHTML(s);
     const lg = s.results.lg, set = s.settings, id = room.me, i = at(s, id), po = s.po, hide = !set.stats, col = set.mode === 'col', live = roundOf(lg, po.r).filter(m => !ended(m)).flatMap(m => [m.a, m.b]).map(k => folk(s)[k]).filter(p => p && !p.bot && s.players.some(q => q.id === p.id)), owes = p => live.some(q => q.id === p.id) && !(p.id in po.mv) && !po.ride[p.id], mine_ = live.some(p => p.id === id), last = recap(s, i);
     if (room.pass ? !room.up : !mine_ || !owes({ id })) {
       const ride = mine_ && po.ride[id], waits = s.players.filter(owes); return paint('mv', `<div class="card stack">${room.pass && passBtn(s) ? '' : last}${room.pass ? '' : ride ? '<p>Your staff is calling this series.</p><button class="btn sm line" data-act="mv-back">I\'ll take it from here</button>' : mine_ ? `<p><b>You're in.</b> ${esc(moveSay(s, i, po.mv[id]))}.</p>` : i >= 0 && !ended(lg.po.at(-1)) && lastGame(s, i)?.won ? '<p>You\'re through to the next round.</p>' : ''}${passBtn(s) || waitFor(s, p => waits.includes(p)) + skipBtns(s, p => waits.includes(p)) || (room.pass ? '<p>The staff is calling the rest.</p>' : '')}</div>`);
@@ -746,7 +784,7 @@
     'go-solo': () => { keep(); const r = new LocalRoom(me(), settings, bots); r.start(); enter(r); }, 'go-room': () => run('create', async () => enter(await Net.create(settings))),
     leave: () => leave(), quit: () => { if (view === 'done' || !room.pass && !mine(room.s)) return leave(); sheet(`<h2>Leave this game?</h2><p>${room.s.daily ? 'Your picks are saved, so you can finish later today.' : room.solo ? 'This game will be lost.' : 'You lose your team and the others keep playing. If your phone just drops the connection, you can come back.'}</p><button class="btn bad" data-act="leave">Leave</button><button class="btn go" data-act="close">Keep playing</button>`); },
     copy: copyLink, invite: () => friends(true), 'send-invite': b => run('inv', async () => { await room.invite(b.dataset.id); b.textContent = 'Sent'; b.disabled = true; }),
-    start: () => run('start', () => room.start()), rematch: () => run('start', () => room.rematch()), lobby: () => room.solo ? (room.close(), A.solo = room.pass, room = null, A.solo ? passSetup() : setup(true)) : run('lobby', () => room.lobby()), kick: b => run('kick', () => room.kick(b.dataset.id)), skip: b => run('skip', () => room.skip(b.dataset.id)),
+    start: () => run('start', () => room.start()), rematch: () => run('start', () => room.rematch()), lobby: () => room.solo ? (room.close(), SFX.hum(0), A.solo = room.pass, room = null, A.solo ? passSetup() : setup(true)) : run('lobby', () => room.lobby()), kick: b => run('kick', () => room.kick(b.dataset.id)), skip: b => run('skip', () => room.skip(b.dataset.id)),
     ban: b => run('ban', () => room.ban(+b.dataset.id || null)), spin: () => run('spin', () => room.spin()), respin: b => run('spin', () => room.respin(b.dataset.w)),
     open: b => { const id = +b.dataset.id, L = $('#list'), y = L.scrollTop; A.open = A.open === id ? null : id; paintDraft(room.s); L.scrollTop = y; const e = $('.spots'); e?.scrollIntoView({ block: 'nearest' }); $(`.pl[data-id="${id}"]`)?.focus({ preventScroll: true }); },
     pick: b => { const m = mine(room.s), id = +b.dataset.id, l = seat(m.roster, id, b.dataset.slot); if (l) doPick(id, l); },
@@ -756,7 +794,7 @@
     'react-open': b => b.parentElement.classList.toggle('open'), react: b => { b.parentElement.classList.remove('open'); if (Date.now() - (A.rt0 || 0) > 700) { A.rt0 = Date.now(); room.react(b.dataset.e); } },
     styles: b => stylesSheet(b.dataset.id), lt: b => leagueTeam(+b.dataset.i), 'skip-season': () => { if (room.s.phase === 'done') return final(room.s); room.s.phase === 'trade' ? A.sk1 = true : A.sk = true; }, 'skip-round': () => { const n = roundsDone(room.s.results.lg); for (let k = 0; k < n; k++) A.fast[k] = true; }, why: b => whySheet(b.dataset.id), cups: () => cups(), 'f-cups': b => cups(b.dataset.id, b.dataset.n), kit: b => kitSheet(b.dataset.i), 'kit-any': () => { $('#k-name').value = pickOne(CITY) + ' ' + pickOne(NICK); SFX.pop(); }, 'kit-c': b => { A.kit.c = +b.dataset.c; $$('.kits button').forEach(x => x.setAttribute('aria-pressed', x === b)); SFX.pop(); },
     mv: b => { const v = +b.dataset.v, main = !b.closest('.sys2'); A.mv.open = v >= 10; if (v >= 10 && main && !A.mv.sys) A.mv.pick = 10; else A.mv.pick = v; if (v >= 10 && !main) A.mv.sys = true; if (v < 10) A.mv.sys = false; SFX.squeak(); gameHTML(room.s); if (v >= 10 && main) $('.sys2')?.scrollIntoView({ block: 'nearest' }); },
-    'mv-go': () => run('mv', async () => { const v = A.mv?.pick; if (v == null) return; A.mv = null; (A.tips ||= {}).po = 1; await room.move(v); SFX.lock(); toTop(); }), 'mv-ride': () => run('mv', async () => { A.mv = null; await room.move(null, true); SFX.lock(); toTop(); }), 'mv-back': () => run('mv', () => room.move(null, false)),
+    timeout: b => timeout(+b.dataset.z), 'live-skip': () => liveDone(room.s),     'mv-go': () => run('mv', async () => { const v = A.mv?.pick; if (v == null) return; A.mv = null; (A.tips ||= {}).po = 1; await room.move(v); SFX.lock(); toTop(); }), 'mv-ride': () => run('mv', async () => { A.mv = null; await room.move(null, true); SFX.lock(); toTop(); }), 'mv-back': () => run('mv', () => room.move(null, false)),
     as: b => { const c = +b.dataset.id; A.as = A.as.includes(c) ? A.as.filter(x => x !== c) : [...A.as.slice(0, 1), c]; SFX.squeak(); paintStaff(room.s); }, 'as-new': () => run('plan', async () => { await room.staffSpin(); scrollTo(0, 0); }), 'as-go': () => run('plan', async () => { await room.staff(A.as); SFX.lock(); }),
     'tr-deal': b => run('tr', async () => { await room.trade('deal', { k: +b.dataset.k }); toTop(); }), 'tr-yes': b => run('tr', () => room.trade('yes', { k: +b.dataset.k })), 'tr-no': b => run('tr', () => room.trade('no', { k: +b.dataset.k })), 'tr-done': () => run('tr', async () => { (A.tips ||= {}).trade = 1; await room.trade('done'); SFX.lock(); toTop(); }),
     'tr-shop': () => run('tr', async () => { await room.trade('shop'); const n = room.s.tr?.sh?.[room.me]; n ? SFX.pick() : SFX.taken(); if (n) requestAnimationFrame(() => $('.deal')?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' })); }), 'tr-five': () => { A.five = !A.five; tradeHTML(room.s); },
