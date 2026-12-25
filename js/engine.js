@@ -285,7 +285,7 @@
   function shooter(lg, m, side, col, row = m.x.at(-1)) { // who takes the last shot for a team. If they doubled the star, he passes it to the next man
     const st = star(inLg(lg, side ? m.b : m.a).roster, col); return row[side ? 0 : 1] === 1 ? st.next : st.p;
   }
-  const touch = (p, col) => Math.max(0, Math.min(1, (p.pts - (col ? 12 : 16)) / (col ? 12 : 16))) * .6 + (p.shoot ? .4 : 0);   // how good a man is with the game on the line, 0 to 1. It decides how forgiving the rim is
+  const touch = (p, col) => Math.max(0, Math.min(1, (p.pts - (col ? 12 : 16)) / (col ? 12 : 16))) * .6 + (p.shoot ? .4 : 0);   // how good a man is with the game on the line, 0 to 1. It decides how much a bad swipe is held against him
   /* predictions: people who are out pick who wins each series. The final counts 4, the semifinals 2 each, the first round 1 each */
   const GP = [1, 2, 4], GMIN = 5;   // the best guesser needs at least 5 points to win the extra respin
   function tipped(lg) { // {id: {n: right, p: points}}
@@ -345,7 +345,7 @@
     } return out;
   }
   const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
-  const before = t => t.r0 || t.hot ? { ...t, roster: t.r0 || t.roster, fm: null, hot: null } : t;   // the team as it was before the deadline
+  const before = t => t.r0 || t.hot ? { ...t, roster: t.r0 || t.roster, fm: null, hot: null } : t;   // the team as it was in the first half
   function table(days, upto = days.length / 2) { // wins, losses and head-to-heads after so many days
     const w = Array(TEAMS).fill(0), vs = Array.from({ length: TEAMS }, () => Array(TEAMS).fill(0));
     for (let d = 0; d < upto; d++) { const x = parseInt(days.substr(d * 2, 2), 16); for (let k = 0; k < 8; k++) { const m = match(d, k), a = x >> k & 1 ? m[0] : m[1], b = x >> k & 1 ? m[1] : m[0]; w[a]++; vs[a][b]++; } }
@@ -490,8 +490,8 @@
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
       const lg = { z: rand(1e6), days: playDays(this.odds(all, rate), set.luck, 0, tradeOn(set) || contestOn(set) ? HALF : DAYS), s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
-      if (!tradeOn(set) && !contestOn(set)) return this.playoffs(at + TIME.race + TIME.gap);
-      const open = at + TIME.half + 700; s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(pl.map((p, i) => [p.id, offers(lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
+      if (!tradeOn(set) && !contestOn(set)) return this.playoffs(at + TIME.race + TIME.gap); const open = at + TIME.half + 700; if (!tradeOn(set)) return this.contest(open);
+      s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(pl.map((p, i) => [p.id, offers(lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
     }
     odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); return (a, b) => beat(e[a] - e[b] + matchup(all[a], all[b], set.mode), 0); }
     trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
@@ -516,8 +516,11 @@
       const put = (k, ro) => { const t = inLg(lg, k), q = { ...t, r0: t.r0 || t.roster, roster: ro }; if (k < n) { lg.pl = lg.pl.map((z, h) => h === k ? q : z); const p = this.p(q.id); if (p) { p.r0 = q.r0; p.roster = ro; } s.tr.n[q.id] = (s.tr.n[q.id] || 0) + 1; } else lg.ai = lg.ai.map((z, h) => h === k - n ? q : z); };
       put(i, a); put(j, b); lg.tr = [...(lg.tr || []), { i, j, x, y }]; s.tr.ask = s.tr.ask.filter(q => ![x, y].includes(q.x) && ![x, y].includes(q.y)); this.log('deal', A.id, y, j < n ? B.id : String(j)); return true;
     }
-    tradeDone() { const s = this.s; if (s.phase === 'trade' && s.players.every(p => s.tr.done[p.id]) && !s.tr.ask.length) this.secondHalf(); }
+    tradeDone() { const s = this.s; if (s.phase === 'trade' && s.players.every(p => s.tr.done[p.id]) && !s.tr.ask.length) contestOn(s.settings) ? this.contest(this.now()) : this.secondHalf(); }
     /* three-point contest. at = when it opens, once the first half has played out on screen */
+    contest(at) {
+      const s = this.s, col = s.settings.mode === 'col'; s.tr = null; if (s.players.length < 2) return this.secondHalf(); this.openThree(s.players.map(p => p.id), { at, half: 1, man: Object.fromEntries(s.players.map(p => [p.id, marksman(p.roster, col).id])) });
+    }
     openThree(ids, x) { // one round for everybody in ids
       const s = this.s, col = s.settings.mode === 'col', off = x.off, th = { r: 0, secs: off ? THREE.offSecs : THREE.secs, racks: off ? THREE.offRacks : THREE.racks, sway: x.half || s.settings.sway === false ? 0 : off ? 2 : Math.min(2, x.r || 0), at: this.now(), go: null, rdy: {}, ok: {}, in: ids, ...x }; s.phase = 'three'; s.deadline = null; s.th = th;
       th.bot = Object.fromEntries(s.players.filter(p => p.bot && ids.includes(p.id)).map(p => [p.id, botThree(th.man ? .36 + .22 * touch(P[th.man[p.id]], col) : (p.k3 ||= .42 + Math.random() * .22) - .03 * th.sway, th.secs, th.racks)])); if (this.pass) Object.keys(th.bot).forEach(id => th.ok[id] = tallyThree(th.bot[id].map(x => x[1])));

@@ -75,7 +75,7 @@
     const $ = q => H.querySelector(q), S = window.SFX, ball = $('.ball'), net = $('.net'), shade = $('.shade'), led = $('#hl'), tip = $('#tip'), parts = [led, $('.pole'), $('.bb'), ...H.querySelectorAll('.rim')];
     let W, shot = null, back = 0, from = null, amp = 0, ph = 0, streak = 0, best = o.best || 0, made = 0, missed = 0, last = 0, owed = 0, run = false, key = 0;
     const alive = () => H.isConnected, hx = () => amp * Math.sin(ph), level = () => Math.min(MOVES.length - 1, Math.floor(streak / 5));
-    const once = o.once;   // a last shot: one ball. help below 0 makes every mistake bigger
+    const once = o.once;   // a last shot: one ball. help below 0 makes every mistake bigger, and extra() is what a defender in the air adds to that. watch = somebody else is shooting, so the ball only moves when fly() is called
     const say = () => { if (once) return; tip.innerHTML = made + missed ? `Streak ${streak}<small>Best ${best}</small>` : best ? `Swipe up to shoot<small>Best streak ${best}</small>` : 'Swipe up to shoot'; };
     const face = c => { ball.classList.remove('ha', 'sa', 'oh'); if (c) ball.classList.add(c); };
     const place = (X, Y, s, r) => { ball.style.transform = `translate3d(${X}px,${Y}px,0) scale(${s}) rotate(${r}deg)`; };
