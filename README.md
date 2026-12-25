@@ -113,7 +113,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `index.html`, `styles.css`, `img`, `fonts` | The page and its look |
 | `js/engine.js` | Game rules, solo mode, pass and play, and bots |
 | `js/ui.js` | All the screens |
-| `js/hoop.js` | The hoop on the home screen |
+| `js/hoop.js` | The hoop on the home screen and the last shot |
 | `js/extra.js` | Awards, playoff box scores, live endings and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/looks.js` | Balls, outfits, jerseys, floors and celebrations from the shop |
@@ -217,6 +217,8 @@ The right trick turns an even game into about 67-33, the wrong one into 39-61. Y
 What the assistants say comes from a number drawn at the start of the season, so every phone sees the same thing. What was really going on is only decided once the game is played, with the odds their advice left. So nobody can look it up in the browser.
 
 **Live endings.** When a team is one win from going through, that game's last three minutes play out live in about 19 seconds. Each team goes on one run of four straight baskets, and each person has one timeout. Calling it after the second basket of the other team's run and before the fourth adds 0.3 to the log-odds, which turns an even game into about 57-43. At any other time it does nothing. Everyone in the room sees the same plays.
+
+**Last shots.** A game that lands within 0.28 x min(p, 1-p) of going the other way (p = your chance of winning it) comes down to a last shot, so about one game in five. The person swipes, and the ball decides it: in and you win by 1, out and you lose by 1. For somebody who hits half of them it changes nothing. Your top scorer takes it, or the next man if the other team doubled him. The better he scores and shoots, the more forgiving the rim is. When two people play each other, whoever is behind gets the shot. If nobody shoots in time, he makes 45%. The swipe happens on the phone, so the database takes the phone's word for it: somebody who edits the page could cheat on it, but only in games that were close anyway.
 
 The host can switch each of these off.
 

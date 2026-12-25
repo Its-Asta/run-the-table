@@ -264,9 +264,9 @@
   function openRound(lg, r, set, live = () => false, hold) { // series with nobody from the room in them are played straight away
     lg.po = [...lg.po, ...pairs(lg, r).map(([a, b]) => live(a) || live(b) ? { a, b, g: '', x: [] } : { a, b, g: hold ? '' : wholeSeries(lg, a, b, set) })];
   }
-  const oneGame = (x, luck) => luck === 'none' ? x >= 0 : Math.random() < beat(x * (luck === 'low' ? 1.5 : 1), 0);
   const wholeSeries = (lg, a, b, set) => series(beat(seriesOdds(lg, a, b, 0, 0, set), 0), set.luck);
   /* The end of a close game. In a game that could knock somebody out, people watch the last three minutes and have one timeout. Calling it while the
+     other team is on a run is worth TIMEOUT. After that, any game that lands within CLOSE of going the other way comes down to a last shot. For somebody
      who hits half of them it changes nothing. People who let their staff run the series don't get either. Same numbers as in setup.sql. */
   const CLOSE = .28, TIMEOUT = .3, AUTO = .45, LIVE = 19200, SHOTCLOCK = 9000;   // AUTO = how often a player hits it when nobody shoots for him
   const big = m => { const a = m.g.split('1').length - 1; return a === 3 || m.g.length - a === 3; };
@@ -276,7 +276,8 @@
       const n = m.g.length, call = (i, j) => i in mv ? mv[i] : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n) : 0;
       const ma = call(m.a, m.b), mb = call(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT;
       const p = set.luck === 'none' ? +(x >= 0) : beat(x * (set.luck === 'low' ? 1.5 : 1), 0), u = Math.random(), w = u < p, row = [ma, mb, oa, ob, ...(clutchOn(set) ? [(c?.live(m.a) || c?.live(m.b) ? 1 : 0) + 2 * ta + 4 * tb] : [])];
-      return { ...m, g: m.g + (oneGame(x, set.luck) ? '1' : '0'), x: [...m.x, [ma, mb, oa, ob]] };
+      if (c && Math.abs(u - p) < CLOSE * Math.min(p, 1 - p)) { const A = c.own(m.a), B = c.own(m.b), who = A && B ? (w ? m.b : m.a) : A ? m.a : B ? m.b : -1; if (who >= 0 && c.can(who)) { c.pend.push([who, k]); return { ...m, x: [...m.x, row] }; } }   // two people playing each other: whoever is behind gets the shot
+      return { ...m, g: m.g + (w ? '1' : '0'), x: [...m.x, row] };
     });
   }
   function shooter(lg, m, side, col, row = m.x.at(-1)) { // who takes the last shot for a team. If they doubled the star, he passes it to the next man
@@ -517,13 +518,18 @@
     playIt() {
       const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, po = s.po, mv = {}, to = {}, id = i => lg.pl[i]?.id, pend = []; lg.pl.forEach((p, i) => { if (p.id in po.mv) mv[i] = po.mv[p.id]; if (po.lv?.to[p.id]) to[i] = 1; });
       playGame(lg, po.r, set, mv, clutchOn(set) ? { to, pend, live: i => !!po.lv?.u.includes(id(i)), own: i => this.human(i), can: i => !po.ride[id(i)] } : null);
-      this.played();
+      if (pend.length) { s.po = { ...po, st: 'shot', lv: null, sh: { at: this.now() + 500, u: Object.fromEntries(pend.map(([i, k]) => [id(i), k])) } }; s.deadline = null; } else this.played();
     }
     /* the end of a game: to = use the timeout (v = did it stop a run), ok = done watching, shot = the last shot (v = did it go in, null = nobody took it) */
     async play(act, v, uid = this.me) {
       const s = this.s, st = s.po?.st; if (s.phase !== 'po' || !st) return;
       if (st === 'live' && act !== 'shot') { const lv = { ...s.po.lv, to: { ...s.po.lv.to }, ok: { ...s.po.lv.ok } }; if (!lv.u.includes(uid) || act === 'to' && uid in lv.to) return; if (act === 'to') lv.to[uid] = v ? 1 : 0; else lv.ok[uid] = 1; s.po = { ...s.po, lv }; if (lv.u.every(i => lv.ok[i])) this.playIt(); }
-      this.emit();
+      else if (st === 'shot' && act === 'shot' && uid in s.po.sh.u) this.shoot(uid, v); else return; this.emit();
+    }
+    shoot(uid, v) {
+      const s = this.s, lg = s.results.lg = { ...s.results.lg }, k = s.po.sh.u[uid], a = lg.pl[lg.po[k].a]?.id === uid, hit = v == null ? Math.random() < AUTO : !!v, man = shooter(lg, lg.po[k], a ? 0 : 1, s.settings.mode === 'col');
+      lg.po = lg.po.map((m, j) => j === k ? { ...m, g: m.g + (hit === a ? '1' : '0'), x: [...m.x.slice(0, -1), [...m.x.at(-1).slice(0, 4), m.x.at(-1)[4] + (a ? 8 : 16)]] } : m); this.log('shot', uid, man.id, hit ? '1' : '0');
+      const u = { ...s.po.sh.u }; delete u[uid]; s.po = { ...s.po, sh: { ...s.po.sh, u } }; if (!Object.keys(u).length) this.played();
     }
     played() { // tonight's games are over: the next game, the next round, or the end
       const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, { r } = s.po; let at = this.now() + 300; while (!this.alive().length && roundsDone(lg) <= r) playGame(lg, r, set, {});

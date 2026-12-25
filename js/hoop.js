@@ -63,7 +63,8 @@
     const $ = q => H.querySelector(q), S = window.SFX, ball = $('.ball'), net = $('.net'), shade = $('.shade'), led = $('#hl'), tip = $('#tip'), parts = [led, $('.pole'), $('.bb'), ...H.querySelectorAll('.rim')];
     let W, shot = null, pts = null, back = 0, from = null, amp = 0, ph = 0, streak = 0, best = o.best || 0, made = 0, missed = 0, last = 0, owed = 0, run = false, key = 0;
     const alive = () => H.isConnected, hx = () => amp * Math.sin(ph), level = () => Math.min(MOVES.length - 1, Math.floor(streak / 5));
-    const say = () => { tip.innerHTML = made + missed ? `Streak ${streak}<small>Best ${best}</small>` : best ? `Swipe up to shoot<small>Best streak ${best}</small>` : 'Swipe up to shoot'; };
+    const once = o.once;   // a last shot: one ball, and the rim is more or less forgiving. help below 0 makes every mistake bigger
+    const say = () => { if (once) return; tip.innerHTML = made + missed ? `Streak ${streak}<small>Best ${best}</small>` : best ? `Swipe up to shoot<small>Best streak ${best}</small>` : 'Swipe up to shoot'; };
     const face = c => { ball.classList.remove('ha', 'sa', 'oh'); if (c) ball.classList.add(c); };
     const again = (el, c) => { el.classList.remove(c); void el.getBoundingClientRect(); el.classList.add(c); };
     const place = (X, Y, s, r) => { ball.style.transform = `translate3d(${X}px,${Y}px,0) scale(${s}) rotate(${r}deg)`; };
@@ -76,7 +77,7 @@
       c.animate([{ transform: 'translate(-50%,0) scale(2)', opacity: 0 }, { transform: 'translate(-50%,0)', opacity: 1, offset: .16 }, { transform: 'translate(-48%,0)', opacity: 1, offset: .72 }, { transform: 'translate(-20%,0)', opacity: 0 }], { duration: 950, easing: 'ease-out' }).onfinish = () => c.remove();
     }
     function settle(ok) {
-      const s = shot; if (s.told) return; s.told = true;
+      const s = shot; if (s.told) return; s.told = true; if (once) { if (ok) { S.swish(); again(net, 'go'); face('ha'); call(s.turns > .5 ? 'Rolled in!' : s.glass ? 'Bank shot!' : s.rim ? 'Rattled in!' : 'Swish!', true); const r = net.getBoundingClientRect(); o.burst(r.left + r.width / 2, r.top + 10, 26); } else { face('sa'); call(s.why()); } return once.done(ok); }
       if (ok) {
         made++; streak++; const nb = streak > best; if (nb) { best = streak; o.save(best); } S.swish(); again(net, 'go'); face('ha'); navigator.vibrate?.(14);
         call(nb && streak > 2 && best > 3 ? `New best: ${streak}` : s.turns > .5 ? 'Rolled in!' : s.glass ? 'Bank shot!' : s.rim ? 'Rattled in!' : 'Swish!', true); const r = net.getBoundingClientRect(); o.burst(r.left + r.width / 2, r.top + 10, s.rim || s.glass ? 14 : 26); if (s.turns > 1) S.crowd(); if (streak % 10 === 0) { S.crowd(); o.confetti(70); }
@@ -91,7 +92,7 @@
         owed += dt; // always the same tiny steps, so a slow phone and a fast one get exactly the same shot
         for (let n = Math.floor(owed * 240 + 1e-6), i = 1, h1 = hx(); i <= n && shot; i++) {
           owed -= 1 / 240; const ev = shot.step(1 / 240, h0 + (h1 - h0) * i / n); if (ev === 'glass') { again($('.bb'), 'hit'); S.clank(); } else if (ev === 'rim') S.clank(); else if (ev === 'roll') S.roll(); else if (ev === 'in') settle(true);
-          if (ev === 'floor' || shot.t > 9) { settle(false); S.bounce(); draw(shot); shot = null; back = t; ball.style.zIndex = ''; }
+          if (ev === 'floor' || shot.t > 9) { settle(false); S.bounce(); draw(shot); shot = null; back = once ? 0 : t; ball.style.zIndex = ''; if (once) ball.classList.add('gone'); }
         }
         if (shot) draw(shot);
       } else if (back) { // the ball gets passed back to you
@@ -101,10 +102,10 @@
       if (shot || back || amp) requestAnimationFrame(frame); else run = false;
     }
     const wake = () => { if (!run) { run = true; last = performance.now(); requestAnimationFrame(frame); } };
-    function fire(speed, angle) { if (shot || back) return; W = world(H.offsetWidth, H.offsetHeight); shot = new Shot(W, speed, angle); owed = 0; H.classList.add('air'); face('oh'); S.jump(); wake(); }
-    const hint = () => { tip.textContent = 'Swipe up to shoot'; again(tip, 'nudge'); };
+    let used = false; function fire(speed, angle) { if (shot || back || used) return; W = world(H.offsetWidth, H.offsetHeight); if (once) { if (!once.open()) return; used = true; speed = V0 * (speed / V0) ** (1 - once.help); angle *= 1 - once.help; once.shot(Shot.play(W, speed, angle).made); } shot = new Shot(W, speed, angle); owed = 0; H.classList.add('air'); face('oh'); S.jump(); wake(); }
+    const hint = () => { tip.textContent = once ? 'Swipe up' : 'Swipe up to shoot'; again(tip, 'nudge'); };
     const mark = e => pts.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
-    H.addEventListener('pointerdown', e => { if (shot || back || e.button) return; pts = []; mark(e); H.classList.add('hold'); try { H.setPointerCapture(e.pointerId); } catch { } });
+    H.addEventListener('pointerdown', e => { if (shot || back || used || e.button) return; pts = []; mark(e); H.classList.add('hold'); try { H.setPointerCapture(e.pointerId); } catch { } });
     H.addEventListener('pointermove', e => { if (pts) (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]).forEach(mark); });
     const up = e => { if (!pts) return; mark(e); const s = read(pts), w = H.offsetWidth; pts = null; H.classList.remove('hold'); S.wake(); if (!s || s.up < w * .07) return hint(); fire(s.speed / w, s.angle); };
     H.addEventListener('pointerup', up); H.addEventListener('pointercancel', () => { pts = null; H.classList.remove('hold'); });
