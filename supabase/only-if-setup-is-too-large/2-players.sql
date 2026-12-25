@@ -6104,6 +6104,7 @@ insert into rtt.coaches select a[1]::int,a[2],a[3],string_to_array(a[4],','),a[5
 147|col|Todd Golden|2020|PS|71,90,74,36,17,37,83,63
 148|col|T.J. Otzelberger|2010,2020|GG|73,47,43,46,65,93,86,46
 149|col|Hubert Davis|2020|RP|72,81,66,32,17,38,85,57$d$,E'\n') l) q;
+insert into rtt.shop values ('b.street','b',120,null),('b.ice','b',150,null),('b.gum','b',150,null),('b.lime','b',150,null),('b.tri','b',250,null),('b.galaxy','b',400,null),('b.lava','b',400,null),('b.silver','b',0,'ring'),('b.gold','b',0,'perfect'),('f.night','f',200,null),('f.wood','f',200,null),('f.beach','f',250,null),('f.ice','f',250,null),('f.grape','f',250,null),('f.neon','f',400,null),('f.gold','f',0,'ten_wins'),('j.stripe','j',150,null),('j.pin','j',150,null),('j.split','j',200,null),('j.hoop','j',200,null),('j.star','j',250,null),('j.bolt','j',300,null),('c.ball','c',200,null),('c.snow','c',200,null),('c.stream','c',250,null),('c.fire','c',350,null),('c.gold','c',0,'full_house'),('m.red','m',60,null),('m.bow','m',120,null),('m.party','m',120,null),('m.shades','m',150,null),('m.beanie','m',150,null),('m.cap','m',180,null),('m.phones','m',250,null),('m.chain','m',300,null),('m.crown','m',0,'streak7');
 create index on rtt.pool (mode,team,era);
 analyze rtt.pool;
 select 'Run The Table is ready: '||count(*)||' players loaded' as result from rtt.pool;
