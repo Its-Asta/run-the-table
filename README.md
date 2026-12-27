@@ -227,6 +227,8 @@ The right trick turns an even game into about 67-33, the wrong one into 39-61. Y
 
 What the assistants say comes from a number drawn at the start of the season, so every phone sees the same thing. What was really going on is only decided once the game is played, with the odds their advice left. So nobody can look it up in the browser.
 
+**The auction.** Under Style. No spins: everybody has $100 and players come up one at a time, about 1.35 for every spot in the room, usually the best man still free on a random team. A lot is open for 9 seconds and a bid gives the others at least 5. He's sold as soon as nobody else can or wants to go higher. You always keep $1 for each empty spot. Whoever still has empty spots at the end gets free players from the bargain bin (rated 71 to 77 in NBA mode). On one phone everybody has their own row of buttons. The numbers are in `AUC` in `js/engine.js` and in `rtt.au_*` in `setup.sql`.
+
 **Injuries.** Before each playoff game every team has a 7% chance that a starter gets hurt, and 35% of those last two games. The sixth man steps in. If it isn't a position he plays, that costs 1.5 rating. Who gets hurt comes from the season's own number, like the assistants' advice, so every phone and the database agree. Needs the sixth man, and has its own switch.
 
 **Who guards who.** Before every game you can put any of your five on the other team's best scorer. His own man covers whoever is left. It's worth up to 3 rating points either way, and nothing if you leave it alone:

@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, nightOf, stepIn, guardOf, fitsSlot, place, benchOn, rateOf, playSeason, openRound, reached, rank } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, nightOf, stepIn, guardOf, fitsSlot, place, benchOn, aucOn, going, AUC, rateOf, playSeason, openRound, reached, rank } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -86,7 +86,11 @@
       const men = (p.staff || []).map(c => [c, calls(lg, i, c)]).filter(x => x[1][1]); if (men.length) { const d = men.map(([c, [a, b]]) => `${COACH[c].name} was right in ${a} of ${plural(b, 'game')}`).join('. ') + '.', q = men.reduce((a, x) => a + x[1][0], 0) / men.reduce((a, x) => a + x[1][1], 0); (q >= .55 ? good : bad).push({ v: 1.2, t: 'Your assistants', d }); }
     }
     // the draft: what else was on the table in each round
-    if (live && !s.daily && !(s.dyn?.y > 1)) {
+    if (live && aucOn(s.settings)) { // the auction: what everybody cost
+      const l = p.picks.filter(k => !k.bin).map(k => ({ k, q: P[k.id], w: Math.round(going(k.id)) })).sort((a, b) => b.w - b.k.v - a.w + a.k.v), a = l[0], z = l.at(-1), cash = AUC.cash - p.picks.reduce((t, k) => t + (k.v || 0), 0), bin = p.picks.filter(k => k.bin).map(k => P[k.id].name);
+      if (a && a.w - a.k.v > 5) good.push({ v: 3, t: `${short(a.q.name)} for $${a.k.v}`, d: `Your best buy. A man like ${a.q.name} usually goes for about $${a.w}.` }); if (z && z.k.v - z.w > 6) bad.push({ v: 3, t: `$${z.k.v} for ${short(z.q.name)}`, d: `That was a lot. A man like ${z.q.name} usually goes for about $${z.w}.` });
+      if (cash > 9) tips.push({ t: `You had $${cash} left`, d: 'Money is worth nothing after the auction. Bid a little higher next time.' }); if (bin.length) bad.push({ v: 2 + bin.length, t: 'The bargain bin', d: `The auction ended before your team was full, so you got ${bin.length > 1 ? bin.slice(0, -1).join(', ') + ' and ' + bin.at(-1) : bin[0]}.` });
+    } else if (live && !s.daily && !(s.dyn?.y > 1)) {
       const others = new Map(); s.players.forEach(q => { if (q.id !== id && q.id !== 'rival') q.picks.forEach(k => others.set(P[k.id].person, Math.min(k.r, others.get(P[k.id].person) || 9))); }); let miss = null, hit = null;
       p.picks.forEach((k, n) => { if (k.stolen || k.auto) return; const q = P[k.id], slot = SLOTS.find(x => dp.roster[x] === k.id), rest = { ...dp.roster }; if (!slot) return; delete rest[slot]; const own = new Set([...Object.values(rest), ...(p.six ? [p.six] : [])].map(x => P[x].person)); let top = null;
         for (const x of q.combo.ids) { const a = P[x]; if (x === k.id || own.has(a.person) || (s.bans || []).includes(a.person) || !set.dupes && others.has(a.person) && others.get(a.person) <= k.r) continue; const ro = a.mask >> SLOTS.indexOf(slot) & 1 ? { ...rest, [slot]: x } : seat(rest, x); if (!ro) continue; const v = rate({ ...dp, roster: ro }).s * sg; if (!top || v > top.v) top = { v, a, ro }; }
@@ -108,7 +112,7 @@
   /* ---------- run it back ----------
      The same league again with one pick changed. If somebody else ended up with the man you take, they get yours instead. There are no trades, and nobody
      makes calls in the playoffs, so it's only about the players. Nothing here is saved or counted. */
-  const rbOn = (s, id) => s.phase === 'done' && !s.dyn && !s.daily && !s.beat && !s.results.th && !!s.players.find(p => p.id === id)?.picks?.some(k => !k.stolen);
+  const rbOn = (s, id) => s.phase === 'done' && !s.dyn && !aucOn(s.settings) && !s.daily && !s.beat && !s.results.th && !!s.players.find(p => p.id === id)?.picks?.some(k => !k.stolen);
   const rbHas = (t, person) => [...SLOTS.filter(x => P[t.roster[x]]?.person === person), ...(t.six && P[t.six].person === person ? ['six'] : [])][0];
   function rbPut(t, at, id) { // team t with this man in place of whoever is at that spot, or null if he can't play there
     if (at === 'six') return { ...t, six: id }; const rest = { ...t.roster }; delete rest[at]; const ro = fitsSlot(id, at) ? { ...rest, [at]: id } : seat(rest, id); return ro && { ...t, roster: ro };

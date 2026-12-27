@@ -206,9 +206,16 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true, inj: true };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true, inj: true, auction: false };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
   const benchOn = x => !!(x.bench && !x.tank), roundsIn = x => benchOn(x) ? 6 : 5, have = p => count(p.roster) + (p.six ? 1 : 0);   // bench = a sixth round for a man who comes off the bench
   const injOn = x => !!(benchOn(x) && x.inj && x.league && x.moves !== false);   // a starter can miss a playoff game. Only with a sixth man, because somebody has to step in
+  /* ---------- the auction ----------
+     Instead of spins, everybody gets the same money and players come up one at a time. A bid gives the others at least RAISE to answer, and a man is sold as soon as nobody
+     else can or wants to go higher. You always keep $1 for every other spot you still have to fill. About a third more men come up than the room needs, usually the best man of a random team. Whoever
+     still has spots after that gets somebody out of the bargain bin for free. Same numbers as in setup.sql.
+     s.au = { k: which man this is, of: how many come up, id: him, v: the price, u: who's leading, out: who passed on him, at: when bidding opens, cash, seen: people who came up and went unsold, last: the sale before this one } */
+  const AUC = { cash: 100, first: 9000, raise: 5000, sold: 1900, gone: 1300, extra: 1.35, bin: { nba: [71, 77], star: [80, 84], col: [75, 80] }, rank: [.87, 1], base: { nba: 79, star: 84, col: 80 } };
+  const aucOn = x => !!(x.auction && !x.tank), lotTime = x => ({ 15: 7000, 60: 14000 })[x.timer] || AUC.first, going = (id, per = AUC.cash / 6) => { const q = P[id].ovr - AUC.base[P[id].mode]; return q <= 0 ? 1 : Math.max(1, per * (q / 9) ** 1.5); };   // going = about what a man like this sells for
   const cupOn = x => !!(x.cup && x.league && !x.tank), tradeOn = x => !!(x.trade && x.league && !x.tank && !x.cup), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || tradeOn(x)));
   const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank), contestOn = x => !!(x.contest && x.league && !x.tank && !x.cup), momentsOn = x => !!(x.moments && x.league && !x.tank && !x.cup);
   /* four random coaches from one era */
@@ -224,6 +231,7 @@
     Classic: {},
     Quick: { bench: false, bo: 3, staff: false, trade: false, contest: false, moments: false, timer: 20 },
     Tournament: { cup: true, bo: 3 },
+    Auction: { auction: true },
     'Ball Knowledge': { stats: false },
     'No Mercy': { stats: false, respins: 0, timer: 15 },
     Chaos: { ban: true, steal: true, respins: -1 },
@@ -486,13 +494,13 @@
     p(uid) { return this.s.players.find(x => x.id === uid); }
     log(k, uid, a, b) { this.s.log = [...this.s.log.slice(-19), { n: (this.s.log.at(-1)?.n || 0) + 1, k, u: uid, a, b }]; }
     async start() {
-      const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
+      const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; s.au = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
       s.players.forEach(p => Object.assign(p, { roster: {}, six: null, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, six0: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
       this.next('start'); this.emit();
     }
     next(after) { // ban, then system, then coach, then two assistants, then the draft
       const s = this.s, o = ['start', 'ban', 'system', 'coach', 'staff'], on = { ban: s.settings.ban, system: s.settings.coach, coach: s.settings.coach, staff: staffOn(s.settings) }, ph = o.slice(o.indexOf(after) + 1).find(k => on[k]);
-      if (ph) { s.phase = ph; if (ph === 'staff') s.players.forEach(p => this.dealStaff(p)); s.round = 0; s.deadline = this.dl(ph === 'staff' ? 1000 + STAFFTIME * 1000 : 1000); this.plans = {}; } else this.round(1);
+      if (ph) { s.phase = ph; if (ph === 'staff') s.players.forEach(p => this.dealStaff(p)); s.round = 0; s.deadline = this.dl(ph === 'staff' ? 1000 + STAFFTIME * 1000 : 1000); this.plans = {}; } else if (aucOn(s.settings)) this.openAuction(); else this.round(1);
     }
     dl(extra = 0) { return this.s.settings.timer ? this.now() + this.s.settings.timer * 1000 + extra : null; }
     round(n) { const s = this.s; s.phase = 'draft'; s.round = n; s.deadline = this.dl(n === 1 ? 1500 : 800); s.players.forEach(p => p.spin = null); this.plans = {}; }
@@ -530,6 +538,52 @@
       if (this.taken(uid).has(P[id].person)) throw Error('TAKEN');
       p.six = this.check(p, lineup, id); p.roster = lineup; p.picks = [...p.picks, { id, r: this.s.round, auto: !!auto }]; p.spin = null;
       this.log('pick', uid, id); this.advance(); this.emit();
+    }
+    openAuction() {
+      const s = this.s; s.phase = 'bid'; s.round = 0; s.au = { k: 0, of: Math.ceil(s.players.length * roundsIn(s.settings) * AUC.extra) + 1, cash: Object.fromEntries(s.players.map(p => [p.id, AUC.cash])), seen: [], out: {}, id: null, v: 0, u: null }; s.players.forEach(p => p.spin = null); this.plans = {}; this.lot(1500);
+    }
+    spots(p) { return roundsIn(this.s.settings) - have(p); }
+    most(p) { const s = this.s, n = this.spots(p); return n && s.au.id && place(p, s.au.id, benchOn(s.settings)) ? s.au.cash[p.id] - (n - 1) : 0; }   // the most he can bid on this man, 0 if he can't use him
+    lot(wait) { // the next man comes up, or it's over
+      const s = this.s, au = s.au, set = s.settings, bn = benchOn(set), need = s.players.filter(p => this.spots(p)); if (!need.length || au.k >= au.of) return this.endAuction();
+      const no = new Set([...s.bans, ...au.seen, ...s.players.flatMap(p => [...Object.values(p.roster), ...(p.six ? [p.six] : [])].map(i => P[i].person))]), er = set.eras.length ? set.eras : erasFor(set.mode), all = combos.filter(c => c.mode === set.mode && er.includes(c.era)), want = Math.min(2, need.length); let top = null;
+      for (let t = 0; t < 14 && !(top?.n >= want); t++) { const free = pickOne(all).ids.filter(i => !no.has(P[i].person)).sort((a, b) => P[b].ovr - P[a].ovr), z = Math.random(), id = free[Math.min(free.length - 1, AUC.rank.findIndex(x => z < x))]; if (!id) continue; const n = need.filter(p => place(p, id, bn)).length; if (n > (top?.n || 0)) top = { id, n }; }
+      if (!top) return this.endAuction(); const at = this.now() + wait; s.au = { ...au, k: au.k + 1, id: top.id, v: 0, u: null, out: {}, at }; s.deadline = at + lotTime(set);
+    }
+    async bid(n, v, uid = this.me) { // n = which man you mean, v = how much, nothing = you're out
+      const s = this.s, au = s.au, p = this.p(uid); if (s.phase !== 'bid' || !p || n !== au.k) return; if (v == null) { if (au.u === uid || au.out[uid]) return; s.au = { ...au, out: { ...au.out, [uid]: 1 } }; } else {
+        const m = this.most(p); if (au.out[uid]) throw Error('You already passed on him'); if (!m) throw Error('He doesn\'t fit your team'); if (v <= au.v) throw Error('Somebody already bid that much'); if (v > m || v % 1) throw Error(`You can go up to $${m}`); if (au.u === uid) throw Error('You\'re already in front'); s.au = { ...au, v, u: uid }; s.deadline = Math.max(s.deadline, this.now() + AUC.raise);
+      } if (!s.players.some(q => q.id !== s.au.u && !s.au.out[q.id] && this.most(q) > s.au.v)) this.sell(); this.emit();
+    }
+    award(p, id, v, bin) { const l = place(p, id, benchOn(this.s.settings)); p.roster = l.l; p.six = l.six; p.picks = [...p.picks, { id, r: have(p), v, ...(bin ? { bin: 1 } : {}) }]; this.log(bin ? 'bin' : 'sold', p.id, id, String(v)); }
+    sell() { // the hammer falls
+      const s = this.s, { id, u, v, cash, seen } = s.au; if (u) { this.award(this.p(u), id, v); s.au = { ...s.au, cash: { ...cash, [u]: cash[u] - v }, last: { id, u, v } }; } else s.au = { ...s.au, seen: [...seen, P[id].person], last: { id } }; this.lot(u ? AUC.sold : AUC.gone);
+    }
+    endAuction() { // the bargain bin fills the empty spots
+      const s = this.s, set = s.settings, [lo, hi] = AUC.bin[set.mode], er = set.eras.length ? set.eras : erasFor(set.mode); s.deadline = null; for (const p of s.players) while (this.spots(p)) {
+        const no = new Set([...s.bans, ...s.players.flatMap(q => [...Object.values(q.roster), ...(q.six ? [q.six] : [])].map(i => P[i].person))]), ok = x => x.mode === set.mode && !no.has(x.person) && place(p, x.id, benchOn(set)), all = Object.values(P).filter(ok), l = all.filter(x => x.ovr >= lo && x.ovr <= hi && er.includes(x.era)); this.award(p, pickOne(l.length ? l : all.sort((a, b) => a.ovr - b.ovr).slice(0, 40)).id, 0, 1); }
+      s.au = null; this.finish();
+    }
+    worth(p, id) { // what a bot would pay
+      const s = this.s, x = P[id], n = this.spots(p), m = this.most(p), five = count(p.roster) === 5, fit = (p.sys == null ? 0 : (+x.fit[p.sys] - 6) * .8) + 2.2 * (this.teamFit(p, id) - this.teamFit(p)), up = five ? Math.max(4, 4 + Math.max(-9, ...SLOTS.filter(z => fitsSlot(id, z)).map(z => x.ovr - P[p.roster[z]].ovr))) + .3 * fit : place(p, id, true)?.six === id ? .5 * (x.ovr + fit - AUC.base[x.mode]) : x.ovr + fit - AUC.base[x.mode];
+      const left = s.au.of - s.au.k + 1, need = s.players.reduce((a, q) => a + this.spots(q), 0), rush = .75 + .35 * need / left; return Math.min(m, n > 2 ? Math.ceil(s.au.cash[p.id] * .6) : m, Math.max(1, Math.round(up <= 0 ? 1 : s.au.cash[p.id] / n * (up / 9) ** 1.4 * rush * (.75 + Math.random() * .5))));
+    }
+    teamFit(p, id) { // how well a half-finished team fits together so far, in rating points
+      const s = this.s, m = s.settings.mode, l = id ? place(p, id, benchOn(s.settings))?.l : p.roster; if (!l || !count(l)) return 0; const ids = Object.values(l), k = ids.length / 5; return k * notesFor(ids, m, p.sys).reduce((a, n) => a + n[0], 0) + (p.sys == null ? 0 : asks(l, p.sys, m).reduce((a, z) => a + 2.5 * Math.min(1, z.have / z.need) * (z.ok ? 1.15 : 1), 0));
+    }
+    bidTick(now) {
+      const s = this.s, au = s.au, bots = s.players.filter(p => p.bot), people = s.players.filter(p => !p.bot);
+      if (!people.some(p => this.spots(p))) { while (this.s.phase === 'bid') this.rush(); return this.emit(); }   // nobody's watching their own team any more, so the bots finish quickly
+      if (now < au.at) return; const slow = people.some(p => p.id !== au.u && !au.out[p.id] && this.most(p) > au.v) || people.some(p => p.id === au.u);
+      for (const p of bots.sort(() => Math.random() - .5)) {
+        if (this.s.phase !== 'bid' || this.s.au.k !== au.k) return; const a = this.s.au; if (a.u === p.id || a.out[p.id]) continue; if (this.most(p) <= a.v) { this.bid(a.k, null, p.id); continue; }
+        const pl = this.plans[p.id]?.k === a.k ? this.plans[p.id] : this.plans[p.id] = { k: a.k, max: this.worth(p, a.id), v: -1 }; if (pl.v !== a.v) { pl.v = a.v; pl.at = now + (slow ? 550 + Math.random() * 1700 : 150 + Math.random() * 250); }
+        if (now < pl.at) continue; if (pl.max <= a.v) this.bid(a.k, null, p.id); else this.bid(a.k, Math.min(pl.max, a.v + Math.max(1, Math.round((pl.max - a.v) * Math.random() * .6))), p.id);
+      }
+      if (this.s.phase === 'bid' && this.s.au.k === au.k && now > this.s.deadline) { this.sell(); this.emit(); }
+    }
+    rush() { // one man, straight to the best offer
+      const s = this.s, l = s.players.filter(p => p.id === s.au.u || this.most(p) > s.au.v).map(p => [p.id === s.au.u ? s.au.v : this.worth(p, s.au.id), p.id]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]); if (l[0] && l[0][0] > s.au.v) s.au = { ...s.au, u: l[0][1], v: Math.max(s.au.v + 1, Math.min(l[0][0], (l[1]?.[0] || 0) + 1)) }; this.sell();
     }
     async arrange(lineup, uid = this.me) { const p = this.p(uid); p.six = this.check(p, lineup); p.roster = lineup; this.emit(); }
     async steal(victim, id, lineup, uid = this.me) {
@@ -744,6 +798,7 @@
     tick() {
       const s = this.s, now = this.now();
       if (s.phase === 'po') { if (s.deadline && now > s.deadline) { const late = this.alive().filter(i => this.owes(i) && !this.guesses(i)); s.po = { ...s.po, ride: { ...s.po.ride, ...Object.fromEntries(late.map(i => [i, 1])) } }; this.playNext(); this.emit(); } return; }   // whoever runs out of time lets the staff call the series
+      if (s.phase === 'bid') return this.bidTick(now);
       if (s.phase === 'three') { const th = s.th; if (!this.pass && th.go && th.ok[this.me] && now > th.go + th.secs * 1000 + 1900) { this.threeOver(); this.emit(); } return; }
       if (s.phase === 'moment') { if (s.deadline && now > s.deadline) { s.ms = { ...s.ms, ok: { ...Object.fromEntries(s.players.map(p => [p.id, 0])), ...s.ms.ok } }; this.momentDone(); return this.emit(); } for (const p of s.players) if (p.bot && this.s.phase === 'moment' && !(p.id in this.s.ms.ok)) this.moment(moment(s.results.lg, s.results.lg.pl.findIndex(q => q.id === p.id), s.settings.mode === 'col').fit === Math.random() < .8 ? 1 : 0, p.id); return; }
       if (s.phase === 'trade') { if (s.deadline && now > s.deadline) { s.tr = { ...s.tr, ask: [], done: Object.fromEntries(s.players.map(p => [p.id, 1])) }; this.tradeDone(); this.emit(); return; } for (const p of s.players) if (p.bot && this.s.phase === 'trade' && !this.s.tr.done[p.id]) this.botTrade(p, now); return; }
@@ -813,11 +868,13 @@
       if (open || n && n.id === this.me && !s.cover && !this.fresh && !(po && turned)) this.clock(); else { this.up = false; if (n || !po) s.deadline = null; s.nx = n ? n.id : null; if (n && this.fresh) s.cover = true; } if (n) this.fresh = false;
     }
     duel(id) { const lg = this.s.results.lg, i = lg.pl.findIndex(p => p.id === id), m = roundOf(lg, this.s.po.r).find(m => m.a === i || m.b === i); return !!m && this.human(m.a) && this.human(m.b); }
+    openAuction() { this.up = true; this.s.nx = null; this.s.cover = false; super.openAuction(); }   // the phone lies in the middle and everybody bids at once
+    endAuction() { this.up = false; this.fresh = true; super.endAuction(); }
     async cover() { if (this.s.nx) { this.s.cover = true; this.emit(); } }
     async take() { const s = this.s; if (!s.nx) return; this.me = s.nx; if (s.phase === 'po') this.live = s.game; this.clock(); this.emit(); }
     need(uid) { if (uid === this.me && !this.up) throw Error('Pass the phone first'); return super.need(uid); }
     tick() {
-      const s = this.s, p = this.p(this.me); if (s.deadline && this.now() > s.deadline && (this.up || s.phase !== 'po')) { s.deadline = null; if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.guesses(p.id) ? this.guess([], p.id) : this.move(null, true, p.id) : s.phase === 'trade' ? (s.tr = { ...s.tr, ask: s.tr.ask.filter(q => q.t !== p.id) }, this.trade('done', {}, p.id)) : s.phase === 'moment' ? this.moment(0, p.id) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
+      if (this.s.phase === 'bid') return super.tick(); const s = this.s, p = this.p(this.me); if (s.deadline && this.now() > s.deadline && (this.up || s.phase !== 'po')) { s.deadline = null; if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.guesses(p.id) ? this.guess([], p.id) : this.move(null, true, p.id) : s.phase === 'trade' ? (s.tr = { ...s.tr, ask: s.tr.ask.filter(q => q.t !== p.id) }, this.trade('done', {}, p.id)) : s.phase === 'moment' ? this.moment(0, p.id) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
       super.tick();
     }
   }
@@ -825,7 +882,7 @@
   LocalRoom.prototype.save = function () { return { v: 2, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
-    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.deadline && r.s.phase !== 'three') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
+    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
   /* ---------- dynasty mode ----------
@@ -945,5 +1002,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
