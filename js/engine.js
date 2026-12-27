@@ -244,7 +244,7 @@
      their system 80 out of 100 is right 80% of the time. At the trade deadline it's the same with a player's health: 0 hurt, 1 fine, 2 about to get hot.
      What they say comes from the season's own number (lg.z), so every phone and the database agree on it. What was really going on is
      only decided once the game is played, with the odds their advice left. So there's no answer to find in the data. */
-  const STAFFTIME = 15, READ = .7, WRONG = .45, FORM = [-3, 0, 1.5], SWAPS = 2;
+  const STAFFTIME = 15, READ = .7, WRONG = .45, FORM = [-3, 0, 1.5], SWAPS = 2, LIFT = 3;
   const mix = t => { let x = hash(t); for (const c of [12345, 678901]) x = (x * x + c) % 1000003; return x / 1000003; };
   const sure = q => Math.max(.35, Math.min(.97, q / 100));
   function hear(z, key, c, q, n) { const t = Math.floor(n * mix(z + key)); return mix(z + key + '.' + c) < sure(q) ? t : (t + 1 + Math.floor((n - 1) * mix(z + key + '.' + c + 'x'))) % n; }   // one man's opinion
@@ -376,6 +376,12 @@
       if (out.length === 3) break; if (out.some(o => o.j === j || !fix && o.x === x || o.y === y)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y); if (!ro || fix && hits({ ...me, roster: ro }, set.mode) <= base) continue; const r2 = swapIn(t.roster, y, x); if (!r2) continue;
       const d = rateOf({ ...me, roster: ro }, set.mode) - have; if (d < -1.5 || d > (fix ? 3 : 2) || rateOf({ ...t, roster: r2 }, set.mode) - rateOf(t, set.mode) < -2) continue; out.push(fix ? { j, x, y, s: 1 } : { j, x, y });
     } return out;
+  }
+  /* Would team j send y to team i for x? Yes if x is about as good and doesn't wreck their lineup, or if he makes them better. If y would lift team i a lot, they know it, and they want more for him.
+     The screen runs the same check, so you see the answer before you ask: 1 = yes, 0 = no, -1 = they want more. Same as rtt.takes in setup.sql */
+  function takes(lg, i, j, x, y, set) {
+    const A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y), b = swapIn(B.roster, y, x); if (!a || !b) return 0; const up = (t, ro) => rateOf({ ...t, roster: ro }, set.mode) - rateOf(t, set.mode), v = up(B, b), o = P[x].ovr - P[y].ovr;
+    return !(o >= -1 ? v >= -2 : o >= -4 && v >= .3) ? 0 : up(A, a) <= LIFT ? 1 : -1;
   }
   const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
   const before = t => t.r0 || t.hot ? { ...t, roster: t.r0 || t.roster, fm: null, hot: null } : t;   // the team as it was in the first half
@@ -558,7 +564,7 @@
       else if (act === 'shop') { if (uid in tr.sh) throw Error('You only get one search'); const l = offers(lg, i, s.settings, true); tr.sh[uid] = l.length; tr.of = { ...tr.of, [uid]: [...tr.of[uid], ...l] }; }
       else if (act === 'ask') {
         const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y), b = swapIn(lg.pl[j].roster, y, x); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
-        tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (this.likes(j, i, y, x) < .3) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
+        tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (takes(lg, i, j, x, y, s.settings) < 1) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
       } else if (act === 'yes' || act === 'no') {
         const q = tr.ask.find(q => q.id === k && (q.t === uid || act === 'no' && q.f === uid)); if (!q) throw Error('That offer is gone'); tr.ask = tr.ask.filter(z => z !== q);
         if (act === 'no') { if (q.t === uid) this.log('nodeal', uid, q.y, q.f); } else if (!left(uid) || !left(q.f) || !this.swap(at(q.f), i, q.x, q.y)) throw Error('That deal is gone');
@@ -854,5 +860,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, takes, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
