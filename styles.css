@@ -310,3 +310,4 @@ body[data-floor]:not([data-view=home]):not([data-view=auth]):not([data-view=fina
 .floor.bn .spot[data-s=PF]{left:24%!important}.floor.bn .spot[data-s=C]{left:55%!important}
 .floor .spot[data-s=six]{left:calc(100% - 46px)!important}.spot[data-s=six].empty i{border-style:dotted;font-size:17px}
 @media(max-width:380px){.pips{gap:3px}}
+.rbk{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;background:#070d28;border-radius:12px;padding:12px 14px}.rbk .led{font-size:34px;min-width:112px}.rbk canvas{width:100%;height:34px}.rbt{background:none;box-shadow:none}.rbt td,.rbt th{text-align:right;padding:8px 4px}.rbt td:first-child{text-align:left;color:#cdd6f5}.rbt th{font:600 16px/1.1 BarlowC,sans-serif}

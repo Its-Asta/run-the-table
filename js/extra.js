@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, guardOf } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, guardOf, fitsSlot, place, benchOn, rateOf, playSeason, openRound, reached, rank } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -52,6 +52,7 @@
     const g = games(lg, k, col), n = g.length, most = needs(lg.po[k]) * 2 - 1, best = g.flatMap((x, j) => x.lines.filter(l => l.i === x.w).map(l => ({ l, j, v: value(l) + (j === most - 1 ? 14 : j === n - 1 ? 5 : 0) + (l.reb > 9 && l.ast > 9 && l.pts > 9 ? 12 : 0) }))).reduce((a, b) => b.v > a.v ? b : a), { l, j } = best, z = g[j], at = most > 1 ? ` in Game ${j + 1}` : '', nm = short(l.p.name);
     if (n === most && g[n - 1].sw - g[n - 1].sl < 4) return `${most > 1 ? `Game ${n}` : 'It'} finished ${g[n - 1].sw}-${g[n - 1].sl}. ${nm} had ${l.pts}${j === n - 1 ? '' : at}`;
     if (l.reb > 9 && l.ast > 9 && l.pts > 9) return `${nm} had a triple-double${at}: ${l.pts} points, ${l.reb} rebounds, ${l.ast} assists`;
+    const more = ['reb', 'ast', 'blk', 'stl'].map((x, q) => [l[x] / [10, 8, 3, 3][q], `${l[x]} ${['rebounds', 'assists', 'blocks', 'steals'][q]}`]).sort((a, b) => b[0] - a[0])[0]; if (z.lines.some(q => q.i === l.i && q.pts > l.pts) && more[0] >= 1) return `${nm} had ${l.pts} points and ${more[1]}${most > 1 ? `${at}, a ${z.sw}-${z.sl} win` : ''}`;   // the best game isn't always the most points
     return `${nm} ${l.pts >= (col ? 32 : 40) ? 'dropped' : 'led the way with'} ${l.pts}${most > 1 ? `${at}, a ${z.sw}-${z.sl} win` : ''}`;
   }
 
@@ -89,7 +90,7 @@
         if (!top) return; const d = top.v - ds.s * sg; if (d > 0 && (!miss || d > miss.d)) miss = { d, a: top.a, q, r: k.r, ro: top.ro }; if (d < 0 && (!hit || d < hit.d)) hit = { d, a: top.a, q, r: k.r, ro: top.ro }; });
       const say = x => { const n = Math.round(Math.abs(wins({ ...dp, roster: x.ro }) - dBase)); return n ? `about ${plural(n, set.tank ? 'loss' : 'more win').replace('losss', 'losses')}${cup ? ' over a full season' : ''}` : 'a slightly better rating'; };
       if (hit && hit.d < -.8) good.push({ v: Math.min(5, -hit.d), t: `Taking ${short(hit.q.name)} in round ${hit.r}`, d: `Your best pick. Next best was ${hit.a.name}, and ${short(hit.q.name)} was worth ${say(hit)}.` });
-      if (miss && miss.d > .4) tips.push({ t: `Take ${short(miss.a.name)} over ${short(miss.q.name)}`, d: `He was there in round ${miss.r}, and he'd have been worth ${say(miss)}.` }); else if (p.picks.every(k => !k.auto)) good.push({ v: 1.5, t: 'The draft', d: 'You took the right player every round.' });
+      if (miss && miss.d > .4) tips.push({ old: miss.q.id, neu: miss.a.id, t: `Take ${short(miss.a.name)} over ${short(miss.q.name)}`, d: `He was there in round ${miss.r}, and he'd have been worth ${say(miss)}.` }); else if (p.picks.every(k => !k.auto)) good.push({ v: 1.5, t: 'The draft', d: 'You took the right player every round.' });
     }
     if (p.sys != null && !s.daily) {
       const alt = SYSTEMS.map((x, k) => [rate({ ...p, sys: k }).s * sg, k]).sort((a, b) => b[0] - a[0])[0], d = alt[0] - st.s * sg; if (alt[1] !== p.sys && d >= 1.5) tips.push({ t: `Run ${SYSTEMS[alt[1]].n} with this five`, d: `Same players, same coach, and your rating goes ${set.tank ? 'down' : 'up'} by ${f1(d)}.` });
@@ -101,5 +102,33 @@
     return { head, sum, good: good.slice(0, 5), bad: bad.slice(0, 5), tips };
   }
   function moveName(lg, o, v) { return v === 1 ? `Doubling ${short(five(teamAt(lg, o)).sort((a, b) => b.pts - a.pts || a.id - b.id)[0].name)}` : v === 2 ? 'Slowing it down' : v === 3 ? 'Pushing the pace' : v > 9 ? `Switching to ${SYSTEMS[v - 10].n}` : 'Playing it straight'; }   // o = the team it was used on
-  window.Extra = { ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
+  /* ---------- run it back ----------
+     The same league again with one pick changed. If somebody else ended up with the man you take, they get yours instead. There are no trades, and nobody
+     makes calls in the playoffs, so it's only about the players. Nothing here is saved or counted. */
+  const rbOn = (s, id) => s.phase === 'done' && !s.dyn && !s.daily && !s.beat && !s.results.th && !!s.players.find(p => p.id === id)?.picks?.some(k => !k.stolen);
+  const rbHas = (t, person) => [...SLOTS.filter(x => P[t.roster[x]]?.person === person), ...(t.six && P[t.six].person === person ? ['six'] : [])][0];
+  function rbPut(t, at, id) { // team t with this man in place of whoever is at that spot, or null if he can't play there
+    if (at === 'six') return { ...t, six: id }; const rest = { ...t.roster }; delete rest[at]; const ro = fitsSlot(id, at) ? { ...rest, [at]: id } : seat(rest, id); return ro && { ...t, roster: ro };
+  }
+  function rbTeams(s, id, old, neu) { // every team as it was drafted, with the change made. Returns { all, i: mine, to: who got the other man } or null
+    const lg = s.results.lg, set = s.settings, all = (lg ? [...lg.pl, ...lg.ai] : s.players).map(before), i = all.findIndex(p => p.id === id); if (i < 0) return null; if (old == null) return { all, i, to: -1 };
+    const me = all[i], at = [...SLOTS, 'six'].find(x => (x === 'six' ? me.six : me.roster[x]) === old); if (!at) return null; const rest = { ...me, roster: { ...me.roster } }; if (at === 'six') rest.six = null; else delete rest.roster[at];
+    if (rbHas(rest, P[neu].person)) return null; const mine = rbPut(me, at, neu); if (!mine) return null; all[i] = mine;
+    const to = set.dupes ? -1 : all.findIndex((t, j) => j !== i && rbHas(t, P[neu].person)); if (to >= 0) { const t = rbPut(all[to], rbHas(all[to], P[neu].person), old); if (!t) return null; all[to] = t; } return { all, i, to };
+  }
+  function rbMen(s, id, old) { // who else was there when he spun that team? Nobody who was banned, gone already, or can't be fitted in
+    const p = s.players.find(p => p.id === id), k = p.picks.find(k => k.id === old), gone = new Set(s.bans || []); if (!s.settings.dupes) s.players.forEach(q => { if (q !== p) q.picks.forEach(z => { if (z.r <= k.r) gone.add(P[z.id].person); }); }); p.picks.forEach(z => { if (z.r < k.r) gone.add(P[z.id].person); });
+    return P[old].combo.ids.filter(x => x !== old && !gone.has(P[x].person) && rbTeams(s, id, old, x)).sort((a, b) => P[b].pts - P[a].pts);
+  }
+  function rbSim(s, T) { // one more season with these teams. Call the function it returns as often as you like
+    const lg = s.results.lg, set = s.settings, sh = coachShift(set), rate = T.all.map(t => rateOf(t, set.mode)), n = lg ? lg.pl.length : 0;
+    if (!lg) { const p = winP(rate[T.i], set.mode, sh); return () => { let g = ''; for (let k = 0; k < 82; k++) g += (set.luck === 'none' ? k < Math.round(82 * p) : Math.random() < p) ? 'W' : 'L'; if (set.luck !== 'real') g = [...g].sort(() => Math.random() - .5).join(''); const w = g.split('W').length - 1; return { g, w, l: 82 - w, top: s.results.rows.every(r => r.id === T.all[T.i].id || (set.tank ? r.w >= w : r.w <= w)) }; }; }
+    const base = { ...lg, pl: T.all.slice(0, n), ai: T.all.slice(n), s: rate, gs: null, th: null, tr: null }, e = rate.map(x => edge(x, set.mode, sh)), adv = new Map(), on = (a, b) => { const k = a * 16 + b; if (!adv.has(k)) adv.set(k, upper(base, T.all[a], T.all[b], set.mode)); return adv.get(k); };
+    return () => { const g = lg.cup ? { days: '', seeds: rate.map((_, k) => k).sort((a, b) => rate[b] - rate[a]) } : playSeason(e, set.luck, on), L = { ...base, ...g, po: [], z: Math.floor(Math.random() * 1e6) }; for (let r = 0; r < 3; r++) openRound(L, r, set); const w = lg.cup ? 0 : table(L.days).w[T.i]; return { L, w, l: 82 - w, r: reached(L, T.i), seed: L.seeds.indexOf(T.i) + 1 }; };
+  }
+  function rbOften(s, T, n = 150) { // what a team like this does on average
+    const f = rbSim(s, T); let w = 0, t = 0; for (let k = 0; k < n; k++) { const x = f(); w += x.w; t += x.r === 4 || x.top ? 1 : 0; } return { w: w / n, t: t / n };
+  }
+
+  window.Extra = { rbOn, rbTeams, rbMen, rbSim, rbOften, ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
 })();

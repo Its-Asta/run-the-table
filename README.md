@@ -263,6 +263,10 @@ It's part of a season, and it's also a game of its own from the home screen: a r
 
 Online, everyone shoots at the same time and sees the others' scores live. The shots happen on the phones, so the database takes their word for the score, as long as the numbers are possible. That's also why it pays little.
 
+## Run it back
+
+On the results screen, change one of your picks and watch that season again: the same league, the same coaches, one different player. You can choose anybody who was there when you spun that team. If another team ended up with him, they get your man instead. You also see the average of 150 seasons for both teams, so you know whether it was the pick or the luck. There are no trades in it and nobody makes calls in the playoffs. Nothing is saved, and it doesn't touch anybody's record. It isn't there in the daily and weekly challenges, "Beat my team" links or dynasty mode. The code is at the end of `js/extra.js`.
+
 ## Tournament
 
 Pick **Tournament** under Style. Everybody drafts, there's no season, and the people in the room go straight into a knockout. It works for 2 to 8 people and it's best with 4 or more. The best team on paper is the first seed. With fewer than 8 teams, the top seeds skip the first round, and they can predict the other series while they wait. Games work like the playoffs: a call before each one, assistants, live endings, last shots and blocks. The host picks best of 7, best of 3 or one game a round. The bracket shows where everyone stands. A tournament counts for belts and wins, but not for the average wins or the best season on your profile.
