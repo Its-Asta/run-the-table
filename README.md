@@ -297,6 +297,10 @@ A crew is a group of up to 20 people, on the Friends screen. You can be in 5. As
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
 
+## Reactions
+
+In online rooms the 💬 button opens six emojis and six ready-made lines, different ones for the draft, the games and the results. They're sent live and never saved. Every phone checks them against its own list, so nobody can send anything else, and there's a mute button. The live ending and the wait during the draft show a few of them right away.
+
 ## Highlights
 
 After a game the results screen lists its best moments: last shots that went in, big games, triple-doubles and the three-point contest. Each one has a picture to share or save. For a last shot you watched live, the picture shows how that ball really flew. The drawing code is in `js/card.js`.
