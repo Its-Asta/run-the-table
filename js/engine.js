@@ -106,7 +106,7 @@
     { 0: 'Slows it down and stops the running', 7: 'The whole defense loads up on the star' }, { 1: 'Pressure ruins the passes to open shooters', 4: 'Never lets the big men get set' }, { 1: 'Hunts the weakest defender every time', 3: 'One star breaks the pattern' }];
   const EDGE = .3228, PLAYOFFS = 1.2,   // the best players play more in the playoffs, so the better team's advantage grows by a fifth
     losesTo = sys => BEATS.map((b, i) => sys in b ? i : -1).filter(i => i >= 0);
-  const hits = (p, mode) => asks(p.roster, p.sys, mode).filter(a => a.ok).length;
+  const hits = (p, mode) => p.sys == null ? 0 : asks(p.roster, p.sys, mode).filter(a => a.ok).length;
   function matchup(a, b, mode) { // > 0 when a's system has the edge over b's. In log-odds, so it adds straight onto the difference between the two teams
     if (a.sys == null || b.sys == null) return 0; if (b.sys in BEATS[a.sys]) return EDGE * hits(a, mode) / 3; if (a.sys in BEATS[b.sys]) return -EDGE * hits(b, mode) / 3; return 0;
   }
