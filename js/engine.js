@@ -166,7 +166,7 @@
     return out;
   }
   const realText = (p, mode) => { const c = comboOf(mode, p.t, p.e); return `The real ${eraLabel(p.e)} ${c.short} were ${p.real > 0 ? 'better' : 'weaker'} than this five looks on paper${c.best ? `. Their best season was ${c.best} wins` : ''}`; };
-  const HOT = 1.5, formNotes = p => [...Object.entries(p?.fm || {}).map(([id, v]) => [v, v > 0 ? 'Caught fire' : 'Playing hurt', `${P[id].name} ${v > 0 ? 'got hot' : 'was hurt'} after the trade`]), ...(p?.hot ? [[HOT, 'Hot from three', `${P[p.hot].name} won the three-point contest`]] : []), ...(p?.mo?.v ? [[p.mo.v, 'Season moment', momentText(p)]] : [])];   // mo = what came out of the season moment. hot = your shooter, if he won the contest at the halfway point
+  const HOT = 1.5, OOP = -1.5, plays = (p, id) => !p.roster || Object.values(p.roster).includes(+id), formNotes = p => [...(p?.oop ? [[OOP, 'Out of position', `${P[p.oop].name} had to play somewhere he doesn't usually play`]] : []), ...Object.entries(p?.fm || {}).filter(([id]) => plays(p, id)).map(([id, v]) => [v, v > 0 ? 'Caught fire' : 'Playing hurt', `${P[id].name} ${v > 0 ? 'got hot' : 'was hurt'} after the trade`]), ...(p?.hot && plays(p, p.hot) ? [[HOT, 'Hot from three', `${P[p.hot].name} won the three-point contest`]] : []), ...(p?.mo?.v ? [[p.mo.v, 'Season moment', momentText(p)]] : [])];   // mo = what came out of the season moment. hot = your shooter, if he won the contest at the halfway point
   /* The sixth man: he plays behind the weakest starter at a position he can play. Worth 1 point if he's as good as that man, up to 2 if he's better, down to
      nothing if he's a lot worse, plus half a point if he brings something the five don't have. Same numbers as rtt.bench() in setup.sql. */
   const BENCHES = [['playmaking', 'ast'], ['rebounding', 'reb'], ['shot blocking', 'blk'], ['steals', 'stl']];
@@ -208,6 +208,7 @@
 
   const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
   const benchOn = x => !!(x.bench && !x.tank), roundsIn = x => benchOn(x) ? 6 : 5, have = p => count(p.roster) + (p.six ? 1 : 0);   // bench = a sixth round for a man who comes off the bench
+  const injOn = x => !!(benchOn(x) && x.inj && x.league && x.moves !== false);   // a starter can miss a playoff game. Only with a sixth man, because somebody has to step in
   const cupOn = x => !!(x.cup && x.league && !x.tank), tradeOn = x => !!(x.trade && x.league && !x.tank && !x.cup), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || tradeOn(x)));
   const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank), contestOn = x => !!(x.contest && x.league && !x.tank && !x.cup), momentsOn = x => !!(x.moments && x.league && !x.tank && !x.cup);
   /* four random coaches from one era */
@@ -316,15 +317,28 @@
     const t = Object.values(roster).map(i => P[i]).sort((a, b) => b.pts - a.pts || a.id - b.id), sh = t.slice(1).filter(p => p.shoot).length, gap = t[0].pts - t[1].pts;
     return { p: t[0], next: t[1], sh, v: r1(Math.min(4.5, gap * (col ? .45 : .35)) - [0, .5, 1.2, 2.4, 3.8][sh]) };
   }
-  function seriesOdds(lg, a, b, ma, mb, set, ga = 0, gb = 0) { // log-odds of team a winning one game against team b, before anyone's read on the night. ga and gb = who they put on the other team's star
-    const col = set.mode === 'col', sh = coachShift(set), side = (i, mv) => { const t = inLg(lg, i); return mv < 10 ? { t, s: lg.s[i] } : { t: { ...t, sys: mv - 10 }, s: +strength(Object.values(t.roster), set.mode, { ...t, sys: mv - 10 }).s.toFixed(2) - SWITCH }; }, A = side(a, ma), B = side(b, mb), pace = m => m === 2 ? SLOW : m === 3 ? PUSH : 1;
+  /* ---------- tonight's five ----------
+     Before a playoff game you can start your sixth man for anybody, just for that game. And if injuries are on, a starter can miss a game or two: then the
+     sixth man has to step in, even if it's not a position he plays (OOP). Who gets hurt comes from the season's own number, so every phone and the database agree.
+     A lineup is one number: 0 = the usual five, 1 to 5 = the sixth man in for the PG, SG and so on, 11 to 15 = the same because that man is hurt. Same as in setup.sql. */
+  const INJ = .07, LONG = .35;
+  function hurt(lg, i, r, g) { // the lineup number for team i in game g of round r if somebody's hurt, or 0
+    if (!lg.ij || !inLg(lg, i).six) return 0; const k = n => `${lg.z}.h${r}.${n}.${i}`, at = n => n >= 0 && mix(k(n)) < INJ, n = at(g - 1) && mix(k(g - 1) + 'l') < LONG ? g - 1 : at(g) ? g : -1; return n < 0 ? 0 : 11 + Math.floor(5 * mix(k(n) + 's'));
+  }
+  function stepIn(t, q) { // team t with lineup number q
+    if (!q || !t.six) return t; const at = SLOTS[q % 10 - 1], out = t.roster[at], ro = swapIn(t.roster, out, t.six); return { ...t, roster: ro || { ...t.roster, [at]: t.six }, six: q > 9 ? null : out, ...(ro ? {} : { oop: t.six }) };
+  }
+  const nightOf = (lg, m, side, row) => stepIn(inLg(lg, side ? m.b : m.a), row?.[7 + side] || 0);   // the five a team played in a game that's over. side = 0 for a, 1 for b
+  const canStart = (t, k) => !!t.six && !!swapIn(t.roster, t.roster[SLOTS[k]], t.six);   // can the sixth man take the place of the man at slot k?
+  function seriesOdds(lg, a, b, ma, mb, set, ga = 0, gb = 0, na = 0, nb = 0) { // log-odds of team a winning one game against team b, before anyone's read on the night. ga and gb = who they put on the other team's star, na and nb = their lineups tonight
+    const col = set.mode === 'col', sh = coachShift(set), side = (i, mv, q) => { const t = stepIn(inLg(lg, i), q); return mv < 10 ? { t, s: q ? rateOf(t, set.mode) : lg.s[i] } : { t: { ...t, sys: mv - 10 }, s: +strength(Object.values(t.roster), set.mode, { ...t, sys: mv - 10 }).s.toFixed(2) - SWITCH }; }, A = side(a, ma, na), B = side(b, mb, nb), pace = m => m === 2 ? SLOW : m === 3 ? PUSH : 1;
     if (ma === 1) B.s -= star(B.t.roster, col).v; if (mb === 1) A.s -= star(A.t.roster, col).v; B.s -= guardVal(A.t.roster, B.t.roster, ga, col); A.s -= guardVal(B.t.roster, A.t.roster, gb, col);
     return (edge(A.s, set.mode, sh) - edge(B.s, set.mode, sh) + upper(lg, A.t, B.t, set.mode)) * PLAYOFFS * pace(ma) * pace(mb);
   }
   const gameLean = (lg, i, j, r, g) => lean(lg.z, gameKey(r, g, i), advisers(inLg(lg, i), inLg(lg, j).sys), 4);   // what's going on with team j tonight, going by team i's coaches
-  function staffMove(lg, i, j, set, r, g, ride) { // the best move going by what a team's coaches say. ride = for people who let their staff run the series: they get exactly what the staff told them
+  function staffMove(lg, i, j, set, r, g, ride, ni = 0, nj = 0) { // the best move going by what a team's coaches say. ride = for people who let their staff run the series: they get exactly what the staff told them
     const w = staffOn(set) ? gameLean(lg, i, j, r, g) : []; let top = -1e9, out = 0;
-    for (const m of [0, 1, 2, 3]) { const v = ride && w.length ? w[m] : seriesOdds(lg, i, j, m, 0, set) - (m ? .05 : 0) + w.reduce((a, p, o) => a + p * gain(m, o), 0); if (v > top + 1e-9) { top = v; out = m; } } return out;
+    for (const m of [0, 1, 2, 3]) { const v = ride && w.length ? w[m] : seriesOdds(lg, i, j, m, 0, set, 0, 0, ni, nj) - (m ? .05 : 0) + w.reduce((a, p, o) => a + p * gain(m, o), 0); if (v > top + 1e-9) { top = v; out = m; } } return out;
   }
   const winsFor = set => ({ 1: 1, 3: 2 })[set.bo] || 4, FIRST = [0, 4, 6, 7], needs = m => m.n || 4, over = m => { const a = m.g.split('1').length - 1; return a >= needs(m) || m.g.length - a >= needs(m); },   // n = wins it takes, 4 unless it says so
     roundOf = (lg, r) => lg.po.slice(FIRST[r], FIRST[r + 1]);
@@ -339,18 +353,18 @@
      who hits half of them it changes nothing. People who let their staff run the series don't get either. Same numbers as in setup.sql. */
   const CLOSE = .28, TIMEOUT = .3, AUTO = .45, LIVE = 19200, SHOTCLOCK = 9000, BLOCK = .35, HANG = 900;   // AUTO = how often a player hits it when nobody shoots for him. BLOCK = how much harder the shot gets with a defender in the air (75% turns into about 60%), HANG = how long he stays up
   const big = m => { const a = m.g.split('1').length - 1, b = m.g.length - a; return m.n ? a === m.n - 1 && b === a : a === 3 || b === 3; };   // could somebody go home tonight? A short series only stops for the deciding game
-  function playGame(lg, r, set, mv, c) { // the next game in every series that's still going. mv = {team: move + 100 x who's on their star} for the people. x keeps both moves, what was going on with the other team, how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b), and who both teams put on the star (slot + 1, 0 = nobody moved)
+  function playGame(lg, r, set, mv, c) { // the next game in every series that's still going. mv = {team: move + 100 x who's on their star + 1000 x who the sixth man starts for} for the people. x keeps both moves, what was going on with the other team, how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b), who both teams put on the star (slot + 1, 0 = nobody moved), and both lineups
     const rd = staffOn(set), g = lg.pl.length; lg.po = lg.po.map((m, k) => {
       if (k < FIRST[r] || over(m)) return m; if (!m.x) return { ...m, g: wholeSeries(lg, m.a, m.b, set) };
-      const n = m.g.length, col = set.mode === 'col', grd = (i, j) => !lg.gd ? 0 : i in mv ? Math.floor(mv[i] / 100) : i < g && !lg.pl[i].bot || set.luck === 'none' || Math.random() < .5 ? bestGuard(inLg(lg, i).roster, inLg(lg, j).roster, col) : 0, call = (i, j) => i in mv ? mv[i] % 100 : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n) : 0;
-      const ma = call(m.a, m.b), mb = call(m.b, m.a), ga = grd(m.a, m.b), gb = grd(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set, ga, gb) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT;
-      const p = set.luck === 'none' ? +(x >= 0) : beat(x * (set.luck === 'low' ? 1.5 : 1), 0), u = Math.random(), w = u < p, row = [ma, mb, oa, ob, ...(clutchOn(set) ? [(c?.live(m.a) || c?.live(m.b) ? 1 : 0) + 2 * ta + 4 * tb] : lg.gd ? [0] : []), ...(lg.gd ? [ga, gb] : [])];
+      const n = m.g.length, col = set.mode === 'col', nt = i => hurt(lg, i, r, n) || (i in mv ? Math.floor(mv[i] / 1000) : 0), na = nt(m.a), nb = nt(m.b), five = i => stepIn(inLg(lg, i), i === m.a ? na : nb).roster, grd = (i, j) => !lg.gd ? 0 : i in mv ? Math.floor(mv[i] / 100) % 10 : i < g && !lg.pl[i].bot || set.luck === 'none' || Math.random() < .5 ? bestGuard(five(i), five(j), col) : 0, call = (i, j) => i in mv ? mv[i] % 100 : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n, false, ...(i === m.a ? [na, nb] : [nb, na])) : 0;
+      const ma = call(m.a, m.b), mb = call(m.b, m.a), ga = grd(m.a, m.b), gb = grd(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set, ga, gb, na, nb) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT;
+      const p = set.luck === 'none' ? +(x >= 0) : beat(x * (set.luck === 'low' ? 1.5 : 1), 0), u = Math.random(), w = u < p, row = [ma, mb, oa, ob, ...(clutchOn(set) ? [(c?.live(m.a) || c?.live(m.b) ? 1 : 0) + 2 * ta + 4 * tb] : lg.gd ? [0] : []), ...(lg.gd ? [ga, gb] : []), ...(lg.nt ? [na, nb] : [])];
       if (c && Math.abs(u - p) < CLOSE * Math.min(p, 1 - p)) { const A = c.own(m.a), B = c.own(m.b), who = A && B ? (w ? m.b : m.a) : A ? m.a : B ? m.b : -1; if (who >= 0 && c.can(who)) { c.pend.push([who, k]); return { ...m, x: [...m.x, row] }; } }   // two people playing each other: whoever is behind gets the shot
       return { ...m, g: m.g + (w ? '1' : '0'), x: [...m.x, row] };
     });
   }
   function shooter(lg, m, side, col, row = m.x.at(-1)) { // who takes the last shot for a team. If they doubled the star, he passes it to the next man
-    const st = star(inLg(lg, side ? m.b : m.a).roster, col); return row[side ? 0 : 1] === 1 ? st.next : st.p;
+    const st = star(nightOf(lg, m, side, row).roster, col); return row[side ? 0 : 1] === 1 ? st.next : st.p;
   }
   const touch = (p, col) => Math.max(0, Math.min(1, (p.pts - (col ? 12 : 16)) / (col ? 12 : 16))) * .6 + (p.shoot ? .4 : 0);   // how good a man is with the game on the line, 0 to 1. It decides how much a bad swipe is held against him
   /* predictions: people who are out pick who wins each series. The final counts 4, the semifinals 2 each, the first round 1 each */
@@ -441,7 +455,7 @@
     return !(o >= -1 ? v >= -2 : o >= -4 && v >= .3) ? 0 : up(A, a) <= LIFT ? 1 : -1;
   }
   const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
-  const before = t => t.r0 || t.hot ? { ...t, roster: t.r0 || t.roster, fm: null, hot: null } : t;   // the team as it was in the first half
+  const before = t => t.r0 || t.hot ? { ...t, roster: t.r0 || t.roster, ...(t.six0 ? { six: t.six0 } : {}), fm: null, hot: null } : t;   // the team as it was in the first half
   function table(days, upto = days.length / 2) { // wins, losses and head-to-heads after so many days
     const w = Array(TEAMS).fill(0), vs = Array.from({ length: TEAMS }, () => Array(TEAMS).fill(0));
     for (let d = 0; d < upto; d++) { const x = parseInt(days.substr(d * 2, 2), 16); for (let k = 0; k < 8; k++) { const m = match(d, k), a = x >> k & 1 ? m[0] : m[1], b = x >> k & 1 ? m[1] : m[0]; w[a]++; vs[a][b]++; } }
@@ -473,7 +487,7 @@
     log(k, uid, a, b) { this.s.log = [...this.s.log.slice(-19), { n: (this.s.log.at(-1)?.n || 0) + 1, k, u: uid, a, b }]; }
     async start() {
       const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
-      s.players.forEach(p => Object.assign(p, { roster: {}, six: null, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
+      s.players.forEach(p => Object.assign(p, { roster: {}, six: null, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, six0: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
       this.next('start'); this.emit();
     }
     next(after) { // ban, then system, then coach, then two assistants, then the draft
@@ -587,12 +601,12 @@
       if (cupOn(this.s.settings)) return this.openCup();
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => [...Object.values(p.roster), ...(p.six ? [p.six] : [])].map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
-      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
+      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 1 } : {}), av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
     }
     openCup() { // a tournament: no season and no other teams. The best team is the first seed
       const s = this.s, set = s.settings, pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) })), rate = pl.map(p => rateOf(p, set.mode)), at = this.now() + 900;
-      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, gd: 1, po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
+      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 1 } : {}), po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
     }
     stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
     stretch(d0, d1, at) { // plays the games from day d0 to d1, which start showing at that time. Returns when they're over on screen
@@ -600,7 +614,7 @@
     }
     halfway(end) { // the trade deadline, the three-point contest, or straight to the playoffs. end = when the games are over on screen
       const s = this.s, set = s.settings; if (s.results.lg.days.length === DAYS * 2) return this.playoffs(end + TIME.gap); const open = end + 700; if (!tradeOn(set)) return this.contest(open);
-      const of = {}; s.results.lg.pl.forEach((p, i) => { of[p.id] = offers(s.results.lg, i, set, false, Object.values(of).flat().map(o => o.y)); }); s.phase = 'trade'; s.tr = { at: open, of, ask: [], done: {}, n: {}, sh: {}, k: 0, open: 1 }; s.deadline = this.trDl(open); this.plans = {};
+      const of = {}; s.results.lg.pl.forEach((p, i) => { of[p.id] = offers(s.results.lg, i, set, false, Object.values(of).flat().map(o => o.y)); }); s.phase = 'trade'; s.tr = { at: open, of, ask: [], done: {}, n: {}, sh: {}, k: 0, open: 1, ...(benchOn(set) ? { sb: 1 } : {}) }; s.deadline = this.trDl(open); this.plans = {};
     }
     msDl(at) { return this.s.settings.timer ? at + TIME.moment : null; }
     async moment(o, uid = this.me) { // o = 0 for the safe choice, 1 for the gamble
@@ -613,13 +627,15 @@
     }
     odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); const lg = this.s.results.lg; return (a, b) => beat(e[a] - e[b] + upper(lg, all[a], all[b], set.mode), 0); }
     trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
-    /* trade deadline: who = the other person, k = which offer or question, x = the man you send, y = the man you get. shop = one search for players who fix what the system is missing */
+    /* trade deadline: who = the other person, k = which offer or question, x = the man you send, y = the man you get. shop = one search for players who fix what the system is missing, six = the sixth man starts for x from now on */
     async trade(act, { k, who, x, y } = {}, uid = this.me) {
       const s = this.s; if (s.phase !== 'trade') return; const tr = s.tr = { ...s.tr, ask: [...s.tr.ask], done: { ...s.tr.done }, n: { ...s.tr.n }, sh: { ...s.tr.sh } }, lg = s.results.lg, at = id => lg.pl.findIndex(p => p.id === id), i = at(uid), left = id => SWAPS - (tr.n[id] || 0);
       if (act === 'done') tr.done[uid] = 1;
       else if (act === 'deal') { const o = tr.of[uid]?.[k]; if (!o) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!this.swap(i, o.j, o.x, o.y)) throw Error('That deal is gone'); }
       else if (act === 'shop') { if (uid in tr.sh) throw Error('You only get one search'); const l = offers(lg, i, s.settings, true, Object.values(tr.of).flat().map(o => o.y).filter(z => tr.of[uid].some(o => o.y === z) || keptFor(tr, uid, z) != null)); tr.sh[uid] = l.length; tr.of = { ...tr.of, [uid]: [...tr.of[uid], ...l] }; }
-      else if (act === 'ai') { // a trade with one of the other teams in the league: k = the team
+      else if (act === 'six') { // not a trade, so it doesn't use one up
+        const t = lg.pl[i], ro = t.six && swapIn(t.roster, x, t.six); if (!ro) throw Error('He can\'t play there'); const q = { r0: t.r0 || t.roster, six0: t.six0 || t.six, roster: ro, six: x }, p = this.p(uid); s.results.lg = { ...lg, pl: lg.pl.map((z, h) => h === i ? { ...z, ...q } : z) }; if (p) Object.assign(p, q); tr.ask = tr.ask.filter(a => a.x !== x && a.y !== x);
+      } else if (act === 'ai') { // a trade with one of the other teams in the league: k = the team
         if (!(k >= lg.pl.length && k < TEAMS)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (keptFor(tr, uid, y) != null) throw Error('Somebody else has an offer for him'); if (takes(lg, i, k, x, y, s.settings) < 1) throw Error('They said no'); if (!this.swap(i, k, x, y)) throw Error('That deal is gone');
       } else if (act === 'ask') {
         const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y, lg.pl[i].six), b = swapIn(lg.pl[j].roster, y, x, lg.pl[j].six); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
@@ -657,8 +673,8 @@
     }
     secondHalf(wait = 0) { // find out who was hurt and who gets hot, then play the other 41 games
       const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, at = this.now() + 900 + wait, win = lg.th?.w;
-      if (lg.tr || win) {
-        lg.s0 = lg.s; const full = (t, i) => { if (!t.r0) return t; const fm = {}, old = Object.values(t.r0); if (staffOn(set)) for (const id of Object.values(t.roster)) { if (old.includes(id)) continue; const d = lg.tr.findLast(d => d.i === i && d.y === id || d.j === i && d.x === id), f = FORM[draw(manLean(lg, i, d.i === i ? d.j : d.i, id))]; if (f) fm[id] = f; } return { ...t, fm }; };
+      if (lg.tr || win || lg.pl.some(t => t.six0)) {
+        lg.s0 = lg.s; const full = (t, i) => { if (!t.r0) return t; const fm = {}, old = Object.values(t.r0); if (staffOn(set)) for (const id of Object.values(t.roster)) { if (old.includes(id) || id === t.six0) continue; const d = lg.tr.findLast(d => d.i === i && d.y === id || d.j === i && d.x === id), f = FORM[draw(manLean(lg, i, d.i === i ? d.j : d.i, id))]; if (f) fm[id] = f; } return { ...t, fm }; };
         lg.pl = lg.pl.map((t, i) => { const q = full(t, i), p = this.p(t.id); if (p && q.fm) p.fm = q.fm; return q; }); lg.ai = lg.ai.map((t, k) => full(t, lg.pl.length + k));
         if (win) { const hot = lg.th.man[win], p = this.p(win); lg.pl = lg.pl.map(t => t.id === win ? { ...t, hot } : t); if (p) p.hot = hot; } lg.s = [...lg.pl, ...lg.ai].map((t, i) => t.r0 || t.hot ? rateOf(t, set.mode) : lg.s[i]);
       }
@@ -680,8 +696,8 @@
     owes(id) { const s = this.s; return s.phase === 'po' && !s.po.st && (!(id in s.po.mv) && !s.po.ride[id] && this.alive().includes(id) || this.guesses(id)); }
     waits() { return this.s.players.some(p => this.owes(p.id)); }
     poDl(at) { const s = this.s, t = s.settings.timer; return !this.waits() ? at + TIME.call : t ? at + Math.max(s.settings.bo === 3 ? 20 : 30, t) * 1000 : null; }   // when nobody has a decision to make, the games play themselves
-    async move(mv, ride, uid = this.me) { // mv = the move, plus 100 for the PG on their star, 200 for the SG and so on. ride = let the staff call the rest of the series. mv = null with ride false takes the job back
-      const s = this.s; if (s.phase !== 'po' || s.po.st || !this.alive().includes(uid) || uid in s.po.mv) return; const base = mv % 100; if (mv != null && (![0, 1, 2, 3].includes(base) && !(base >= 10 && base < 18 && this.p(uid).sys != null) || mv >= 600 || mv > 99 && !s.results.lg.gd)) throw Error('Pick one of the moves');
+    async move(mv, ride, uid = this.me) { // mv = the move, plus 100 for the PG on their star, 200 for the SG and so on, plus 1000 to start the sixth man for the PG, 2000 for the SG and so on. ride = let the staff call the rest of the series. mv = null with ride false takes the job back
+      const s = this.s; if (s.phase !== 'po' || s.po.st || !this.alive().includes(uid) || uid in s.po.mv) return; const lg = s.results.lg, base = mv % 100, gd = Math.floor(mv / 100) % 10, sb = Math.floor(mv / 1000), i = lg.pl.findIndex(p => p.id === uid); if (mv != null && (![0, 1, 2, 3].includes(base) && !(base >= 10 && base < 18 && this.p(uid).sys != null) || gd > 5 || gd && !lg.gd || sb && (sb > 5 || !lg.nt || !canStart(lg.pl[i], sb - 1)))) throw Error('Pick one of the moves');
       const po = s.po = { ...s.po, mv: { ...s.po.mv }, ride: { ...s.po.ride } }; if (ride) po.ride[uid] = 1; else delete po.ride[uid]; if (mv != null) po.mv[uid] = mv; if (this.waits()) { s.deadline ||= this.poDl(this.now()); } else if (ride && mv == null) s.deadline = this.now() + 300; else this.playNext(); this.emit();
     }
     async guess(picks, uid = this.me) { // one winner per series of this round, in order. [] = skip this round, null = no more predictions
@@ -929,5 +945,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

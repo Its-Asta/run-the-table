@@ -108,6 +108,7 @@ create or replace function rtt.contest_on(x jsonb) returns boolean language sql 
 create or replace function rtt.moments_on(x jsonb) returns boolean language sql immutable as $$ select coalesce((x->>'moments')::boolean,false) and coalesce((x->>'league')::boolean,false) and not coalesce((x->>'tank')::boolean,false) and not coalesce((x->>'cup')::boolean,false) $$;
 -- The sixth man: a bench round. 'six' is kept next to the roster, and he can be anybody. have = players picked, bench or not
 create or replace function rtt.bench_on(x jsonb) returns boolean language sql immutable as $$ select coalesce((x->>'bench')::boolean,false) and not coalesce((x->>'tank')::boolean,false) $$;
+create or replace function rtt.inj_on(x jsonb) returns boolean language sql immutable as $$ select rtt.bench_on(x) and coalesce((x->>'inj')::boolean,false) and coalesce((x->>'league')::boolean,false) and coalesce((x->>'moves')::boolean,true) $$;   -- a starter can miss a playoff game
 create or replace function rtt.rounds(x jsonb) returns int language sql immutable as $$ select case when rtt.bench_on(x) then 6 else 5 end $$;
 create or replace function rtt.have(p jsonb) returns int language sql immutable as $$ select rtt.cnt(p->'roster')+case when p->>'six' is null then 0 else 1 end $$;
 create or replace function rtt.wins_needed(x jsonb) returns int language sql immutable as $$ select case (x->>'bo')::int when 1 then 1 when 3 then 2 else 4 end $$;   -- one game, best of 3 or best of 7
@@ -287,7 +288,7 @@ begin
 end $$;
 create or replace function rtt.rate(p jsonb, m text) returns numeric language sql stable as $$
   select rtt.strength(rtt.ids(p->'roster'),m,(p->>'sys')::int)+rtt.plan(rtt.ids(p->'roster'),p)+coalesce((p->>'real')::numeric,0)
-    +coalesce((select sum(value::numeric) from jsonb_each_text(case when jsonb_typeof(p->'fm')='object' then p->'fm' end)),0)+case when p ? 'hot' then 1.5 else 0 end+coalesce((p->'mo'->>'v')::numeric,0)+rtt.bench(p,m) $$;   -- fm = how the players you traded for turned out, hot = he won the three-point contest, mo = the season moment
+    +coalesce((select sum(value::numeric) from jsonb_each_text(case when jsonb_typeof(p->'fm')='object' then p->'fm' end) where key::int=any(rtt.ids(p->'roster'))),0)+case when (p->>'hot')::int=any(rtt.ids(p->'roster')) then 1.5 else 0 end-case when p->>'oop' is null then 0 else 1.5 end+coalesce((p->'mo'->>'v')::numeric,0)+rtt.bench(p,m) $$;   -- fm = how the players you traded for turned out, hot = he won the three-point contest, mo = the season moment, oop = the sixth man had to play out of position
 -- Matchups: every system beats two others and loses to two. The edge grows with how many of its own three demands a team hits. Same list as BEATS in js/engine.js
 create or replace function rtt.beats(a int, b int) returns boolean language sql immutable as $$ select (a*10+b) in (3,6,14,15,26,27,32,35,40,42,50,57,61,64,71,73) $$;
 create or replace function rtt.edge(sa int, ha int, sb int, hb int) returns float language sql immutable as $$
@@ -365,7 +366,7 @@ begin
   if length(st->'results'->'lg'->>'days')=164 then return rtt.playoffs(st,opens+700); end if; if not rtt.trade_on(x) then return rtt.contest(st,opens); end if;
   for i in 0..jsonb_array_length(st->'players')-1 loop q:=rtt.offers(st,(select k::int-1 from jsonb_array_elements(st->'results'->'lg'->'pl') with ordinality z(p,k) where p->>'id'=st->'players'->i->>'id'),false,kept);
     o:=o||jsonb_build_object(st->'players'->i->>'id',q); kept:=kept||array(select (e->>'y')::int from jsonb_array_elements(q) e); end loop;
-  return st||jsonb_build_object('phase','trade','tr',jsonb_build_object('at',opens,'of',o,'ask','[]'::jsonb,'done','{}'::jsonb,'n','{}'::jsonb,'sh','{}'::jsonb,'k',0,'open',1),'deadline',case when (x->>'timer')::int>0 then to_jsonb(opens+90000) else 'null'::jsonb end);
+  return st||jsonb_build_object('phase','trade','tr',jsonb_build_object('at',opens,'of',o,'ask','[]'::jsonb,'done','{}'::jsonb,'n','{}'::jsonb,'sh','{}'::jsonb,'k',0,'open',1)||case when rtt.bench_on(x) then '{"sb":1}'::jsonb else '{}'::jsonb end,'deadline',case when (x->>'timer')::int>0 then to_jsonb(opens+90000) else 'null'::jsonb end);
 end $$;
 -- ---------- season moments: one choice after 20 games. The numbers and the tests are explained in js/engine.js. Which one: 0 star, 1 shooters, 2 press, 3 size, 4 playmaker, 5 rebounds, 6 points, 7 defense
 create or replace function rtt.moment_id(lg jsonb, i int) returns int language plpgsql immutable as $$ begin return floor(rtt.mix((lg->>'z')||'.m'||i)*8)::int; end $$;
@@ -389,7 +390,7 @@ declare x jsonb:=st->'settings'; m text:=x->>'mode'; dupes boolean:=(x->>'dupes'
 begin
   if rtt.cup_on(x) then
     select jsonb_agg(round(rtt.rate(q,m),2) order by nr),jsonb_agg(jsonb_build_object('id',q->'id','name',q->'name','tn',q->'tn','tc',q->'tc','roster',q->'roster','six',q->'six','sys',q->'sys','coach',q->'coach','staff',q->'staff') order by nr) into s,snap from jsonb_array_elements(st->'players') with ordinality y(q,nr);
-    return rtt.playoffs(st||jsonb_build_object('results',jsonb_build_object('at',rtt.ms()+1200,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai','[]'::jsonb,'pl',snap,'mx',2,'gd',1,'cup',1))),rtt.ms()+1200); end if;
+    return rtt.playoffs(st||jsonb_build_object('results',jsonb_build_object('at',rtt.ms()+1200,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai','[]'::jsonb,'pl',snap,'mx',2,'gd',1,'cup',1)||case when rtt.bench_on(x) then '{"nt":1}'::jsonb else '{}'::jsonb end||case when rtt.inj_on(x) then '{"ij":1}'::jsonb else '{}'::jsonb end)),rtt.ms()+1200); end if;
   if not dupes then taken:=array(select o.person from jsonb_array_elements(st->'players') pl, jsonb_each_text((pl->'roster')||case when pl->>'six' is null then '{}'::jsonb else jsonb_build_object('six',pl->'six') end) r join rtt.pool o on o.id=r.value::int); end if;
   for c in select r.* from rtt.combos r, generate_series(1,2) pass where mode=m and era<>'LEG' order by pass, (cardinality(er)=0 or era=any(er)) desc, random() loop
     exit when n+jsonb_array_length(ai)=16; ro:=rtt.squad(m,c.team,c.era,taken); continue when ro is null;
@@ -398,7 +399,7 @@ begin
     if not dupes then taken:=taken||array(select person from rtt.pool where id=any(rtt.ids(ro)||six)); if co>0 then hired:=hired||co; end if; end if; ai:=ai||jsonb_build_array(t); end loop;
   select jsonb_agg(round(rtt.rate(q,m),2) order by nr) into s from jsonb_array_elements((st->'players')||ai) with ordinality y(q,nr);
   select jsonb_agg(jsonb_build_object('id',who->'id','name',who->'name','tn',who->'tn','tc',who->'tc','roster',who->'roster','six',who->'six','sys',who->'sys','coach',who->'coach','staff',who->'staff') order by nr) into snap from jsonb_array_elements(st->'players') with ordinality y(who,nr);
-  st:=st||jsonb_build_object('deadline',null,'results',jsonb_build_object('at',rtt.ms()+1500,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai',ai,'pl',snap,'mx',2,'gd',1,'av',rtt.look_avg((st->'players')||ai))));
+  st:=st||jsonb_build_object('deadline',null,'results',jsonb_build_object('at',rtt.ms()+1500,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai',ai,'pl',snap,'mx',2,'gd',1,'av',rtt.look_avg((st->'players')||ai))||case when rtt.bench_on(x) then '{"nt":1}'::jsonb else '{}'::jsonb end||case when rtt.inj_on(x) then '{"ij":1}'::jsonb else '{}'::jsonb end));
   if not rtt.moments_on(x) then return rtt.halfway(rtt.stretch(st,0,rtt.stop(x),rtt.ms()+1500)); end if;
   st:=rtt.stretch(st,0,20,rtt.ms()+1500); opens:=rtt.seg_end(st)+400;
   return st||jsonb_build_object('phase','moment','ms',jsonb_build_object('at',opens,'ok','{}'::jsonb),'deadline',case when (x->>'timer')::int>0 then to_jsonb(opens+20000) else 'null'::jsonb end);
@@ -451,10 +452,10 @@ end $$;
 create or replace function rtt.second_half(st jsonb, wait int default 0) returns jsonb language plpgsql volatile as $$   -- find out who was hurt and who gets hot, then play the other 41 games
 declare lg jsonb:=st->'results'->'lg'; m text:=st->'settings'->>'mode'; n int:=jsonb_array_length(lg->'pl'); i int; t jsonb; fm jsonb; pid int; fr int; f numeric; s jsonb; p int; path text[]; t0 bigint:=rtt.ms()+900+wait; hot boolean;
 begin
-  if lg ? 'tr' or lg->'th'->>'w' is not null then
+  if lg ? 'tr' or lg->'th'->>'w' is not null or exists(select 1 from jsonb_array_elements(lg->'pl') q where q->>'six0' is not null) then
     s:=lg->'s'; lg:=lg||jsonb_build_object('s0',s);
     for i in 0..15 loop t:=rtt.team(lg,i); hot:=i<n and coalesce(t->>'id'=lg->'th'->>'w',false); continue when not t ? 'r0' and not hot; fm:='{}';
-      if t ? 'r0' and rtt.staff_on(st->'settings') then for pid in select unnest(rtt.ids(t->'roster')) except select unnest(rtt.ids(t->'r0')) loop
+      if t ? 'r0' and rtt.staff_on(st->'settings') then for pid in select unnest(rtt.ids(t->'roster')) except select unnest(rtt.ids(t->'r0')||(t->>'six0')::int) loop
         select case when (d->>'i')::int=i then (d->>'j')::int else (d->>'i')::int end into fr from jsonb_array_elements(lg->'tr') with ordinality z(d,o) where ((d->>'i')::int=i and (d->>'y')::int=pid) or ((d->>'j')::int=i and (d->>'x')::int=pid) order by o desc limit 1;
         f:=(array[-3,0,1.5])[1+rtt.draw(rtt.lean((lg->>'z')||'.p'||pid||'.'||i,t,(rtt.team(lg,fr)->>'sys')::int,3))]; if f<>0 then fm:=fm||jsonb_build_object(pid::text,f); end if; end loop; end if;
       if t ? 'r0' then t:=t||jsonb_build_object('fm',fm); end if; if hot then t:=t||jsonb_build_object('hot',lg->'th'->'man'->(t->>'id')); end if; path:=case when i<n then array['pl',i::text] else array['ai',(i-n)::text] end; lg:=jsonb_set(lg,path,t); s:=jsonb_set(s,array[i::text],to_jsonb(round(rtt.rate(t,m),2)));
@@ -547,6 +548,20 @@ create or replace function rtt.gain(m int, o int) returns float language sql imm
 
 -- ---------- playoffs ----------
 create or replace function rtt.team(lg jsonb, i int) returns jsonb language sql immutable as $$ select case when i<jsonb_array_length(lg->'pl') then lg->'pl'->i else lg->'ai'->(i-jsonb_array_length(lg->'pl')) end $$;
+-- Tonight's five. A lineup is one number: 0 = the usual five, 1 to 5 = the sixth man in for the PG, SG and so on, 11 to 15 = the same because that man is hurt. Same as hurt() and stepIn() in js/engine.js
+create or replace function rtt.hurt(lg jsonb, i int, r int, g int) returns int language plpgsql immutable as $$   -- the lineup number for team i in game g of round r if somebody's hurt, or 0
+declare k text:=(lg->>'z')||'.h'||r||'.'; n int;
+begin
+  if not lg ? 'ij' or rtt.team(lg,i)->>'six' is null then return 0; end if;
+  if g>0 and rtt.mix(k||(g-1)||'.'||i)<0.07 and rtt.mix(k||(g-1)||'.'||i||'l')<0.35 then n:=g-1; elsif rtt.mix(k||g||'.'||i)<0.07 then n:=g; else return 0; end if;
+  return 11+floor(5*rtt.mix(k||n||'.'||i||'s'))::int;
+end $$;
+create or replace function rtt.step_in(t jsonb, q int) returns jsonb language plpgsql stable as $$   -- team t with lineup number q
+declare sl text; ro jsonb; o int;
+begin
+  if coalesce(q,0)=0 or t->>'six' is null then return t; end if; sl:=(rtt.slots())[q%10]; o:=(t->'roster'->>sl)::int; ro:=rtt.swap_in(t->'roster',o,(t->>'six')::int,null);
+  return t||jsonb_build_object('roster',coalesce(ro,(t->'roster')||jsonb_build_object(sl,t->'six')),'six',case when q>9 then null else o end)||case when ro is null then jsonb_build_object('oop',t->'six') else '{}'::jsonb end;
+end $$;
 -- Who plays who in round 0, 1 or 2, better seed first: a flat list, two numbers per series. Same as pairs() in js/engine.js
 -- A tournament with fewer than 8 teams has gaps (-1), and whoever is drawn against one goes straight through
 create or replace function rtt.po_pairs(lg jsonb, r int) returns int[] language plpgsql immutable as $$
@@ -592,11 +607,12 @@ begin
 end $$;
 create or replace function rtt.guard(us jsonb, them jsonb, k int, m text) returns numeric language sql stable as $$ select case when coalesce(k,0)=0 then 0 else (rtt.guards(us,them,m))[k] end $$;
 create or replace function rtt.best_guard(us jsonb, them jsonb, m text) returns int language sql stable as $$ select coalesce((select k::int from unnest(rtt.guards(us,them,m)) with ordinality u(v,k) where v>0.05 order by v desc,k limit 1),0) $$;
-drop function if exists rtt.series_odds(jsonb,int,int,int,int);
+drop function if exists rtt.series_odds(jsonb,int,int,int,int); drop function if exists rtt.series_odds(jsonb,int,int,int,int,int,int); drop function if exists rtt.staff_move(jsonb,int,int,int,int,boolean);
 -- Log-odds of team a winning one playoff game, before anyone's read on the night. Moves: 0 straight, 1 double their star, 2 slow it down, 3 push the pace, 10+n switch to system n. Same as seriesOdds() in js/engine.js
-create or replace function rtt.series_odds(st jsonb, a int, b int, ma int, mb int, ga int default 0, gb int default 0) returns float language plpgsql stable as $$
+create or replace function rtt.series_odds(st jsonb, a int, b int, ma int, mb int, ga int default 0, gb int default 0, na int default 0, nb int default 0) returns float language plpgsql stable as $$
 declare lg jsonb:=st->'results'->'lg'; m text:=st->'settings'->>'mode'; sh numeric:=rtt.shift(st->'settings'); ta jsonb:=rtt.team(lg,a); tb jsonb:=rtt.team(lg,b); ra numeric:=(lg->'s'->>a)::numeric; rb numeric:=(lg->'s'->>b)::numeric; pa float; pb float;
 begin
+  if na>0 then ta:=rtt.step_in(ta,na); ra:=round(rtt.rate(ta,m),2); end if; if nb>0 then tb:=rtt.step_in(tb,nb); rb:=round(rtt.rate(tb,m),2); end if;   -- na and nb = their lineups tonight
   if ma>=10 then ta:=ta||jsonb_build_object('sys',ma-10); ra:=round(rtt.rate(ta,m),2)-1.5; end if; if mb>=10 then tb:=tb||jsonb_build_object('sys',mb-10); rb:=round(rtt.rate(tb,m),2)-1.5; end if;
   if ma=1 then rb:=rb-rtt.star(tb->'roster',m); end if; if mb=1 then ra:=ra-rtt.star(ta->'roster',m); end if;
   rb:=rb-rtt.guard(ta->'roster',tb->'roster',ga,m); ra:=ra-rtt.guard(tb->'roster',ta->'roster',gb,m);   -- ga and gb = who they put on the other team's star
@@ -606,11 +622,11 @@ begin
 end $$;
 create or replace function rtt.game_lean(st jsonb, i int, j int, r int, g int) returns float[] language sql stable as $$
   select rtt.lean((lg->>'z')||'.g'||r||'.'||g||'.'||i,rtt.team(lg,i),(rtt.team(lg,j)->>'sys')::int,4) from (select st->'results'->'lg' lg) q $$;
-create or replace function rtt.staff_move(st jsonb, i int, j int, r int, g int, ride boolean default false) returns int language plpgsql stable as $$   -- the best move going by what a team's coaches say. ride = for people: exactly what the staff told them
+create or replace function rtt.staff_move(st jsonb, i int, j int, r int, g int, ride boolean default false, ni int default 0, nj int default 0) returns int language plpgsql stable as $$   -- the best move going by what a team's coaches say. ride = for people: exactly what the staff told them
 declare w float[]; m int; o int; v float; top float:=-1e9; best int:=0;
 begin
   if rtt.staff_on(st->'settings') then w:=rtt.game_lean(st,i,j,r,g); end if;
-  for m in 0..3 loop if ride and w is not null then v:=w[m+1]; else v:=rtt.series_odds(st,i,j,m,0)-case when m=0 then 0 else 0.05 end; if w is not null then for o in 0..3 loop v:=v+w[o+1]*rtt.gain(m,o); end loop; end if; end if; if v>top+1e-9 then top:=v; best:=m; end if; end loop;
+  for m in 0..3 loop if ride and w is not null then v:=w[m+1]; else v:=rtt.series_odds(st,i,j,m,0,0,0,ni,nj)-case when m=0 then 0 else 0.05 end; if w is not null then for o in 0..3 loop v:=v+w[o+1]*rtt.gain(m,o); end loop; end if; end if; if v>top+1e-9 then top:=v; best:=m; end if; end loop;
   return best;
 end $$;
 create or replace function rtt.whole_series(st jsonb, a int, b int) returns text language sql volatile as $$ select rtt.series(1/(1+exp(-rtt.series_odds(st,a,b,0,0))),coalesce(st->'settings'->>'luck','real'),rtt.wins_needed(st->'settings')) $$;
@@ -621,24 +637,25 @@ begin
     po:=po||jsonb_build_array(case when b<0 then jsonb_build_object('a',a,'b',b,'g','1','n',1,'bye',1) when live and (rtt.human(st,a) or rtt.human(st,b)) then jsonb_build_object('a',a,'b',b,'g','','x','[]'::jsonb)||n else jsonb_build_object('a',a,'b',b,'g',case when hold then '' else rtt.whole_series(st,a,b) end)||n end); end loop;
   return jsonb_set(st,'{results,lg,po}',po);
 end $$;
--- The next game in every series that's still going. x keeps both moves, what was going on with the other team, how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b), and who both teams put on the star (slot, 0 = nobody moved).
+-- The next game in every series that's still going. x keeps both moves, what was going on with the other team, how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b), who both teams put on the star (slot, 0 = nobody moved), and both lineups.
 -- People who left are run by their staff, AI teams make a move half the time. c = people are here for the ending: their timeouts count (0.3), and a game within 0.28 of going the other way waits for a last shot in po.sh. Same as playGame() in js/engine.js
 create or replace function rtt.play_game(st jsonb, r int, mv jsonb, c boolean default false) returns jsonb language plpgsql volatile as $$
-declare lg jsonb:=st->'results'->'lg'; po jsonb:=lg->'po'; n int:=jsonb_array_length(lg->'pl'); lk text:=coalesce(st->'settings'->>'luck','real'); rd boolean:=rtt.staff_on(st->'settings'); cl boolean:=rtt.po_on(st->'settings','clutch'); lv jsonb:=case when c then st->'po'->'lv' end; k int; g int; q int; t int[]; mo int[]; op int[]; gd int[]; g5 boolean:=lg ? 'gd'; x float; p float; z float; w boolean; m jsonb; u text[]; hm boolean[]; tm boolean[]; lf boolean; row jsonb; who int; pn jsonb:='{}';
+declare lg jsonb:=st->'results'->'lg'; po jsonb:=lg->'po'; n int:=jsonb_array_length(lg->'pl'); lk text:=coalesce(st->'settings'->>'luck','real'); rd boolean:=rtt.staff_on(st->'settings'); cl boolean:=rtt.po_on(st->'settings','clutch'); lv jsonb:=case when c then st->'po'->'lv' end; k int; g int; q int; t int[]; mo int[]; op int[]; gd int[]; g5 boolean:=lg ? 'gd'; nt int[]; fv jsonb[]; x float; p float; z float; w boolean; m jsonb; u text[]; hm boolean[]; tm boolean[]; lf boolean; row jsonb; who int; pn jsonb:='{}';
 begin
   c:=c and cl;
   for k in (array[0,4,6])[r+1]..jsonb_array_length(po)-1 loop
     m:=po->k; continue when rtt.over(m); g:=length(m->>'g'); t:=array[(m->>'a')::int,(m->>'b')::int]; mo:=array[0,0]; gd:=array[0,0]; op:=array[-1,-1]; u:=array[null,null]; hm:=array[false,false]; tm:=array[false,false]; lf:=false;
     if not m ? 'x' then po:=jsonb_set(po,array[k::text],m||jsonb_build_object('g',rtt.whole_series(st,t[1],t[2]))); continue; end if;
+    nt:=array[0,0]; fv:='{}';
+    for q in 1..2 loop if t[q]<n then u[q]:=lg->'pl'->t[q]->>'id'; end if; if lg ? 'nt' then nt[q]:=rtt.hurt(lg,t[q],r,g); if nt[q]=0 and u[q] is not null and mv ? u[q] then nt[q]:=(mv->>u[q])::int/1000; end if; end if; fv:=fv||(rtt.step_in(rtt.team(lg,t[q]),nt[q])->'roster'); end loop;
     for q in 1..2 loop
-      if t[q]<n then u[q]:=lg->'pl'->t[q]->>'id'; end if;
-      if g5 then if t[q]<n and mv ? u[q] then gd[q]:=(mv->>u[q])::int/100; elsif t[q]<n or lk='none' or random()<0.5 then gd[q]:=rtt.best_guard(rtt.team(lg,t[q])->'roster',rtt.team(lg,t[3-q])->'roster',st->'settings'->>'mode'); end if; end if;
-      if t[q]<n and mv ? u[q] then mo[q]:=(mv->>u[q])::int%100; elsif t[q]<n then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g,true); elsif lk='none' or random()<0.5 then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g); end if;
+      if g5 then if t[q]<n and mv ? u[q] then gd[q]:=(mv->>u[q])::int/100%10; elsif t[q]<n or lk='none' or random()<0.5 then gd[q]:=rtt.best_guard(fv[q],fv[3-q],st->'settings'->>'mode'); end if; end if;
+      if t[q]<n and mv ? u[q] then mo[q]:=(mv->>u[q])::int%100; elsif t[q]<n then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g,true); elsif lk='none' or random()<0.5 then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g,false,nt[q],nt[3-q]); end if;
       if rd then op[q]:=rtt.draw(rtt.game_lean(st,t[q],t[3-q],r,g)); end if;
       if c and u[q] is not null then hm[q]:=rtt.human(st,t[q]); tm[q]:=coalesce(lv->'to'->>u[q],'0')='1'; lf:=lf or coalesce(lv->'u' ? u[q],false); end if; end loop;
-    x:=rtt.series_odds(st,t[1],t[2],mo[1],mo[2],gd[1],gd[2])+case when rd then rtt.gain(mo[1],op[1])-rtt.gain(mo[2],op[2]) else 0 end+(tm[1]::int-tm[2]::int)*0.3;
+    x:=rtt.series_odds(st,t[1],t[2],mo[1],mo[2],gd[1],gd[2],nt[1],nt[2])+case when rd then rtt.gain(mo[1],op[1])-rtt.gain(mo[2],op[2]) else 0 end+(tm[1]::int-tm[2]::int)*0.3;
     p:=1/(1+exp(-x*case when lk='low' then 1.5 else 1 end)); z:=random(); w:=case when lk='none' then x>=0 else z<p end;
-    row:=jsonb_build_array(mo[1],mo[2],op[1],op[2])||case when cl then jsonb_build_array(lf::int+2*tm[1]::int+4*tm[2]::int) when g5 then '[0]' else '[]' end||case when g5 then to_jsonb(gd) else '[]' end;
+    row:=jsonb_build_array(mo[1],mo[2],op[1],op[2])||case when cl then jsonb_build_array(lf::int+2*tm[1]::int+4*tm[2]::int) when g5 then '[0]' else '[]' end||case when g5 then to_jsonb(gd) else '[]' end||case when lg ? 'nt' then to_jsonb(nt) else '[]' end;
     if c and abs(z-p)<0.28*least(p,1-p) then who:=case when hm[1] and hm[2] then case when w then 2 else 1 end when hm[1] then 1 when hm[2] then 2 end;   -- two people playing each other: whoever is behind gets the shot
       if who is not null and not st->'po'->'ride' ? u[who] then pn:=pn||jsonb_build_object(u[who],k); po:=jsonb_set(po,array[k::text],m||jsonb_build_object('x',(m->'x')||jsonb_build_array(row))); continue; end if; end if;
     po:=jsonb_set(po,array[k::text],m||jsonb_build_object('g',(m->>'g')||case when w then '1' else '0' end,'x',(m->'x')||jsonb_build_array(row))); end loop;
@@ -680,7 +697,7 @@ end $$;
 create or replace function rtt.po_shoot(st jsonb, u text, hit boolean) returns jsonb language plpgsql volatile as $$
 declare lg jsonb:=st->'results'->'lg'; k int:=(st->'po'->'sh'->'u'->>u)::int; m jsonb:=lg->'po'->k; a boolean:=coalesce(lg->'pl'->(m->>'a')::int->>'id'=u,false); x jsonb:=m->'x'->-1; man int; h boolean:=coalesce(hit,random()<0.45);
 begin
-  select id into man from (select o.id,row_number() over (order by o.pts desc,o.id) n from jsonb_each_text(rtt.team(lg,case when a then (m->>'a')::int else (m->>'b')::int end)->'roster') q join rtt.pool o on o.id=q.value::int) z where n=case when (x->>case when a then 1 else 0 end)::int=1 then 2 else 1 end;   -- if they doubled the star, he passes it to the next man
+  select id into man from (select o.id,row_number() over (order by o.pts desc,o.id) n from jsonb_each_text(rtt.step_in(rtt.team(lg,case when a then (m->>'a')::int else (m->>'b')::int end),(x->>case when a then 7 else 8 end)::int)->'roster') q join rtt.pool o on o.id=q.value::int) z where n=case when (x->>case when a then 1 else 0 end)::int=1 then 2 else 1 end;   -- if they doubled the star, he passes it to the next man
   st:=jsonb_set(st,array['results','lg','po',k::text],m||jsonb_build_object('g',(m->>'g')||case when h=a then '1' else '0' end,'x',jsonb_set(m->'x','{-1,4}',to_jsonb((x->>4)::int+case when a then 8 else 16 end))));
   st:=jsonb_set(rtt.log(st,'shot',u,man,case when h then '1' else '0' end),'{po,sh,u}',(st->'po'->'sh'->'u')-u);
   return case when st->'po'->'sh'->'u'='{}'::jsonb then rtt.po_done(st) else st end;
@@ -957,7 +974,7 @@ begin
   r:=st->'settings'->'respins';
   st:=(st-'results'-'po'-'tr'-'th'-'ms')||jsonb_build_object('game',(st->>'game')::int+1,'bans','[]'::jsonb,'log','[]'::jsonb);
   for i in 0..jsonb_array_length(st->'players')-1 loop
-    st:=jsonb_set(st,array['players',i::text],((st->'players'->i)-'ban'-'sys'-'coach'-'staff'-'r0'-'fm'-'hot'-'mo')||jsonb_build_object('cs',null,'rc',r,'as',null,'ra',r,'roster','{}'::jsonb,'six',null,'picks','[]'::jsonb,'spin',null,'rt',r,'re',r,'steal',st->'settings'->'steal','xr',case when gw ? (st->'players'->i->>'id') and (r#>>'{}')::int>=0 then 1 else 0 end));
+    st:=jsonb_set(st,array['players',i::text],((st->'players'->i)-'ban'-'sys'-'coach'-'staff'-'r0'-'fm'-'hot'-'mo'-'six0')||jsonb_build_object('cs',null,'rc',r,'as',null,'ra',r,'roster','{}'::jsonb,'six',null,'picks','[]'::jsonb,'spin',null,'rt',r,'re',r,'steal',st->'settings'->'steal','xr',case when gw ? (st->'players'->i->>'id') and (r#>>'{}')::int>=0 then 1 else 0 end));
   end loop;
   st:=rtt.next(st||jsonb_build_object('riv',rtt.rivals(st)),'start');
   return rtt.save(rid,st);
@@ -1010,7 +1027,7 @@ begin
   if ids && rtt.hired(st) then perform rtt.fail('HIRED'); end if;
   return rtt.save(rid,rtt.advance(rtt.setp(st,i,'staff',to_jsonb(ids))));
 end $$;
--- Trade deadline. act: done | shop (one search for players who fix what the system is missing) | deal (k = which phone call) | ask (who, x = your man, y = theirs) | yes, no (k = which question)
+-- Trade deadline. act: done | shop (one search for players who fix what the system is missing) | deal (k = which phone call) | ask (who, x = your man, y = theirs) | yes, no (k = which question) | six (the sixth man starts for x from now on. It isn't a trade, so it doesn't use one up)
 create or replace function public.room_trade(rid uuid, act text, k int default null, who uuid default null, x int default null, y int default null) returns jsonb language plpgsql security definer set search_path='' as $$
 declare st jsonb:=rtt.lock(rid); u text:=auth.uid()::text; lg jsonb:=st->'results'->'lg'; i int; j int; o jsonb; q jsonb; n jsonb;
 begin
@@ -1021,6 +1038,9 @@ begin
     o:=rtt.offers(st,i,true,array(select (z->>'y')::int from jsonb_each(st->'tr'->'of') e, jsonb_array_elements(e.value) z where e.key=u or rtt.kept_for(st,u,(z->>'y')::int) is not null)); st:=jsonb_set(jsonb_set(st,array['tr','sh',u],to_jsonb(jsonb_array_length(o))),array['tr','of',u],(st->'tr'->'of'->u)||o);
   elsif act='deal' then o:=st->'tr'->'of'->u->k; if o is null then perform rtt.fail('That deal is gone'); end if; if coalesce((st->'tr'->'n'->>u)::int,0)>1 then perform rtt.fail('You''ve made both your trades'); end if;
     n:=rtt.swap(st,i,(o->>'j')::int,(o->>'x')::int,(o->>'y')::int); if n is null then perform rtt.fail('That deal is gone'); end if; st:=n;
+  elsif act='six' then o:=lg->'pl'->i; if o->>'six' is null then perform rtt.fail('You don''t have a sixth man'); end if; q:=rtt.swap_in(o->'roster',x,(o->>'six')::int,null); if q is null then perform rtt.fail('He can''t play there'); end if;
+    n:=jsonb_build_object('r0',coalesce(o->'r0',o->'roster'),'six0',coalesce(o->'six0',o->'six'),'roster',q,'six',x); st:=jsonb_set(st,array['results','lg','pl',i::text],o||n); st:=jsonb_set(st,array['players',rtt.idx(st,u)::text],(st->'players'->rtt.idx(st,u))||n);
+    st:=jsonb_set(st,'{tr,ask}',(select coalesce(jsonb_agg(a order by z),'[]') from jsonb_array_elements(st->'tr'->'ask') with ordinality w(a,z) where (a->>'x')::int<>room_trade.x and (a->>'y')::int<>room_trade.x));
   elsif act='ai' then -- a trade with one of the other teams in the league: k = the team
     if k is null or k<jsonb_array_length(lg->'pl') or k>15 then perform rtt.fail('Unknown team'); end if; if coalesce((st->'tr'->'n'->>u)::int,0)>1 then perform rtt.fail('You''ve made both your trades'); end if;
     if rtt.kept_for(st,u,y) is not null then perform rtt.fail('Somebody else has an offer for him'); end if; if rtt.takes(st,i,k,x,y)<1 then perform rtt.fail('They said no'); end if;
@@ -1098,12 +1118,13 @@ create or replace function rtt.no_trade(st jsonb, i int) returns jsonb language 
   select jsonb_set(jsonb_set(st,array['tr','done',st->'players'->i->>'id'],'1'),'{tr,ask}',(select coalesce(jsonb_agg(a order by o),'[]') from jsonb_array_elements(st->'tr'->'ask') with ordinality z(a,o) where a->>'t'<>st->'players'->i->>'id')) $$;
 create or replace function rtt.let_ride(st jsonb, i int) returns jsonb language sql stable as $$   -- lets the staff call the series for someone who hasn't chosen
   select case when not st->'players'->i->>'id'=any(rtt.owes(st)) then st when st->'players'->i->>'id'=any(rtt.alive(st)) then jsonb_set(st,array['po','ride',st->'players'->i->>'id'],'1') else jsonb_set(st,array['results','lg','gs',st->'po'->>'r',st->'players'->i->>'id'],'[]') end $$;
--- mv = the move for game g of round r, plus 100 for the PG on their star, 200 for the SG and so on. ride = let the staff call the rest of the series. No move and no ride takes the job back
+-- mv = the move for game g of round r, plus 100 for the PG on their star, 200 for the SG and so on, plus 1000 to start the sixth man for the PG, 2000 for the SG and so on. ride = let the staff call the rest of the series. No move and no ride takes the job back
 create or replace function public.room_move(rid uuid, mv int, r int, g int, ride boolean) returns jsonb language plpgsql security definer set search_path='' as $$
-declare st jsonb:=rtt.lock(rid); u text:=auth.uid()::text; i int:=rtt.idx(st,u);
+declare st jsonb:=rtt.lock(rid); u text:=auth.uid()::text; i int:=rtt.idx(st,u); lg jsonb:=st->'results'->'lg'; t jsonb;
 begin
   if st->>'phase'<>'po' or r is distinct from (st->'po'->>'r')::int or g is distinct from (st->'po'->>'g')::int or st->'po' ? 'st' or not u=any(rtt.alive(st)) or st->'po'->'mv' ? u then perform rtt.fail('Too late to change that'); end if;
-  if mv is not null and (not (mv%100 in (0,1,2,3) or (mv%100 between 10 and 17 and st->'players'->i->>'sys' is not null)) or mv<0 or mv>=600 or (mv>99 and not st->'results'->'lg' ? 'gd')) then perform rtt.fail('Pick one of the moves'); end if;
+  if mv is not null and (not (mv%100 in (0,1,2,3) or (mv%100 between 10 and 17 and st->'players'->i->>'sys' is not null)) or mv<0 or mv/100%10>5 or mv>=6000 or (mv/100%10>0 and not lg ? 'gd') or (mv>=1000 and not lg ? 'nt')) then perform rtt.fail('Pick one of the moves'); end if;
+  if mv>=1000 then select p into t from jsonb_array_elements(lg->'pl') p where p->>'id'=u; if t->>'six' is null or rtt.swap_in(t->'roster',(t->'roster'->>(rtt.slots())[mv/1000])::int,(t->>'six')::int,null) is null then perform rtt.fail('He can''t play there'); end if; end if;
   st:=case when coalesce(ride,false) then jsonb_set(st,array['po','ride',u],'1') else jsonb_set(st,'{po,ride}',(st->'po'->'ride')-u) end; if mv is not null then st:=jsonb_set(st,array['po','mv',u],to_jsonb(mv)); end if;
   if mv is null and not coalesce(ride,false) then st:=st||jsonb_build_object('deadline',rtt.po_deadline(st,rtt.ms())); end if;
   return rtt.save(rid,rtt.advance(st));
