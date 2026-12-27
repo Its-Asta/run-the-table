@@ -104,6 +104,29 @@
   function matchup(a, b, mode) { // > 0 when a's system has the edge over b's. In log-odds, so it adds straight onto the difference between the two teams
     if (a.sys == null || b.sys == null) return 0; if (b.sys in BEATS[a.sys]) return EDGE * hits(a, mode) / 3; if (a.sys in BEATS[b.sys]) return -EDGE * hits(b, mode) / 3; return 0;
   }
+  /* Styles: where a five gets its points against who is guarding it. A team that lives at the rim struggles against shot blockers, and a team that
+     lives on threes struggles against ball hawks. The other way round, a team that shoots from outside leaves the shot blockers with nothing to do.
+     look = [rim, threes, blocks, steals]. The first two come from data/tend.js and count for more the more a man scores. A team is measured against the
+     average of its own league (lg.av), so nobody gains or loses from the eras in play. Rooms without a league use MIDDLE, what drafted teams average.
+     Same numbers as rtt.look() and rtt.clash() in setup.sql. */
+  const MIDDLE = { nba: [8.8, 5.5, 4.95, 7.3], star: [9.6, 5.1, 6.2, 8.3], col: [9, 7.7, 4.8, 7.2] }, SPREAD = { nba: [1.8, 3, 1.3, 1.1], star: [2, 3.3, 1.7, 1.2], col: [1.5, 2.4, 1.6, 1.2] }, CLASH = .06, CLASHTOP = .25, seenLook = new Map();
+  function look(roster) {
+    const ids = Object.values(roster).sort((a, b) => a - b), key = ids.join(), had = seenLook.get(key); if (had) return had; const T = window.RTT_TEND || '', n = T.length / 6, lv = (k, i) => T ? parseInt(T[k * n + i - 1], 36) : 0, w = ids.reduce((a, i) => a + P[i].pts, 0) || 1;
+    const out = [1, 0].map(k => ids.reduce((a, i) => a + P[i].pts * lv(k, i), 0) / w).concat(['blk', 'stl'].map(k => ids.reduce((a, i) => a + P[i][k], 0))); if (seenLook.size > 4000) seenLook.clear(); seenLook.set(key, out); return out;
+  }
+  const lookAvg = teams => [0, 1, 2, 3].map(k => +(teams.reduce((a, t) => a + look(t.roster)[k], 0) / teams.length).toFixed(2));
+  const leans = (roster, mode, av) => look(roster).map((x, k) => Math.max(-2, Math.min(2, (x - (av || MIDDLE[mode])[k]) / SPREAD[mode][k])));   // how far from the average, -2 to 2
+  function clash(a, b, mode, av) { // > 0 when a's style suits a better than b. In log-odds, like matchup()
+    const x = leans(a.roster, mode, av), y = leans(b.roster, mode, av); return Math.max(-CLASHTOP, Math.min(CLASHTOP, CLASH * (y[0] * x[2] + y[1] * x[3] - x[0] * y[2] - x[1] * y[3])));
+  }
+  const CLASHES = [['Blocks shots, against a team that lives at the rim', 'Gives up the rim, but the other team rarely goes there'], ['Quick hands, against a team that lives on threes', 'Slow to shooters, but the other team rarely shoots threes'],
+    ['Attacks the rim, and nobody\'s there to block it', 'Scores away from the shot blockers'], ['Rains threes on a team that can\'t chase shooters', 'Barely shoots threes, so the ball hawks have nobody to chase']];
+  function clashWhy(a, b, mode, av) { // the biggest reason a's style beats b's
+    const x = leans(a.roster, mode, av), y = leans(b.roster, mode, av), t = [[y[0], x[2]], [y[1], x[3]], [x[0], -y[2]], [x[1], -y[3]]].map(([p, q]) => [p * q, p > 0 ? 0 : 1]), k = t.reduce((m, z, i) => z[0] > t[m][0] ? i : m, 0); return CLASHES[k][t[k][1]];
+  }
+  const STYLED = [[0, 'Attacks the rim', 'Rarely gets to the rim'], [1, 'Lives on threes', 'Rarely shoots threes'], [2, 'Blocks shots', 'Weak at protecting the rim'], [3, 'Quick hands', 'Slow to shooters']];
+  const styled = (roster, mode, av) => { const x = leans(roster, mode, av); return STYLED.filter(z => Math.abs(x[z[0]]) >= .75).map(z => z[x[z[0]] > 0 ? 1 : 2]); };   // how a team plays, in words
+  const upper = (lg, a, b, mode) => (lg.mx ? matchup(a, b, mode) : 0) + (lg.mx > 1 ? clash(a, b, mode, lg.av) : 0);   // everything in a's favor before a ball is bounced. mx: 1 = systems only (leagues from before styles counted), 2 = styles too
   const askText = a => a.tall ? feet(a.need) + ' average height' : a.w.startsWith('a shooter') ? 'A' + a.w.slice(1) : a.need + '+ ' + a.w;
   const COACH = {}; (window.RTT_COACHES || []).forEach(c => COACH[c[0]] = { id: c[0], mode: c[1], name: c[2], eras: c[3], known: Object.entries(c[4]).map(([k, v]) => [['S7', 'PS', 'MO', 'TR', 'PO', 'GG', 'RP', 'ST'].indexOf(k), v]).sort((a, b) => b[1] - a[1]), rate: c[5] });
   Object.values(COACH).forEach(c => c.prime = c.known[0][0]);
@@ -265,7 +288,7 @@
   function seriesOdds(lg, a, b, ma, mb, set) { // log-odds of team a winning one game against team b, before anyone's read on the night
     const col = set.mode === 'col', sh = coachShift(set), side = (i, mv) => { const t = inLg(lg, i); return mv < 10 ? { t, s: lg.s[i] } : { t: { ...t, sys: mv - 10 }, s: +strength(Object.values(t.roster), set.mode, { ...t, sys: mv - 10 }).s.toFixed(2) - SWITCH }; }, A = side(a, ma), B = side(b, mb), pace = m => m === 2 ? SLOW : m === 3 ? PUSH : 1;
     if (ma === 1) B.s -= star(B.t.roster, col).v; if (mb === 1) A.s -= star(A.t.roster, col).v;
-    return (edge(A.s, set.mode, sh) - edge(B.s, set.mode, sh) + matchup(A.t, B.t, set.mode)) * PLAYOFFS * pace(ma) * pace(mb);
+    return (edge(A.s, set.mode, sh) - edge(B.s, set.mode, sh) + upper(lg, A.t, B.t, set.mode)) * PLAYOFFS * pace(ma) * pace(mb);
   }
   const gameLean = (lg, i, j, r, g) => lean(lg.z, gameKey(r, g, i), advisers(inLg(lg, i), inLg(lg, j).sys), 4);   // what's going on with team j tonight, going by team i's coaches
   function staffMove(lg, i, j, set, r, g, ride) { // the best move going by what a team's coaches say. ride = for people who let their staff run the series: they get exactly what the staff told them
@@ -524,7 +547,7 @@
       const rows = s.players.map(p => { const st = strength(Object.values(p.roster), s.settings.mode, p), g = season(st.s, s.settings.mode, s.settings.luck, coachShift(s.settings)), w = g.split('W').length - 1; return { id: p.id, g, w, l: 82 - w, s: +st.s.toFixed(2) }; });
       rows.sort((a, b) => (b.w - a.w) * (tank ? -1 : 1) || (b.s - a.s) * (tank ? -1 : 1));
       const ties = []; let top = rows.filter(r => r.w === rows[0].w);
-      while (top.length > 1) { const next = []; for (let i = 0; i < top.length; i += 2) { const a = top[i], b = top[i + 1]; if (!b) { next.push(a); continue; } const g = h2h(a, b, s.settings.luck, Math.random, matchup(this.p(a.id), this.p(b.id), s.settings.mode)); ties.push(g); next.push((g.sa > g.sb) !== tank ? a : b); } top = next; }
+      while (top.length > 1) { const next = []; for (let i = 0; i < top.length; i += 2) { const a = top[i], b = top[i + 1]; if (!b) { next.push(a); continue; } const g = h2h(a, b, s.settings.luck, Math.random, upper({ mx: 2 }, this.p(a.id), this.p(b.id), s.settings.mode)); ties.push(g); next.push((g.sa > g.sb) !== tank ? a : b); } top = next; }
       const champ = top[0].id, order = [champ, ...rows.map(r => r.id).filter(i => i !== champ)];
       s.results = { at: this.now() + 1200, rows, ties, champ, order }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
@@ -532,12 +555,12 @@
       if (cupOn(this.s.settings)) return this.openCup();
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
-      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 1, po: [] }; s.results = { at, lg }; s.deadline = null;
+      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
     }
     openCup() { // a tournament: no season and no other teams. The best team is the first seed
       const s = this.s, set = s.settings, pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) })), rate = pl.map(p => rateOf(p, set.mode)), at = this.now() + 900;
-      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 1, po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
+      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
     }
     stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
     stretch(d0, d1, at) { // plays the games from day d0 to d1, which start showing at that time. Returns when they're over on screen
@@ -556,7 +579,7 @@
       lg.pl = lg.pl.map((t, i) => { const m = moment(lg, i, col), o = s.ms.ok[t.id] ?? 0, mo = { k: m.k, o, v: o ? Math.random() < m.odds ? UPSIDE : DOWNSIDE : SAFE }, p = this.p(t.id); if (p) p.mo = mo; return { ...t, mo }; }); lg.s = lg.s.map((v, i) => i < lg.pl.length ? rateOf(lg.pl[i], set.mode) : v); s.ms = null;
       this.halfway(this.stretch(QUARTER, this.stop(), this.now() + 900));
     }
-    odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); return (a, b) => beat(e[a] - e[b] + matchup(all[a], all[b], set.mode), 0); }
+    odds(all, rate) { const set = this.s.settings, sh = coachShift(set), e = rate.map(x => edge(x, set.mode, sh)); const lg = this.s.results.lg; return (a, b) => beat(e[a] - e[b] + upper(lg, all[a], all[b], set.mode), 0); }
     trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
     /* trade deadline: who = the other person, k = which offer or question, x = the man you send, y = the man you get. shop = one search for players who fix what the system is missing */
     async trade(act, { k, who, x, y } = {}, uid = this.me) {
@@ -865,5 +888,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

@@ -184,7 +184,14 @@ Everyone picks one of 8 systems, then spins an era and hires one of four coaches
 | Run and Press | Pace and Space, Post-Centric | Seven Seconds, Motion |
 | Star Ball | Pace and Space, Triangle | Motion, Grit and Grind |
 
-Matchups count in every league and playoff game, against people and AI teams alike. They don't count in the daily challenge, where nobody plays each other.
+**Playing styles.** Every player has tendencies: how much he shoots at the rim, in the paint, from mid-range and from three. NBA seasons since 1997 come from real shot charts, three-point rates are real from 1980 on, and the rest is estimated and marked with a ~. They count when two teams meet:
+
+- A team that lives at the rim struggles against shot blockers, and does well against a team that can't protect the rim.
+- A team that lives on threes struggles against ball hawks (steals), and does well against a team that's slow to shooters.
+
+A team is measured against the average of its own league, so the eras you pick don't favor anyone. At most a style edge turns an even game into 56-44. Over a season it nearly cancels out, so it matters most in the playoffs. The numbers are `clash()` in `js/engine.js` and `rtt.clash()` in `setup.sql`, and `tools/build_tend.py` makes the data.
+
+Matchups and styles count in every league and playoff game, against people and AI teams alike. They don't count in the daily challenge, where nobody plays each other.
 
 Coaches lift most teams, so with them switched on it takes a higher rating to win the same number of games.
 

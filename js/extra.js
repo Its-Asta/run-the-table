@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -57,7 +57,7 @@
   /* ---------- why you won or lost ---------- */
   const meets = (i, from, to) => { const n = Array(16).fill(0); for (let d = from; d < to; d++) for (let k = 0; k < 8; k++) { const [a, b] = match(d, k); if (a === i) n[b]++; else if (b === i) n[a]++; } return n; };
   function expWins(lg, set, i, t, s) { // wins an average season would bring. With t and s: if team i had been this team all year
-    const sh = coachShift(set), part = (from, to, old) => { const S = old > 1 && lg.s00 || old && lg.s0 || lg.s, at = j => old ? before(teamAt(lg, j)) : teamAt(lg, j), q = t || at(i), me = edge(t ? s : S[i], set.mode, sh); return meets(i, from, to).reduce((w, n, j) => n ? w + n * beat(me - edge(S[j], set.mode, sh) + (lg.mx ? matchup(q, at(j), set.mode) : 0), 0) : w, 0); };
+    const sh = coachShift(set), part = (from, to, old) => { const S = old > 1 && lg.s00 || old && lg.s0 || lg.s, at = j => old ? before(teamAt(lg, j)) : teamAt(lg, j), q = t || at(i), me = edge(t ? s : S[i], set.mode, sh); return meets(i, from, to).reduce((w, n, j) => n ? w + n * beat(me - edge(S[j], set.mode, sh) + upper(lg, q, at(j), set.mode), 0) : w, 0); };
     return part(0, QUARTER, 2) + part(QUARTER, HALF, 1) + part(HALF, DAYS, 0);
   }
   function report(s, id, label) { // label(i) = what to call team i. Returns plain text, the screen escapes it
@@ -74,7 +74,7 @@
     if (lg?.tr && p.r0) { const got = Object.values(p.roster).filter(x => !Object.values(p.r0).includes(x)), gave = Object.values(p.r0).filter(x => !Object.values(p.roster).includes(x)), d = lg.s[i] - lg.s0[i] - (p.hot ? HOT : 0), fm = p.fm || {}, nm = l => l.map(x => P[x].name).join(' and '); if (got.length) add(Math.abs(d) < .05 ? .05 : d, 'The trade deadline', `You got ${nm(got)} for ${nm(gave)}.${got.filter(x => fm[x]).map(x => fm[x] < 0 ? ` ${short(P[x].name)} was playing hurt.` : ` ${short(P[x].name)} caught fire.`).join('')} Your rating went from ${f1(lg.s0[i])} to ${f1(lg.s0[i] + d)}.`); }
     // playoffs
     if (lg) {
-      const k = lg.po.findLastIndex(m => m.a === i || m.b === i), m = lg.po[k]; if (m && row.r < 4) { const mine = m.a === i, o = mine ? m.b : m.a, c = 100 * beat((mine ? 1 : -1) * seriesOdds(lg, m.a, m.b, 0, 0, set), 0), e = lg.mx ? matchup(p, teamAt(lg, o), set.mode) : 0; bad.push({ v: 5, t: `The ${[cup ? 'quarterfinals' : 'first round', 'semifinals', 'final'][k < 4 ? 0 : k < 6 ? 1 : 2]}`, d: `On paper you had a ${Math.round(c)}% chance in each game against ${label(o)}.${e < -.05 ? ` Their ${SYSTEMS[teamAt(lg, o).sys].n} beats your ${SYSTEMS[p.sys].n}.` : ''}` }); }
+      const k = lg.po.findLastIndex(m => m.a === i || m.b === i), m = lg.po[k]; if (m && row.r < 4) { const mine = m.a === i, o = mine ? m.b : m.a, c = 100 * beat((mine ? 1 : -1) * seriesOdds(lg, m.a, m.b, 0, 0, set), 0), them = teamAt(lg, o), e = upper(lg, p, them, set.mode), y = lg.mx ? matchup(p, them, set.mode) : 0; bad.push({ v: 5, t: `The ${[cup ? 'quarterfinals' : 'first round', 'semifinals', 'final'][k < 4 ? 0 : k < 6 ? 1 : 2]}`, d: `On paper you had a ${Math.round(c)}% chance in each game against ${label(o)}.${e > -.08 ? '' : y <= e / 2 ? ` Their ${SYSTEMS[them.sys].n} beats your ${SYSTEMS[p.sys].n}.` : ` Their style suited them. ${clashWhy(them, p, set.mode, lg.av)}.`}` }); }
       let hit = 0, miss = 0, sum = 0; lg.po.forEach(m => { const q = m.a === i ? 0 : m.b === i ? 1 : -1; if (q >= 0 && m.x) m.x.forEach(x => { if (x[2 + q] < 0) return; const v = gain(x[q], x[2 + q]); sum += v; v > 0 ? hit++ : v < 0 && miss++; }); });
       if (hit + miss) add(sum ? Math.sign(sum) * Math.max(1, Math.min(5, Math.abs(sum) * 1.6)) : -.5, 'Your playoff calls', `${plural(hit, 'call')} paid off and ${miss} backfired.`);
       let made = 0, shots = 0; lg.po.forEach(m => { const q = m.a === i ? 0 : m.b === i ? 1 : -1; if (q >= 0 && m.x) m.x.forEach((x, n) => { if (x[4] & (q ? 16 : 8)) { shots++; if ((m.g[n] === '1') === !q) made++; } }); }); if (shots) (made * 2 >= shots ? good : bad).push({ v: 2 + Math.abs(made * 2 - shots) * .6, t: 'Last shots', d: `You hit ${made} of ${shots}. Each one decided a game.` });
