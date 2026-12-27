@@ -779,7 +779,7 @@
   /* ---------- dynasty mode ----------
      One team, up to YEARS seasons, alone against three rival GMs and twelve real squads. Every man has an age, a contract and a rating that moves each summer.
      s.dyn = { z: its own number, y: the season, men: {id: {a: age, c: years left, m: pay in millions, t: seasons with you, d: rating change since he came}}, trust: 0 to 4, hist: one line a season }
-     In the summer s.sum = { ch: {id: what you decided}, was: {id: how much he changed this summer}, out: who retired, co: the coaches on offer } */
+     In the summer s.sum = { ch: {id: what you decided}, was: {id: how much he changed this summer}, out: who retired, co: the coaches on offer, as: the assistants on offer (c) and the two you had (own) } */
   const DYN = { years: 10, cap: 165, min: 3, trust: 2, top: 4, bots: 3 };
   const market = o => Math.round(Math.max(DYN.min, Math.min(55, 3 + 49 * Math.max(0, (o - 74) / 22) ** 1.7)));   // what a man with this rating costs a season
   const GROW = [[22, 2.2, 1.8], [25, 1.4, 1.6], [28, .4, 1.4], [31, -.6, 1.5], [34, -2, 1.8], [99, -3.5, 2]];   // up to this age: how much he usually changes in a summer, and how much that varies
@@ -820,7 +820,12 @@
     async deal(id, v) { const s = this.s, m = s.dyn.men[id]; if (s.phase !== 'summer' || !m || s.sum.out.includes(+id) || !(m.c > 0 ? ['k', 'r'] : [0, 1, 2, 3, 4]).includes(v)) return; s.sum = { ...s.sum, ch: { ...s.sum.ch, [id]: v } }; this.emit(); }
     async newSystem(k) { if (this.s.phase !== 'summer' || !SYSTEMS[k]) return; this.p(this.me).sys = k; this.emit(); }
     async newCoach(id) { // nothing = look for four, once a summer. id = hire one of them
-      const s = this.s, p = this.p(this.me); if (s.phase !== 'summer') return; if (id == null) { if (s.sum.co) return; s.sum = { ...s.sum, co: coachRoll('nba', this.hired(), []) }; } else if (s.sum.co?.c.includes(id) && !s.sum.moved) { p.coach = id; p.cs = { ...s.sum.co }; s.sum = { ...s.sum, moved: 1 }; } this.emit();
+      const s = this.s, p = this.p(this.me); if (s.phase !== 'summer') return; if (id == null) { if (s.sum.co) return; s.sum = { ...s.sum, co: coachRoll('nba', this.hired(), []) }; } else if (s.sum.co?.c.includes(id) && !s.sum.moved && !p.staff?.includes(id)) { p.coach = id; p.cs = { ...s.sum.co }; s.sum = { ...s.sum, moved: 1 }; } this.emit();
+    }
+    async newStaff(ids) { // nothing = six assistants to choose from, once a summer. ids = the two you want, out of those six and the two you have
+      const s = this.s, p = this.p(this.me); if (s.phase !== 'summer' || !staffOn(s.settings)) return;
+      if (!ids) { if (s.sum.as) return; const no = this.hired(); (s.sum.co?.c || []).forEach(c => no.add(c)); s.sum = { ...s.sum, as: { own: [...(p.staff || [])], c: Object.values(COACH).filter(c => c.mode === 'nba' && !no.has(c.id)).map(c => [Math.random(), c.id]).sort((a, b) => a[0] - b[0]).slice(0, 6).map(x => x[1]) } }; }
+      else { const all = [...(s.sum.as?.own || []), ...(s.sum.as?.c || [])]; if (ids.length !== 2 || ids[0] === ids[1] || !ids.every(i => all.includes(i) && i !== p.coach)) throw Error('Pick two of these'); p.staff = [...ids]; } this.emit();
     }
     async nextSeason() {
       const s = this.s, p = this.p(this.me), b = this.books(), d = s.dyn = { ...s.dyn }; if (s.phase !== 'summer') return; if (!b.ok) throw Error('You\'re over the salary cap'); const men = {};
