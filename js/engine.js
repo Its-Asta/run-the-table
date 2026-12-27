@@ -206,9 +206,21 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true, inj: true, auction: false };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true, inj: true, auction: false, duo: false };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
   const benchOn = x => !!(x.bench && !x.tank), roundsIn = x => benchOn(x) ? 6 : 5, have = p => count(p.roster) + (p.six ? 1 : 0);   // bench = a sixth round for a man who comes off the bench
   const injOn = x => !!(benchOn(x) && x.inj && x.league && x.moves !== false);   // a starter can miss a playoff game. Only with a sixth man, because somebody has to step in
+  /* ---------- 2 v 2 ----------
+     Two people make a pair, and each of them runs a team of their own. A pair's score is every game both teams win, playoffs included. p.pr = which pair, 0 to 3.
+     Teammates get SWAPS extra trades with each other that don't use up their own, and a bot says yes to his teammate if it's good for the two of them together. Same as in setup.sql. */
+  const duoOn = x => !!(x.duo && x.league && !x.tank && !x.cup), mates = (lg, i, j) => !!lg.duo && i !== j && !!lg.pl[i] && !!lg.pl[j] && lg.pl[i].pr === lg.pl[j].pr;
+  function pairUp(l) { // which pair everybody is in. Whoever chose one keeps it, the others fill the gaps in order. null = it needs 4, 6 or 8 people
+    const n = l.length / 2; if (n < 2 || n % 1) return null; const c = Array(n).fill(0), out = l.map(p => p.pr >= 0 && p.pr < n && c[p.pr] < 2 ? (c[p.pr]++, p.pr) : null); return out.map(k => { if (k != null) return k; const z = c.findIndex(x => x < 2); c[z]++; return z; });
+  }
+  function duoTable(lg, rows) { // the pairs, best first: { k: pair, ids, w: games won in the season, po: in the playoffs, t: together }
+    const po = i => lg.po.reduce((a, m) => a + (m.bye ? 0 : m.a === i ? m.g.split('1').length - 1 : m.b === i ? m.g.split('0').length - 1 : 0), 0), l = [];
+    rows.forEach(r => { const i = lg.pl.findIndex(p => p.id === r.id), k = lg.pl[i].pr, d = l.find(x => x.k === k) || (l.push({ k, ids: [], w: 0, po: 0, r: 0, s: 0 }), l.at(-1)); d.ids.push(r.id); d.w += r.w; d.po += po(i); d.r = Math.max(d.r, r.r); d.s += r.s; });
+    return l.sort((a, b) => b.w + b.po - a.w - a.po || b.r - a.r || b.s - a.s || a.k - b.k).map(d => ({ k: d.k, ids: d.ids, w: d.w, po: d.po, t: d.w + d.po }));
+  }
   /* ---------- the auction ----------
      Instead of spins, everybody gets the same money and players come up one at a time. A bid gives the others at least RAISE to answer, and a man is sold as soon as nobody
      else can or wants to go higher. You always keep $1 for every other spot you still have to fill. About a third more men come up than the room needs, usually the best man of a random team. Whoever
@@ -431,7 +443,7 @@
   function pay(s, id, kind) { // [[what for, how many]]
     const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (!row || R.rows.length < 2) return out; if (R.th) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
     if (!R.lg) return R.champ === id ? [['Winning the room', w.win]] : out; if (R.lg.cup) { if (row.r > 2) out.push(row.r === 4 ? ['Winning the tournament', w.cup] : ['Reaching the final', w.cup2]); } else { if (row.r === 4) out.push(['Winning the title', w.title]); if (row.r) out.push(['Making the playoffs', w.po]); }
-    const t = R.gp?.[id]; if (t?.n) out.push([`${t.n} right ${t.n === 1 ? 'prediction' : 'predictions'}`, t.n * w.tip]); if (R.gw?.includes(id)) out.push(['Best predictions', w.best]); if (R.lg.th?.w === id) out.push(['The three-point contest', w.three]); return out;
+    if (R.duo?.[0].ids.includes(id)) out.push(['Winning the 2 v 2', w.win]); const t = R.gp?.[id]; if (t?.n) out.push([`${t.n} right ${t.n === 1 ? 'prediction' : 'predictions'}`, t.n * w.tip]); if (R.gw?.includes(id)) out.push(['Best predictions', w.best]); if (R.lg.th?.w === id) out.push(['The three-point contest', w.three]); return out;
   }
   function calls(lg, i, c, upto = 9) { // how often assistant c has been right in team i's playoff games: [right, all]
     const out = [0, 0]; lg.po.forEach((m, k) => { const s = m.a === i ? 0 : m.b === i ? 1 : -1; if (s < 0 || !m.x) return; const r = k < 4 ? 0 : k < 6 ? 1 : 2, q = COACH[c].rate[inLg(lg, s ? m.a : m.b).sys]; m.x.slice(0, upto).forEach((x, g) => { if (x[2 + s] < 0) return; out[1]++; if (hear(lg.z, gameKey(r, g, i), c, q, 4) === x[2 + s]) out[0]++; }); }); return out;
@@ -459,7 +471,7 @@
   /* Would team j send y to team i for x? Yes if x is about as good and doesn't wreck their lineup, or if he makes them better. If y would lift team i a lot, they know it, and they want more for him.
      The screen runs the same check, so you see the answer before you ask: 1 = yes, 0 = no, -1 = they want more. Same as rtt.takes in setup.sql */
   function takes(lg, i, j, x, y, set) {
-    const A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y, A.six), b = swapIn(B.roster, y, x, B.six); if (!a || !b) return 0; const up = (t, ro) => +(rateOf({ ...t, roster: ro }, set.mode) - rateOf(t, set.mode)).toFixed(2), v = up(B, b), o = +(P[x].ovr - P[y].ovr).toFixed(1);
+    const A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y, A.six), b = swapIn(B.roster, y, x, B.six); if (!a || !b) return 0; const up = (t, ro) => +(rateOf({ ...t, roster: ro }, set.mode) - rateOf(t, set.mode)).toFixed(2); if (mates(lg, i, j)) return up(A, a) + up(B, b) >= -.2 ? 1 : 0; const v = up(B, b), o = +(P[x].ovr - P[y].ovr).toFixed(1);
     return !(o >= -1 ? v >= -2 : o >= -4 && v >= .3) ? 0 : up(A, a) <= LIFT ? 1 : -1;
   }
   const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
@@ -495,6 +507,7 @@
     log(k, uid, a, b) { this.s.log = [...this.s.log.slice(-19), { n: (this.s.log.at(-1)?.n || 0) + 1, k, u: uid, a, b }]; }
     async start() {
       const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; s.au = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
+      if (duoOn(s.settings)) { while (s.players.length < 4 || s.players.length % 2) { const k = s.players.filter(p => p.bot).length; s.players.push({ id: 'bot' + (k + 20), name: BOTS.find(n => !s.players.some(p => p.name === n)), bot: true }); } const pr = pairUp(s.players); s.players.forEach((p, i) => p.pr = pr[i]); } else s.players.forEach(p => delete p.pr);
       s.players.forEach(p => Object.assign(p, { roster: {}, six: null, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, six0: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
       this.next('start'); this.emit();
     }
@@ -653,9 +666,9 @@
     }
     finishLeague() { // the regular season, up to the trade deadline if there is one
       if (cupOn(this.s.settings)) return this.openCup();
-      const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) }));
+      const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy, pr }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}), ...(pr != null ? { pr } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => [...Object.values(p.roster), ...(p.six ? [p.six] : [])].map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
-      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 1 } : {}), av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
+      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 1 } : {}), ...(duoOn(set) ? { duo: 1 } : {}), av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
     }
     openCup() { // a tournament: no season and no other teams. The best team is the first seed
@@ -683,7 +696,7 @@
     trDl(at) { return this.s.settings.timer ? at + TIME.trade : null; }
     /* trade deadline: who = the other person, k = which offer or question, x = the man you send, y = the man you get. shop = one search for players who fix what the system is missing, six = the sixth man starts for x from now on */
     async trade(act, { k, who, x, y } = {}, uid = this.me) {
-      const s = this.s; if (s.phase !== 'trade') return; const tr = s.tr = { ...s.tr, ask: [...s.tr.ask], done: { ...s.tr.done }, n: { ...s.tr.n }, sh: { ...s.tr.sh } }, lg = s.results.lg, at = id => lg.pl.findIndex(p => p.id === id), i = at(uid), left = id => SWAPS - (tr.n[id] || 0);
+      const s = this.s; if (s.phase !== 'trade') return; const tr = s.tr = { ...s.tr, ask: [...s.tr.ask], done: { ...s.tr.done }, n: { ...s.tr.n }, sh: { ...s.tr.sh } }, lg = s.results.lg, at = id => lg.pl.findIndex(p => p.id === id), i = at(uid), left = id => SWAPS - (tr.n[id] || 0), free = j => mates(lg, i, j) && (tr.mt?.[lg.pl[i].pr] || 0) < SWAPS;
       if (act === 'done') tr.done[uid] = 1;
       else if (act === 'deal') { const o = tr.of[uid]?.[k]; if (!o) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!this.swap(i, o.j, o.x, o.y)) throw Error('That deal is gone'); }
       else if (act === 'shop') { if (uid in tr.sh) throw Error('You only get one search'); const l = offers(lg, i, s.settings, true, Object.values(tr.of).flat().map(o => o.y).filter(z => tr.of[uid].some(o => o.y === z) || keptFor(tr, uid, z) != null)); tr.sh[uid] = l.length; tr.of = { ...tr.of, [uid]: [...tr.of[uid], ...l] }; }
@@ -692,19 +705,19 @@
       } else if (act === 'ai') { // a trade with one of the other teams in the league: k = the team
         if (!(k >= lg.pl.length && k < TEAMS)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (keptFor(tr, uid, y) != null) throw Error('Somebody else has an offer for him'); if (takes(lg, i, k, x, y, s.settings) < 1) throw Error('They said no'); if (!this.swap(i, k, x, y)) throw Error('That deal is gone');
       } else if (act === 'ask') {
-        const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y, lg.pl[i].six), b = swapIn(lg.pl[j].roster, y, x, lg.pl[j].six); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
-        tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (takes(lg, i, j, x, y, s.settings) < 1) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
+        const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!free(j)) { if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); } const a = swapIn(lg.pl[i].roster, x, y, lg.pl[i].six), b = swapIn(lg.pl[j].roster, y, x, lg.pl[j].six); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
+        tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (takes(lg, i, j, x, y, s.settings) < 1) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y, free(j)); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
       } else if (act === 'yes' || act === 'no') {
         const q = tr.ask.find(q => q.id === k && (q.t === uid || act === 'no' && q.f === uid)); if (!q) throw Error('That offer is gone'); tr.ask = tr.ask.filter(z => z !== q);
-        if (act === 'no') { if (q.t === uid) this.log('nodeal', uid, q.y, q.f); } else if (!left(uid) || !left(q.f) || !this.swap(at(q.f), i, q.x, q.y)) throw Error('That deal is gone');
+        if (act === 'no') { if (q.t === uid) this.log('nodeal', uid, q.y, q.f); } else if (!free(at(q.f)) && (!left(uid) || !left(q.f)) || !this.swap(at(q.f), i, q.x, q.y, free(at(q.f)))) throw Error('That deal is gone');
       }
       this.tradeDone(); this.emit();
     }
     likes(i, j, x, y) { const lg = this.s.results.lg, t = inLg(lg, i), ro = swapIn(t.roster, x, y, t.six); return ro ? rateOf({ ...t, roster: ro }, this.s.settings.mode) - rateOf(t, this.s.settings.mode) + (staffOn(this.s.settings) ? manLean(lg, i, j, y).reduce((a, p, k) => a + p * FORM[k], 0) : 0) : -9; }   // how much a team wants to send x for y
-    swap(i, j, x, y) { // team i sends x to team j and gets y
+    swap(i, j, x, y, free) { // team i sends x to team j and gets y. free = between teammates, so it doesn't use up a trade
       const s = this.s, lg = s.results.lg, A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y, A.six), b = swapIn(B.roster, y, x, B.six), n = lg.pl.length; if (!a || !b) return false;
-      const put = (k, ro) => { const t = inLg(lg, k), q = { ...t, r0: t.r0 || t.roster, roster: ro }; if (k < n) { lg.pl = lg.pl.map((z, h) => h === k ? q : z); const p = this.p(q.id); if (p) { p.r0 = q.r0; p.roster = ro; } s.tr.n[q.id] = (s.tr.n[q.id] || 0) + 1; } else lg.ai = lg.ai.map((z, h) => h === k - n ? q : z); };
-      put(i, a); put(j, b); lg.tr = [...(lg.tr || []), { i, j, x, y }]; s.tr.ask = s.tr.ask.filter(q => ![x, y].includes(q.x) && ![x, y].includes(q.y)); this.log('deal', A.id, y, j < n ? B.id : String(j)); return true;
+      const put = (k, ro) => { const t = inLg(lg, k), q = { ...t, r0: t.r0 || t.roster, roster: ro }; if (k < n) { lg.pl = lg.pl.map((z, h) => h === k ? q : z); const p = this.p(q.id); if (p) { p.r0 = q.r0; p.roster = ro; } if (!free) s.tr.n[q.id] = (s.tr.n[q.id] || 0) + 1; } else lg.ai = lg.ai.map((z, h) => h === k - n ? q : z); };
+      if (free) s.tr.mt = { ...s.tr.mt, [A.pr]: (s.tr.mt?.[A.pr] || 0) + 1 }; put(i, a); put(j, b); lg.tr = [...(lg.tr || []), { i, j, x, y }]; s.tr.ask = s.tr.ask.filter(q => ![x, y].includes(q.x) && ![x, y].includes(q.y)); this.log('deal', A.id, y, j < n ? B.id : String(j)); return true;
     }
     tradeDone() { const s = this.s; if (s.phase === 'trade' && s.players.every(p => s.tr.done[p.id]) && !s.tr.ask.length) contestOn(s.settings) ? this.contest(this.now()) : this.secondHalf(); }
     /* three-point contest. at = when it opens, once the first half has played out on screen */
@@ -786,9 +799,9 @@
     }
     endLeague(at) { // rt[r] = when round r starts playing out on screen, or 0 if people played it live. fin = when the last game is over
       const s = this.s, set = s.settings, lg = s.results.lg; for (let r = roundsDone(lg); r < 3; r++) { const no = allByes(pairs(lg, r)); openRound(lg, r, set); lg.rt = [...lg.rt, no ? 0 : at]; if (!no) at += TIME.po + (r === 2 ? 900 : 0); } lg.fin = at;
-      const t = table(lg.days), rows = lg.pl.map((p, i) => ({ id: p.id, ...(lg.cup ? cupGames(lg, i) : { w: t.w[i], l: DAYS - t.w[i] }), s: lg.s[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), champ = rows[0].id;
+      const t = table(lg.days), rows = lg.pl.map((p, i) => ({ id: p.id, ...(lg.cup ? cupGames(lg, i) : { w: t.w[i], l: DAYS - t.w[i] }), s: lg.s[i], seed: lg.seeds.indexOf(i) + 1, r: reached(lg, i) })).sort((a, b) => b.r - a.r || a.seed - b.seed), duo = lg.duo ? duoTable(lg, rows) : null; if (duo) { const at_ = id => duo.findIndex(d => d.ids.includes(id)); rows.sort((a, b) => at_(a.id) - at_(b.id)); } const champ = rows[0].id;   // 2 v 2: the pairs in order, teammates next to each other
       s.phase = 'done'; s.deadline = null; s.po = null; const gp = tipped(lg), top = Math.max(0, ...Object.values(gp).map(x => x.p));
-      s.results = { ...s.results, rows, ties: [], champ, order: rows.map(x => x.id), ...(Object.keys(gp).length ? { gp, gw: Object.keys(gp).filter(id => gp[id].p === top && top >= GMIN) } : {}) }; s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
+      s.results = { ...s.results, rows, ties: [], champ, order: rows.map(x => x.id), ...(duo ? { duo } : {}), ...(Object.keys(gp).length ? { gp, gw: Object.keys(gp).filter(id => gp[id].p === top && top >= GMIN) } : {}) }; (duo ? duo[0].ids : [champ]).forEach(id => s.tally = { ...s.tally, [id]: (s.tally[id] || 0) + 1 });
     }
     async rematch() { return this.start(); }
     async lobby(settings) { this.s.phase = 'lobby'; if (settings) this.s.settings = { ...this.s.settings, ...settings }; this.emit(); }
@@ -1002,5 +1015,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

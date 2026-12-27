@@ -64,7 +64,7 @@
     start() { return this.act('room_start'); } rematch() { return this.act('room_start'); } lobby() { return this.act('room_lobby'); }
     setSettings(settings) { return this.act('room_settings', { settings }); }
     system(sys) { return this.act('room_system', { sys }); } coachSpin() { return this.act('room_coach_spin'); } hire(cid) { return this.act('room_hire', { cid }); }
-    spin() { return this.act('room_spin'); } bid(n, v = null) { return this.act('room_bid', { n, v }); } respin(what) { return this.act('room_respin', { what }); }
+    pair(k) { return this.act('room_pair', { k }); } spin() { return this.act('room_spin'); } bid(n, v = null) { return this.act('room_bid', { n, v }); } respin(what) { return this.act('room_respin', { what }); }
     pick(pid, lineup) { return this.act('room_pick', { pid, lineup }); } arrange(lineup) { return this.act('room_arrange', { lineup }); }
     steal(victim, pid, lineup) { return this.act('room_steal', { victim, pid, lineup }); } ban(pid) { return this.act('room_ban', { pid }); }
     skip(who) { return this.act('room_skip', { who }); } move(mv, ride) { return this.act('room_move', { mv, r: this.s.po?.r, g: this.s.po?.g, ride: !!ride }); } play(act, v = null) { return this.act('room_play', { r: this.s.po?.r, g: this.s.po?.g, act, v }); } guess(picks) { return this.act('room_guess', { r: this.s.po?.r, picks }); } staff(ids) { return this.act('room_staff', { ids }); } staffSpin() { return this.act('room_staff_spin'); }
