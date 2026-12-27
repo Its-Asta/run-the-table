@@ -43,6 +43,12 @@
     for (const s of tries) if (!done[s] && fitsSlot(id, s)) { const r = solve({ ...done, [s]: id }, rest, prefer); if (r) return r; }
     return null;
   }
+  /* With a bench there's a sixth spot, for anybody. Where does a new man go? A starting spot if he fits one, or the bench. If the bench man can fill the hole
+     in the five, he moves up. Returns { l: the five, six } or null */
+  function place(p, id, bench) {
+    const n = count(p.roster), l = n < 5 && seat(p.roster, id); if (l) return { l, six: p.six || null }; if (!bench) return null; if (!p.six) return { l: p.roster, six: id };
+    const up = n === 4 && seat(p.roster, p.six); return up ? { l: up, six: id } : null;
+  }
   const legal = lineup => { const ids = Object.values(lineup); return Object.keys(lineup).every(s => SLOTS.includes(s) && P[lineup[s]] && fitsSlot(lineup[s], s)) && new Set(ids).size === ids.length; };
 
   /* Playstyles: how the five fit together. The same list lives in rtt.style() in setup.sql. */
@@ -161,13 +167,22 @@
   }
   const realText = (p, mode) => { const c = comboOf(mode, p.t, p.e); return `The real ${eraLabel(p.e)} ${c.short} were ${p.real > 0 ? 'better' : 'weaker'} than this five looks on paper${c.best ? `. Their best season was ${c.best} wins` : ''}`; };
   const HOT = 1.5, formNotes = p => [...Object.entries(p?.fm || {}).map(([id, v]) => [v, v > 0 ? 'Caught fire' : 'Playing hurt', `${P[id].name} ${v > 0 ? 'got hot' : 'was hurt'} after the trade`]), ...(p?.hot ? [[HOT, 'Hot from three', `${P[p.hot].name} won the three-point contest`]] : []), ...(p?.mo?.v ? [[p.mo.v, 'Season moment', momentText(p)]] : [])];   // mo = what came out of the season moment. hot = your shooter, if he won the contest at the halfway point
+  /* The sixth man: he plays behind the weakest starter at a position he can play. Worth 1 point if he's as good as that man, up to 2 if he's better, down to
+     nothing if he's a lot worse, plus half a point if he brings something the five don't have. Same numbers as rtt.bench() in setup.sql. */
+  const BENCHES = [['playmaking', 'ast'], ['rebounding', 'reb'], ['shot blocking', 'blk'], ['steals', 'stl']];
+  function benchOf(p) { // { v: what he's worth, man: him, over: who he plays behind, adds: what he brings }
+    if (!p?.six || !p.roster) return null; const S = P[p.six], f = FIT[S.mode], at = SLOTS.filter((x, i) => S.mask >> i & 1 && p.roster[x]).map(x => P[p.roster[x]]), five = Object.values(p.roster).map(i => P[i]); if (!at.length) return null;
+    const over = at.reduce((a, q) => q.ovr < a.ovr ? q : a), adds = (BENCHES.find(([, k]) => S[k] >= f[k] && !five.some(q => q[k] >= f[k])) || (S.shoot && five.filter(q => q.shoot).length < 2 ? ['shooting'] : []))[0];
+    return { v: r1(Math.max(0, Math.min(2, 1 + (S.ovr - over.ovr) * .1)) + (adds ? .5 : 0)), man: S, over, adds };
+  }
+  const benchNote = p => { const b = benchOf(p); return b ? [[b.v, 'Sixth man', `${b.man.name} plays behind ${b.over.name}${b.adds ? ` and brings ${b.adds}` : ''}`, 1]] : []; };
   const dyNote = (ids, p) => { if (!p?.dy) return []; const l = ids.map(i => [p.dy[i] || 0, i]).filter(x => x[0]), v = r1(l.reduce((a, x) => a + x[0], 0) / 5); return v ? [[v, 'Growth and age', l.sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 3).map(([d, i]) => `${P[i].name} ${d > 0 ? '+' : ''}${d}`).join(', '), 1]] : []; };   // dynasty mode: how much better or worse each man is than on his card
   function strength(ids, mode, plan) {
-    const notes = [...dyNote(ids, plan), ...planNotes(ids, plan), ...notesFor(ids, mode, plan?.sys), ...plan?.real ? [[plan.real, 'Real-life strength', realText(plan, mode)]] : [], ...formNotes(plan)], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
+    const notes = [...dyNote(ids, plan), ...planNotes(ids, plan), ...benchNote(plan), ...notesFor(ids, mode, plan?.sys), ...plan?.real ? [[plan.real, 'Real-life strength', realText(plan, mode)]] : [], ...formNotes(plan)], avg = ids.reduce((a, i) => a + P[i].ovr, 0) / 5;
     return { avg, s: avg + notes.reduce((a, n) => a + n[0], 0), notes };
   }
   // coaches lift most teams, so the bar moves up with them (and down in tank mode, where everyone hires the wrong man)
-  const coachShift = x => !x.coach ? 0 : x.tank ? -10 : { nba: 4, star: 4.5, col: 3 }[x.mode];
+  const coachShift = x => !x.coach ? 0 : x.tank ? -10 : { nba: 4, star: 4.5, col: 3 }[x.mode] + (benchOn(x) ? 1 : 0);   // everybody has a sixth man, so he lifts the bar too
   const winP = (s, mode, shift = 0) => {
     s -= SHIFT[mode] + shift; const hi = Math.max(0, s - 92), lo = Math.max(0, 78 - s);
     return 1 / (1 + Math.exp(-(0.1 * (s - 83.5) + (shift > 0 ? 0.03 : 0.072) * hi * hi - 0.009 * lo * lo)));
@@ -191,7 +206,8 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
+  const benchOn = x => !!(x.bench && !x.tank), roundsIn = x => benchOn(x) ? 6 : 5, have = p => count(p.roster) + (p.six ? 1 : 0);   // bench = a sixth round for a man who comes off the bench
   const cupOn = x => !!(x.cup && x.league && !x.tank), tradeOn = x => !!(x.trade && x.league && !x.tank && !x.cup), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || tradeOn(x)));
   const clutchOn = x => !!(x.clutch && x.moves !== false && x.league && !x.tank && x.luck !== 'none'), guessOn = x => !!(x.guess && x.moves !== false && x.league && !x.tank), contestOn = x => !!(x.contest && x.league && !x.tank && !x.cup), momentsOn = x => !!(x.moments && x.league && !x.tank && !x.cup);
   /* four random coaches from one era */
@@ -205,7 +221,7 @@
   const erasFor = m => m === 'col' ? COL_ERAS : ERAS;
   const PRESETS = {
     Classic: {},
-    Quick: { bo: 3, staff: false, trade: false, contest: false, moments: false, timer: 20 },
+    Quick: { bench: false, bo: 3, staff: false, trade: false, contest: false, moments: false, timer: 20 },
     Tournament: { cup: true, bo: 3 },
     'Ball Knowledge': { stats: false },
     'No Mercy': { stats: false, respins: 0, timer: 15 },
@@ -247,14 +263,15 @@
   function squad(c, taken) { // the best five who are still free and can line up together
     let ro = {}; for (const i of [...c.ids].sort((a, b) => P[b].ovr - P[a].ovr || a - b)) { if (taken.has(P[i].person)) continue; const n = seat(ro, i); if (n) { ro = n; if (count(ro) === 5) return ro; } } return null;
   }
+  const benchMan = (c, ro, taken) => { const mine = new Set(Object.values(ro).map(i => P[i].person)); return [...c.ids].sort((a, b) => P[b].ovr - P[a].ovr || a - b).find(i => !taken.has(P[i].person) && !mine.has(P[i].person)) || null; };   // the best man left in that squad
   /* AI teams run whatever suits their five and their coach best, and stick with what they're known for when it's close */
   function bestSys(roster, coach, mode, known) { let top = -1e9, out = known; for (let i = 0; i < 8; i++) { const v = strength(Object.values(roster), mode, { roster, sys: i, coach }).s + (i === known ? 1.5 : 0); if (v > top + 1e-9) { top = v; out = i; } } return out; }
   /* ...and they're as good as that team really was: c.real (tools/real.py) moves a squad towards its real results. A great team loses a third of that for each star who got drafted away */
   function realFor(c, roster, taken) { if (c.real <= 0) return c.real; const low = Math.min(...Object.values(roster).map(i => P[i].ovr)), gone = c.ids.filter(i => taken.has(P[i].person) && P[i].ovr >= low).length; return r1(c.real * Math.max(0, 3 - gone) / 3); }
   function rivals(n, set, taken, hired) {
     const pool = combos.filter(c => c.mode === set.mode && c.era !== 'LEG').map(c => [set.eras.length && !set.eras.includes(c.era) ? 1 + Math.random() : Math.random(), c]).sort((a, b) => a[0] - b[0]), out = [];
-    for (const [, c] of [...pool, ...pool]) { if (out.length === n) break; const ro = squad(c, taken); if (!ro) continue; const real = realFor(c, ro, taken); if (!set.dupes) Object.values(ro).forEach(i => taken.add(P[i].person));
-      const co = set.coach && c.coach && !hired.has(c.coach) ? c.coach : 0; if (co && !set.dupes) hired.add(co); out.push({ t: c.team, e: c.era, roster: ro, real, ...(set.coach ? { sys: set.mode === 'star' ? c.sys : bestSys(ro, co, set.mode, co ? COACH[co].prime : c.sys), coach: co } : {}) }); }
+    for (const [, c] of [...pool, ...pool]) { if (out.length === n) break; const ro = squad(c, taken); if (!ro) continue; const real = realFor(c, ro, taken), six = benchOn(set) ? benchMan(c, ro, taken) : null; if (!set.dupes) [...Object.values(ro), ...(six ? [six] : [])].forEach(i => taken.add(P[i].person));
+      const co = set.coach && c.coach && !hired.has(c.coach) ? c.coach : 0; if (co && !set.dupes) hired.add(co); out.push({ t: c.team, e: c.era, roster: ro, ...(six ? { six } : {}), real, ...(set.coach ? { sys: set.mode === 'star' ? c.sys : bestSys(ro, co, set.mode, co ? COACH[co].prime : c.sys), coach: co } : {}) }); }
     return out;
   }
   function pairWins(p, n, luck) { let w = 0; for (let i = 0; i < n; i++) if (Math.random() < p) w++; return luck === 'none' ? Math.round(n * p) : luck === 'low' ? Math.round(n * p + (w - n * p) / 2) : w; }
@@ -399,7 +416,8 @@
   }
 
   /* ---------- trade deadline: after 41 games ---------- */
-  function swapIn(ro, out, inn) { // the lineup after trading one man for another, or null if it doesn't work
+  function swapIn(ro, out, inn, six) { // the lineup after trading one man for another, or null if it doesn't work. six = their bench man, who can't show up twice
+    if (six && P[six].person === P[inn].person) return null;
     const at = SLOTS.find(s => ro[s] === out), rest = { ...ro }; if (!at) return null; delete rest[at]; const ids = SLOTS.filter(s => rest[s]).map(s => rest[s]); if (ids.some(i => P[i].person === P[inn].person)) return null;
     return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
   }
@@ -412,14 +430,14 @@
     const me = inLg(lg, i), n = lg.pl.length, mine = Object.values(me.roster), pool = [], out = [], have = rateOf(me, set.mode), base = fix && me.sys != null ? hits(me, set.mode) : 3; if (fix && base > 2) return out;
     lg.ai.forEach((t, k) => mine.forEach(x => Object.values(t.roster).forEach(y => { if (Math.abs(P[x].ovr - P[y].ovr) <= (fix ? 10 : 7) && !kept.includes(y)) pool.push([Math.random(), n + k, x, y]); }))); pool.sort((a, b) => a[0] - b[0]);
     for (const [, j, x, y] of pool) {
-      if (out.length === (n > 5 && !fix ? 2 : 3)) break; if (out.some(o => o.j === j || !fix && o.x === x || o.y === y)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y); if (!ro || fix && hits({ ...me, roster: ro }, set.mode) <= base) continue; const r2 = swapIn(t.roster, y, x); if (!r2) continue;
+      if (out.length === (n > 5 && !fix ? 2 : 3)) break; if (out.some(o => o.j === j || !fix && o.x === x || o.y === y)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y, me.six); if (!ro || fix && hits({ ...me, roster: ro }, set.mode) <= base) continue; const r2 = swapIn(t.roster, y, x, t.six); if (!r2) continue;
       const d = rateOf({ ...me, roster: ro }, set.mode) - have; if (d < -1.5 || d > (fix ? 3 : 2) || rateOf({ ...t, roster: r2 }, set.mode) - rateOf(t, set.mode) < -2) continue; out.push(fix ? { j, x, y, s: 1 } : { j, x, y });
     } return out;
   }
   /* Would team j send y to team i for x? Yes if x is about as good and doesn't wreck their lineup, or if he makes them better. If y would lift team i a lot, they know it, and they want more for him.
      The screen runs the same check, so you see the answer before you ask: 1 = yes, 0 = no, -1 = they want more. Same as rtt.takes in setup.sql */
   function takes(lg, i, j, x, y, set) {
-    const A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y), b = swapIn(B.roster, y, x); if (!a || !b) return 0; const up = (t, ro) => rateOf({ ...t, roster: ro }, set.mode) - rateOf(t, set.mode), v = up(B, b), o = P[x].ovr - P[y].ovr;
+    const A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y, A.six), b = swapIn(B.roster, y, x, B.six); if (!a || !b) return 0; const up = (t, ro) => +(rateOf({ ...t, roster: ro }, set.mode) - rateOf(t, set.mode)).toFixed(2), v = up(B, b), o = +(P[x].ovr - P[y].ovr).toFixed(1);
     return !(o >= -1 ? v >= -2 : o >= -4 && v >= .3) ? 0 : up(A, a) <= LIFT ? 1 : -1;
   }
   const manLean = (lg, i, j, id) => lean(lg.z, manKey(id, i), advisers(inLg(lg, i), inLg(lg, j).sys), 3);   // how team i's coaches rate the health of a man on team j
@@ -455,7 +473,7 @@
     log(k, uid, a, b) { this.s.log = [...this.s.log.slice(-19), { n: (this.s.log.at(-1)?.n || 0) + 1, k, u: uid, a, b }]; }
     async start() {
       const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
-      s.players.forEach(p => Object.assign(p, { roster: {}, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
+      s.players.forEach(p => Object.assign(p, { roster: {}, six: null, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
       this.next('start'); this.emit();
     }
     next(after) { // ban, then system, then coach, then two assistants, then the draft
@@ -466,12 +484,12 @@
     round(n) { const s = this.s; s.phase = 'draft'; s.round = n; s.deadline = this.dl(n === 1 ? 1500 : 800); s.players.forEach(p => p.spin = null); this.plans = {}; }
     taken(uid) {
       const s = this.s, t = new Set(s.bans);
-      s.players.forEach(p => { if (!s.settings.dupes || p.id === uid) Object.values(p.roster).forEach(i => t.add(P[i].person)); });
+      s.players.forEach(p => { if (!s.settings.dupes || p.id === uid) [...Object.values(p.roster), ...(p.six ? [p.six] : [])].forEach(i => t.add(P[i].person)); });
       return t;
     }
-    open(uid, c) { const t = this.taken(uid), r = this.p(uid).roster; return c.ids.filter(i => !t.has(P[i].person) && seat(r, i)); }
+    open(uid, c) { const t = this.taken(uid), p = this.p(uid), b = benchOn(this.s.settings); return c.ids.filter(i => !t.has(P[i].person) && place(p, i, b)); }
     choices(uid, test) { const s = this.s, er = s.settings.eras.length ? s.settings.eras : erasFor(s.settings.mode); return combos.filter(c => c.mode === s.settings.mode && er.includes(c.era) && test(c) && this.open(uid, c).length); }
-    need(uid) { const p = this.p(uid), s = this.s; if (s.phase !== 'draft') throw Error('The draft is over'); if (count(p.roster) >= s.round) throw Error('You already picked this round'); return p; }
+    need(uid) { const p = this.p(uid), s = this.s; if (s.phase !== 'draft') throw Error('The draft is over'); if (have(p) >= s.round) throw Error('You already picked this round'); return p; }
     async spin(uid = this.me) {
       const p = this.need(uid); if (p.spin) return;
       const c = pickOne(this.choices(uid, () => true)); if (!c) throw Error('Nobody left to draft');
@@ -488,25 +506,25 @@
      
       p.spin = { t: c.team, e: c.era, n: p.spin.n + 1, k: what === 'free' ? 'both' : what }; this.emit();
     }
-    check(p, lineup, id) {
-      const want = [...Object.values(p.roster), ...(id ? [id] : [])].sort().join(), got = Object.values(lineup).sort().join();
-      if (want !== got || !legal(lineup)) throw Error('That lineup does not work');
+    check(p, lineup, id) { // is this a lineup he could play? Whoever is left out of it goes to the bench, and that's what it returns
+      const all = [...Object.values(p.roster), ...(p.six ? [p.six] : []), ...(id ? [id] : [])], got = Object.values(lineup), out = all.filter(i => !got.includes(i));
+      if (got.length + out.length !== all.length || out.length > (benchOn(this.s.settings) ? 1 : 0) || !legal(lineup)) throw Error('That lineup does not work'); return out[0] || null;
     }
     async pick(id, lineup, uid = this.me, auto) {
       const p = this.need(uid); if (!p.spin) throw Error('Spin first');
       if (P[id].team !== p.spin.t || P[id].era !== p.spin.e || P[id].mode !== this.s.settings.mode) throw Error('He is not on this team');
       if (this.taken(uid).has(P[id].person)) throw Error('TAKEN');
-      this.check(p, lineup, id); p.roster = lineup; p.picks = [...p.picks, { id, r: this.s.round, auto: !!auto }]; p.spin = null;
+      p.six = this.check(p, lineup, id); p.roster = lineup; p.picks = [...p.picks, { id, r: this.s.round, auto: !!auto }]; p.spin = null;
       this.log('pick', uid, id); this.advance(); this.emit();
     }
-    async arrange(lineup, uid = this.me) { const p = this.p(uid); this.check(p, lineup); p.roster = lineup; this.emit(); }
+    async arrange(lineup, uid = this.me) { const p = this.p(uid); p.six = this.check(p, lineup); p.roster = lineup; this.emit(); }
     async steal(victim, id, lineup, uid = this.me) {
-      const p = this.need(uid), v = this.p(victim), slot = SLOTS.find(s => v.roster[s] === id);
+      const p = this.need(uid), v = this.p(victim), slot = SLOTS.find(s => v.roster[s] === id) || v.six === id && 'six';
       if (!p.steal) throw Error('Your steal card is used up'); if (!slot) throw Error('He is not there any more');
       if (v.picks.find(x => x.id === id)?.stolen) throw Error('Stolen players are safe');
-      if (Object.values(p.roster).some(i => P[i].person === P[id].person)) throw Error('You already have him');
-      this.check(p, lineup, id); p.roster = lineup; p.steal = false; p.spin = null; p.picks = [...p.picks, { id, r: this.s.round, stolen: true }];
-      v.roster = { ...v.roster }; delete v.roster[slot]; v.picks = v.picks.filter(x => x.id !== id); v.spin = null; delete this.plans[victim];
+      if ([...Object.values(p.roster), p.six].some(i => i && P[i].person === P[id].person)) throw Error('You already have him');
+      p.six = this.check(p, lineup, id); p.roster = lineup; p.steal = false; p.spin = null; p.picks = [...p.picks, { id, r: this.s.round, stolen: true }];
+      if (slot === 'six') v.six = null; else { v.roster = { ...v.roster }; delete v.roster[slot]; } v.picks = v.picks.filter(x => x.id !== id); v.spin = null; delete this.plans[victim];
       if (this.s.deadline) this.s.deadline = Math.max(this.s.deadline, this.now() + 20000);
       this.log('steal', uid, id, victim); this.advance(); this.emit();
     }
@@ -548,12 +566,12 @@
       const s = this.s, p = this.p(uid), h = this.hired(); if (s.phase !== 'staff' || p.staff) return; if (ids.length !== 2 || ids[0] === ids[1] || !ids.every(i => p.as.c.includes(i))) throw Error('Hire two of these six'); if (ids.some(i => h.has(i))) throw Error('HIRED');
       p.staff = [...ids]; if (s.players.every(x => x.staff)) this.next('staff'); this.emit();
     }
-    advance() { const s = this.s; if (s.players.every(p => count(p.roster) >= s.round)) { if (s.round < 5) this.round(s.round + 1); else this.finish(); } }
+    advance() { const s = this.s; if (s.players.every(p => have(p) >= s.round)) { if (s.round < roundsIn(s.settings)) this.round(s.round + 1); else this.finish(); } }
     auto(uid) {
-      const p = this.p(uid), s = this.s; if (count(p.roster) >= s.round) return;
+      const p = this.p(uid), s = this.s; if (have(p) >= s.round) return;
       if (!p.spin || !this.open(uid, comboOf(s.settings.mode, p.spin.t, p.spin.e)).length) { const c = pickOne(this.choices(uid, () => true)); p.spin = { t: c.team, e: c.era, n: 1, k: 'both' }; }
       const o = this.open(uid, comboOf(s.settings.mode, p.spin.t, p.spin.e)).sort((a, b) => (P[b].ovr - P[a].ovr) * (s.settings.tank ? -1 : 1));
-      this.pick(o[0], seat(p.roster, o[0]), uid, true);
+      this.pick(o[0], place(p, o[0], benchOn(s.settings)).l, uid, true);
     }
     finish() {
       if (this.s.settings.league && !this.s.settings.tank) return this.finishLeague();
@@ -567,13 +585,13 @@
     }
     finishLeague() { // the regular season, up to the trade deadline if there is one
       if (cupOn(this.s.settings)) return this.openCup();
-      const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) }));
-      const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
+      const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) }));
+      const taken = new Set(set.dupes ? [] : s.players.flatMap(p => [...Object.values(p.roster), ...(p.six ? [p.six] : [])].map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
       const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
     }
     openCup() { // a tournament: no season and no other teams. The best team is the first seed
-      const s = this.s, set = s.settings, pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) })), rate = pl.map(p => rateOf(p, set.mode)), at = this.now() + 900;
+      const s = this.s, set = s.settings, pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) })), rate = pl.map(p => rateOf(p, set.mode)), at = this.now() + 900;
       s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, gd: 1, po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
     }
     stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
@@ -604,7 +622,7 @@
       else if (act === 'ai') { // a trade with one of the other teams in the league: k = the team
         if (!(k >= lg.pl.length && k < TEAMS)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (keptFor(tr, uid, y) != null) throw Error('Somebody else has an offer for him'); if (takes(lg, i, k, x, y, s.settings) < 1) throw Error('They said no'); if (!this.swap(i, k, x, y)) throw Error('That deal is gone');
       } else if (act === 'ask') {
-        const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y), b = swapIn(lg.pl[j].roster, y, x); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
+        const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y, lg.pl[i].six), b = swapIn(lg.pl[j].roster, y, x, lg.pl[j].six); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
         tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (takes(lg, i, j, x, y, s.settings) < 1) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
       } else if (act === 'yes' || act === 'no') {
         const q = tr.ask.find(q => q.id === k && (q.t === uid || act === 'no' && q.f === uid)); if (!q) throw Error('That offer is gone'); tr.ask = tr.ask.filter(z => z !== q);
@@ -612,9 +630,9 @@
       }
       this.tradeDone(); this.emit();
     }
-    likes(i, j, x, y) { const lg = this.s.results.lg, t = inLg(lg, i), ro = swapIn(t.roster, x, y); return ro ? rateOf({ ...t, roster: ro }, this.s.settings.mode) - rateOf(t, this.s.settings.mode) + (staffOn(this.s.settings) ? manLean(lg, i, j, y).reduce((a, p, k) => a + p * FORM[k], 0) : 0) : -9; }   // how much a team wants to send x for y
+    likes(i, j, x, y) { const lg = this.s.results.lg, t = inLg(lg, i), ro = swapIn(t.roster, x, y, t.six); return ro ? rateOf({ ...t, roster: ro }, this.s.settings.mode) - rateOf(t, this.s.settings.mode) + (staffOn(this.s.settings) ? manLean(lg, i, j, y).reduce((a, p, k) => a + p * FORM[k], 0) : 0) : -9; }   // how much a team wants to send x for y
     swap(i, j, x, y) { // team i sends x to team j and gets y
-      const s = this.s, lg = s.results.lg, A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y), b = swapIn(B.roster, y, x), n = lg.pl.length; if (!a || !b) return false;
+      const s = this.s, lg = s.results.lg, A = inLg(lg, i), B = inLg(lg, j), a = swapIn(A.roster, x, y, A.six), b = swapIn(B.roster, y, x, B.six), n = lg.pl.length; if (!a || !b) return false;
       const put = (k, ro) => { const t = inLg(lg, k), q = { ...t, r0: t.r0 || t.roster, roster: ro }; if (k < n) { lg.pl = lg.pl.map((z, h) => h === k ? q : z); const p = this.p(q.id); if (p) { p.r0 = q.r0; p.roster = ro; } s.tr.n[q.id] = (s.tr.n[q.id] || 0) + 1; } else lg.ai = lg.ai.map((z, h) => h === k - n ? q : z); };
       put(i, a); put(j, b); lg.tr = [...(lg.tr || []), { i, j, x, y }]; s.tr.ask = s.tr.ask.filter(q => ![x, y].includes(q.x) && ![x, y].includes(q.y)); this.log('deal', A.id, y, j < n ? B.id : String(j)); return true;
     }
@@ -733,18 +751,22 @@
         const sg = s.settings.tank ? -1 : 1, o = p.cs.c.filter(c => !h.has(c)).map(c => [sg * COACH[c].rate[p.sys] + (Math.random() - .5) * 40, c]).sort((a, b) => b[0] - a[0]);
         if (o[0][0] < 60 && p.rc && p.cs.n < 2) { this.coachSpin(p.id); pl.at = now + 2500 + Math.random() * 2500; return; } this.hire(o[0][1], p.id); return;
       }
-      if (count(p.roster) >= s.round) return;
+      if (have(p) >= s.round) return;
       if (!p.spin) { this.spin(p.id); pl.at = now + 2600 + Math.random() * 5000; return; }
-      const sign = s.settings.tank ? -1 : 1, mine = Object.values(p.roster), care = [0, 0, 0, .15, .3, .6][s.round] * 5; // bots start caring about team fit late in the draft
-      const fit = i => care ? notesFor([...mine, i], s.settings.mode, p.sys).reduce((a, n) => a + n[0], 0) + (p.sys == null ? 0 : asks(seat(p.roster, i), p.sys, s.settings.mode).reduce((a, k) => a + 2.5 * Math.min(1, k.have / k.need) * (k.ok ? 1.15 : 1), 0)) : 0, val = i => sign * (P[i].ovr + care * fit(i) + (p.sys === undefined ? 0 : +P[i].fit[p.sys] * .8)) + (Math.random() + Math.random() - 1) * 5;
-      const o = this.open(p.id, comboOf(s.settings.mode, p.spin.t, p.spin.e)).map(i => [val(i), i]).sort((a, b) => b[0] - a[0]);
+      const sign = s.settings.tank ? -1 : 1, mine = Object.values(p.roster), bn = benchOn(s.settings), care = [0, 0, 0, .15, .3, .6, .6][s.round] * 5; // bots start caring about team fit late in the draft
+      const fit = i => care ? notesFor([...mine, i], s.settings.mode, p.sys).reduce((a, n) => a + n[0], 0) + (p.sys == null ? 0 : asks(place(p, i, bn).l, p.sys, s.settings.mode).reduce((a, k) => a + 2.5 * Math.min(1, k.have / k.need) * (k.ok ? 1.15 : 1), 0)) : 0, val = i => sign * (P[i].ovr + care * fit(i) + (p.sys === undefined ? 0 : +P[i].fit[p.sys] * .8)) + (Math.random() + Math.random() - 1) * 5;
+      const all = this.open(p.id, comboOf(s.settings.mode, p.spin.t, p.spin.e)), fits = count(p.roster) < 5 ? all.filter(i => seat(p.roster, i)) : all;   // starters first, then the best sixth man
+      if (fits.length && count(p.roster) === 5 && !p.six) { // could he start? Or does he come off the bench?
+        const top = fits.flatMap(i => [p.roster, ...SLOTS.filter(x => fitsSlot(i, x)).map(x => ({ ...p.roster, [x]: i }))].map(ro => { const six = ro === p.roster ? i : Object.values(p.roster).find(z => !Object.values(ro).includes(z)); return [strength(Object.values(ro), s.settings.mode, { ...p, roster: ro, six }).s + Math.random() * 3.5, i, ro]; })).sort((a, b) => b[0] - a[0])[0]; this.pick(top[1], top[2], p.id); return;
+      }
+      const o = (fits.length ? fits : all).map(i => [val(i), i]).sort((a, b) => b[0] - a[0]);
       if (!o.length) { this.respin('free', p.id); pl.at = now + 2500; return; }
       if (p.steal && s.round > 2 && Math.random() < .35) {
-        let best = null; s.players.forEach(v => { if (v !== p) v.picks.forEach(k => { const l = !k.stolen && !Object.values(p.roster).some(i => P[i].person === P[k.id].person) && seat(p.roster, k.id); if (l && sign * (P[k.id].ovr - P[o[0][1]].ovr) > 5 && (!best || sign * (P[k.id].ovr - P[best.id].ovr) > 0)) best = { v: v.id, id: k.id, l }; }); });
+        let best = null; s.players.forEach(v => { if (v !== p) v.picks.forEach(k => { const l = !k.stolen && ![...Object.values(p.roster), p.six].some(i => i && P[i].person === P[k.id].person) && count(p.roster) < 5 && seat(p.roster, k.id); if (l && sign * (P[k.id].ovr - P[o[0][1]].ovr) > 5 && (!best || sign * (P[k.id].ovr - P[best.id].ovr) > 0)) best = { v: v.id, id: k.id, l }; }); });
         if (best) { this.steal(best.v, best.id, best.l, p.id); return; }
       }
       if (!s.settings.tank && P[o[0][1]].ovr < 84 && (p.rt || p.re) && p.spin.n < 3) { const n = p.spin.n; this.respin(p.rt ? 'team' : 'era', p.id).catch(() => { }); if (p.spin.n !== n) { pl.at = now + 2200 + Math.random() * 2500; return; } }
-      this.pick(o[0][1], seat(p.roster, o[0][1]), p.id);
+      this.pick(o[0][1], place(p, o[0][1], bn).l, p.id);
     }
   }
   /* Pass and play: 2 to 8 people on one phone, with bots if they want. Same rules as a solo room, but people go one at a time in a
@@ -757,7 +779,7 @@
       this.s.players = [...names.map((n, i) => ({ ...(n.name ? n : { name: n }), id: 'h' + i, human: true })), ...this.s.players.slice(1)];
     }
     dl() { return null; }
-    waiting(p) { const s = this.s; return s.phase === 'moment' ? !(p.id in s.ms.ok) : s.phase === 'three' ? s.th.in.includes(p.id) && !s.th.ok[p.id] : s.phase === 'po' ? this.owes(p.id) : s.phase === 'trade' ? !s.tr.done[p.id] || s.tr.ask.some(q => q.t === p.id) : s.phase === 'staff' ? !p.staff : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && count(p.roster) < s.round; }
+    waiting(p) { const s = this.s; return s.phase === 'moment' ? !(p.id in s.ms.ok) : s.phase === 'three' ? s.th.in.includes(p.id) && !s.th.ok[p.id] : s.phase === 'po' ? this.owes(p.id) : s.phase === 'trade' ? !s.tr.done[p.id] || s.tr.ask.some(q => q.t === p.id) : s.phase === 'staff' ? !p.staff : s.phase === 'ban' ? p.ban === undefined : s.phase === 'system' ? p.sys === undefined : s.phase === 'coach' ? !p.coach : s.phase === 'draft' && have(p) < s.round; }
     async start() { this.up = false; this.key = ''; this.flip = true; this.fresh = true; return super.start(); }
     emit() { this.settle(); super.emit(); }
     clock() { const s = this.s; this.up = true; s.nx = null; s.cover = false; s.deadline = s.settings.timer && s.phase !== 'three' ? this.now() + turn(s.phase, s.settings.timer) : null; }
@@ -799,7 +821,7 @@
   const GROW = [[22, 2.2, 1.8], [25, 1.4, 1.6], [28, .4, 1.4], [31, -.6, 1.5], [34, -2, 1.8], [99, -3.5, 2]];   // up to this age: how much he usually changes in a summer, and how much that varies
   const bell = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
   class DynastyRoom extends LocalRoom {
-    constructor(me, settings) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true }, DYN.bots); }
+    constructor(me, settings) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true, bench: false }, DYN.bots); }
     async start() { if (!this.s.dyn) this.s.dyn = { z: rand(1e6), y: 1, men: {}, trust: DYN.trust, hist: [] }; return super.start(); }
     terms(id, y = this.s.dyn.y) { // his age and what he'd sign for. The same all year, so it's what you see before you pick him
       const k = this.s.dyn.z + '.' + y + '.' + id, a = 20 + Math.floor(15 * mix(k + 'a') ** 1.15), v = .85 + .3 * mix(k + 'm'), q = mix(k + 'c'); return { a, c: a > 32 ? 1 + (q > .5) : q < .15 ? 1 : q < .45 ? 2 : q < .75 ? 3 : 4, m: Math.max(DYN.min, Math.round(market(P[id].ovr) * (y === 1 ? .6 : v))) };
@@ -858,7 +880,7 @@
   /* Daily challenge: same five spins for everyone, no timer, no respins */
   class DailyRoom extends LocalRoom {
     constructor(me, day, saved, submit, wk) { // wk = {week, n} for a draft of the weekly challenge
-      const d = wk ? weekly(wk.week, wk.n) : daily(day); super(me, { mode: d.mode, respins: 0, timer: 0, league: false }, 0);
+      const d = wk ? weekly(wk.week, wk.n) : daily(day); super(me, { mode: d.mode, respins: 0, timer: 0, league: false, bench: false }, 0);
       this.day = day; this.spins = d.spins; this.four = d.coaches; this.submit = submit; this.s.daily = day; if (wk) this.s.wk = wk; this.start();
       const p0 = this.s.players[0]; if (saved?.sys != null) { p0.sys = saved.sys; this.next('system'); } if (saved?.coach) { p0.coach = saved.coach; this.next('coach'); }
       if (saved?.coach && saved.picks) for (const k of saved.picks) { const p = this.s.players[0]; p.roster = seat(p.roster, k) || p.roster; p.picks.push({ id: k, r: p.picks.length + 1 }); if (this.s.round < 5) this.round(this.s.round + 1); }
@@ -880,7 +902,7 @@
      are worked out the same way with no luck, so it only comes down to the picks. The whole challenge fits in the link. */
   const b36 = n => n.toString(36), un = x => parseInt(x, 36);
   function packTeam(p, tank) { // ids in the order they were drafted, where each one plays, system, coach, the four coaches on offer
-    const ids = p.picks.map(k => k.id); if (ids.length !== 5) return null; const eras = erasFor(P[ids[0]].mode), cs = p.cs?.c?.includes(p.coach) ? p.cs : null; if (p.sys != null && !cs) return null;
+    const five = Object.values(p.r0 || p.roster), ids = p.picks.map(k => k.id).filter(i => five.includes(i)); if (ids.length !== 5) return null; const eras = erasFor(P[ids[0]].mode), cs = p.cs?.c?.includes(p.coach) ? p.cs : null; if (p.sys != null && !cs) return null;
     return ['1', ids.map(b36).join('-'), ids.map(i => SLOTS.findIndex(x => (p.r0 || p.roster)[x] === i)).join(''), tank ? 1 : 0, ...(p.sys == null ? [] : [p.sys, b36(p.coach), eras.indexOf(cs.e), cs.c.map(b36).join('-')])].join('.');
   }
   function unpackTeam(code) { // null if anything about it is off
@@ -895,7 +917,7 @@
   const fixedWins = (p, mode, tank) => { const st = strength(Object.values(p.roster), mode, p); return { s: +st.s.toFixed(2), w: Math.round(82 * winP(st.s, mode, coachShift({ mode, coach: p.sys != null, tank }))) }; };
   class BeatRoom extends LocalRoom {
     constructor(me, ch) { // ch = unpackTeam() plus the name of whoever sent it
-      super(me, { mode: ch.mode, respins: 0, timer: 0, league: false, luck: 'none', tank: ch.tank, coach: ch.sys != null, moves: false }, 0); this.ch = ch; this.s.beat = { name: ch.name, w: fixedWins(ch, ch.mode, ch.tank).w }; this.start();
+      super(me, { mode: ch.mode, respins: 0, timer: 0, league: false, luck: 'none', tank: ch.tank, coach: ch.sys != null, moves: false, bench: false }, 0); this.ch = ch; this.s.beat = { name: ch.name, w: fixedWins(ch, ch.mode, ch.tank).w }; this.start();
     }
     async start() { this.s.players = this.s.players.filter(p => p.id !== 'rival'); return super.start(); }
     async spin() { const p = this.need(this.me); if (p.spin) return; const q = P[this.ch.picks[this.s.round - 1].id]; p.spin = { t: q.team, e: q.era, n: 1, k: 'both' }; this.emit(); }
@@ -907,5 +929,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
