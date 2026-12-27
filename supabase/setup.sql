@@ -49,6 +49,15 @@ create table if not exists public.weekly (
   at timestamptz not null default now(), primary key (week,n,user_id));   -- w = wins, b = the bonus for the week's theme
 create table if not exists rtt.weeks (week text primary key, winner uuid references public.profiles(id) on delete set null, score int, players int, at timestamptz not null default now());   -- weeks that are over
 alter table public.weekly enable row level security;
+create table if not exists public.crews (
+  id uuid primary key default gen_random_uuid(), name text not null, code text not null unique, owner uuid references public.profiles(id) on delete set null, at timestamptz not null default now());
+create table if not exists public.crew_members (
+  crew uuid not null references public.crews(id) on delete cascade, user_id uuid not null references public.profiles(id) on delete cascade, ok boolean not null default false, asked_by uuid,
+  at timestamptz not null default now(), primary key (crew,user_id));   -- ok = he's in. Until then he's been asked. at = when he joined: only games after that count
+create index if not exists crew_members_user on public.crew_members (user_id);
+create table if not exists rtt.crew_champs (crew uuid not null references public.crews(id) on delete cascade, month date not null, user_id uuid references public.profiles(id) on delete set null, name text, pts int not null, played int not null, primary key (crew,month));   -- months that are over
+alter table public.crews enable row level security; alter table public.crew_members enable row level security;
+revoke all on public.crews, public.crew_members, public.weekly from anon, authenticated;
 -- The website can only read rooms it is in and invites sent to it. Everything else goes through the functions below.
 drop policy if exists "read own rooms" on public.rooms;
 create policy "read own rooms" on public.rooms for select to authenticated using ((select auth.uid()) = any(members));
@@ -1277,7 +1286,7 @@ end $$;
 create or replace function public.friend_block(who uuid, block boolean) returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=rtt.real_me();
 begin
-  if block and who<>u then insert into public.blocks values(u,who) on conflict do nothing; delete from public.friendships where a=least(u,who) and b=greatest(u,who); delete from public.invites where from_id=who and to_id=u;
+  if block and who<>u then insert into public.blocks values(u,who) on conflict do nothing; delete from public.friendships where a=least(u,who) and b=greatest(u,who); delete from public.invites where from_id=who and to_id=u; delete from public.crew_members where user_id=u and not ok and asked_by=who;
   else delete from public.blocks where by_id=u and blocks.who=friend_block.who; end if; return public.friends_list();
 end $$;
 create or replace function public.room_invite(rid uuid, who uuid) returns void language plpgsql security definer set search_path='' as $$
@@ -1287,12 +1296,90 @@ begin
   delete from public.invites where (room=rid and to_id=who) or at<now()-interval '1 day';
   insert into public.invites(room,code,mode,from_id,from_name,to_id) values(rid,st->>'code',coalesce(st->'settings'->>'game',st->'settings'->>'mode'),u,me->>'name',who);
 end $$;
+-- ---------- crews: a group of friends with a table that starts again every month ----------
+-- In every online game with two or more of the crew in it, you get a point for each of them you finish ahead of, and two more if you win a title
+create or replace function rtt.crew_table(c uuid, m date) returns table(user_id uuid, pts int, g int, t int, rank int) language sql stable as $$
+  with r as (select x.gid,x.user_id,x.place,x.info is not null t from public.results x join public.crew_members k on k.crew=c and k.ok and k.user_id=x.user_id and x.at>=k.at where x.at>=m::timestamp at time zone 'utc' and x.at<(m+interval '1 month') at time zone 'utc'),
+    p as (select a.gid,a.user_id,a.t,count(*) filter (where b.place>a.place) up from r a join r b on b.gid=a.gid and b.user_id<>a.user_id group by 1,2,3),
+    s as (select k.user_id,coalesce(sum(p.up)+2*count(*) filter (where p.t),0)::int pts,count(p.gid)::int g,(count(*) filter (where p.t))::int t from public.crew_members k left join p on p.user_id=k.user_id where k.crew=c and k.ok group by k.user_id)
+  select s.*,(rank() over (order by s.pts desc,s.t desc,s.g))::int from s $$;
+create or replace function rtt.crew_in(c uuid, u uuid) returns boolean language sql stable as $$ select exists(select 1 from public.crew_members where crew=c and user_id=u and ok) $$;
+create or replace function rtt.crew_settle(c uuid) returns void language plpgsql volatile as $$   -- crowns the champion of every month that's over. With three or more people playing he gets Buckets and a badge too
+declare d date:=date_trunc('month',(select at from public.crews where id=c) at time zone 'utc')::date; now_ date:=date_trunc('month',now() at time zone 'utc')::date; x record; n int;
+begin
+  d:=greatest(d,(now_-interval '12 months')::date);
+  while d<now_ loop
+    if not exists(select 1 from rtt.crew_champs q where q.crew=c and q.month=d) then
+      select count(*) into n from rtt.crew_table(c,d) z where z.g>0; select z.*,p.username into x from rtt.crew_table(c,d) z join public.profiles p on p.id=z.user_id join public.crew_members k on k.crew=c and k.user_id=z.user_id where z.pts>0 order by z.rank,k.at limit 1;
+      insert into rtt.crew_champs(crew,month,user_id,name,pts,played) values(c,d,x.user_id,x.username,coalesce(x.pts,0),n) on conflict do nothing;
+      if found and x.user_id is not null and n>2 then perform rtt.award(x.user_id,'crew'); perform rtt.pay(x.user_id,'crew_win',100,100); end if;
+    end if; d:=(d+interval '1 month')::date; end loop;
+end $$;
+create or replace function public.crew_list() returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid:=rtt.real_me(); c uuid; m date:=date_trunc('month',now() at time zone 'utc')::date;
+begin
+  for c in select crew from public.crew_members where user_id=u and ok loop perform rtt.crew_settle(c); end loop;
+  return jsonb_build_object('now',rtt.ms(),
+    'crews',(select coalesce(jsonb_agg(jsonb_build_object('id',w.id,'name',w.name,'code',w.code,'own',w.owner is not distinct from u,
+        'table',(select jsonb_agg(jsonb_build_object('id',t.user_id,'name',p.username,'pts',t.pts,'g',t.g,'t',t.t,'rank',t.rank,'me',t.user_id=u,'online',p.last_seen>now()-interval '70 seconds') order by t.rank,p.username) from rtt.crew_table(w.id,m) t join public.profiles p on p.id=t.user_id),
+        'asked',(select coalesce(jsonb_agg(p.username order by q.at),'[]') from public.crew_members q join public.profiles p on p.id=q.user_id where q.crew=w.id and not q.ok),
+        'champs',(select coalesce(jsonb_agg(jsonb_build_object('m',to_char(h.month,'YYYY-MM'),'name',coalesce(p.username,h.name),'pts',h.pts,'me',h.user_id is not distinct from u) order by h.month desc),'[]') from rtt.crew_champs h left join public.profiles p on p.id=h.user_id where h.crew=w.id and h.pts>0)) order by k.at),'[]')
+      from public.crew_members k join public.crews w on w.id=k.crew where k.user_id=u and k.ok),
+    'asks',(select coalesce(jsonb_agg(jsonb_build_object('id',w.id,'name',w.name,'by',p.username,'n',(select count(*) from public.crew_members q where q.crew=w.id and q.ok)) order by k.at desc),'[]') from public.crew_members k join public.crews w on w.id=k.crew left join public.profiles p on p.id=k.asked_by where k.user_id=u and not k.ok));
+end $$;
+create or replace function rtt.crew_room(c uuid, u uuid) returns void language plpgsql stable as $$   -- is there space, in the crew and on his list?
+begin
+  if (select count(*) from public.crew_members where crew=c and ok)>=20 then perform rtt.fail('That crew is full. The limit is 20 people'); end if;
+  if (select count(*) from public.crew_members where user_id=u and ok)>=5 then perform rtt.fail('You can be in 5 crews. Leave one first'); end if;
+end $$;
+create or replace function public.crew_make(name text) returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid:=rtt.real_me(); n text:=regexp_replace(trim(regexp_replace(name,'[^A-Za-z0-9 ''!&.-]','','g')),'\s+',' ','g'); c uuid; k text;
+begin
+  if length(n) not between 2 and 22 then perform rtt.fail('Use 2 to 22 letters or numbers'); end if; if rtt.bad_name(n) then perform rtt.fail('Pick a different name'); end if; perform rtt.crew_room(null,u);
+  loop select string_agg(substr('ABCDEFGHJKMNPQRSTUVWXYZ',1+floor(random()*23)::int,1),'') into k from generate_series(1,7); exit when not exists(select 1 from public.crews where code=k); end loop;
+  insert into public.crews(name,code,owner) values(n,k,u) returning id into c; insert into public.crew_members(crew,user_id,ok) values(c,u,true); return public.crew_list();
+end $$;
+create or replace function public.crew_join(c text) returns jsonb language plpgsql security definer set search_path='' as $$   -- by link
+declare u uuid:=rtt.real_me(); k uuid;
+begin
+  select id into k from public.crews where code=upper(trim(c)) for update; if k is null then perform rtt.fail('That crew doesn''t exist any more'); end if; if rtt.crew_in(k,u) then return public.crew_list(); end if; perform rtt.crew_room(k,u);
+  insert into public.crew_members(crew,user_id,ok) values(k,u,true) on conflict(crew,user_id) do update set ok=true,at=now(); return public.crew_list();
+end $$;
+create or replace function public.crew_ask(cid uuid, who uuid) returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid:=rtt.real_me();
+begin
+  if not rtt.crew_in(cid,u) then perform rtt.fail('You''re not in that crew'); end if; if not rtt.friends(u,who) then perform rtt.fail('You can only ask friends. Send everybody else the link'); end if;
+  if (select count(*) from public.crew_members where crew=cid)>=30 then perform rtt.fail('Too many people have been asked already'); end if;
+  insert into public.crew_members(crew,user_id,asked_by) values(cid,who,u) on conflict do nothing; return public.crew_list();
+end $$;
+create or replace function public.crew_answer(cid uuid, yes boolean) returns jsonb language plpgsql security definer set search_path='' as $$
+declare u uuid:=rtt.real_me();
+begin
+  if yes then perform 1 from public.crews where id=cid for update; if not exists(select 1 from public.crew_members where crew=cid and user_id=u) then perform rtt.fail('That crew doesn''t exist any more'); end if;
+    if not rtt.crew_in(cid,u) then perform rtt.crew_room(cid,u); update public.crew_members set ok=true,at=now() where crew=cid and user_id=u; end if;
+  else delete from public.crew_members where crew=cid and user_id=u and not ok; end if; return public.crew_list();
+end $$;
+create or replace function public.crew_leave(cid uuid, who uuid default null) returns jsonb language plpgsql security definer set search_path='' as $$   -- who = whoever started the crew removes somebody
+declare u uuid:=rtt.real_me(); c public.crews; g uuid:=coalesce(who,u); n uuid;
+begin
+  select * into c from public.crews where id=cid for update; if c.id is null then return public.crew_list(); end if; if g<>u and c.owner is distinct from u then perform rtt.fail('Only whoever started the crew can do that'); end if;
+  delete from public.crew_members where crew=cid and user_id=g; select user_id into n from public.crew_members where crew=cid and ok order by at limit 1;
+  if n is null then delete from public.crews where id=cid; elsif c.owner is null or c.owner=g then update public.crews set owner=n where id=cid; end if; return public.crew_list();
+end $$;
+create or replace function public.crew_call(rid uuid, cid uuid) returns int language plpgsql security definer set search_path='' as $$   -- invites the whole crew to your room
+declare st jsonb:=rtt.lock(rid); u uuid:=rtt.real_me(); me jsonb:=rtt.person(u); n int;
+begin
+  if not rtt.crew_in(cid,u) then perform rtt.fail('You''re not in that crew'); end if;
+  delete from public.invites where at<now()-interval '1 day' or room=rid and to_id in (select user_id from public.crew_members where crew=cid);
+  insert into public.invites(room,code,mode,from_id,from_name,to_id) select rid,st->>'code',coalesce(st->'settings'->>'game',st->'settings'->>'mode'),u,me->>'name',q.user_id from public.crew_members q
+    where q.crew=cid and q.ok and q.user_id<>u and not q.user_id=any(rtt.members(st)) and not exists(select 1 from public.blocks b where b.by_id=q.user_id and b.who=u); get diagnostics n=row_count; return n;
+end $$;
 create or replace function public.invite_dismiss(iid bigint) returns void language sql security definer set search_path='' as $$ delete from public.invites where id=iid and to_id=auth.uid() $$;
 create or replace function public.inbox() returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=rtt.me();
 begin
   update public.profiles set last_seen=now() where id=u;
-  return jsonb_build_object('requests',(select count(*) from public.friendships where u in (a,b) and not ok and asked_by<>u),
+  return jsonb_build_object('requests',(select count(*) from public.friendships where u in (a,b) and not ok and asked_by<>u),'crews',(select count(*) from public.crew_members where user_id=u and not ok),
     'invites',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'code',code,'mode',mode,'from',from_name) order by at desc),'[]') from public.invites where to_id=u and at>now()-interval '10 minutes'));
 end $$;
 
@@ -1401,7 +1488,7 @@ create or replace function public.ping() returns text language sql security defi
 -- ---------- permissions ----------
 do $$ declare f record; begin
   for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-    and p.proname in ('room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','shop_buy','shop_wear','room_tick','set_team','trophies_get','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
+    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','shop_buy','shop_wear','room_tick','set_team','trophies_get','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
     execute format('revoke all on function %s from public, anon',f.sig); execute format('grant execute on function %s to authenticated',f.sig);
     if f.proname in ('username_check','ping') then execute format('grant execute on function %s to anon',f.sig); end if;
   end loop; end $$;

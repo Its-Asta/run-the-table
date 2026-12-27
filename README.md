@@ -287,6 +287,10 @@ In 45 simulated dynasties, somebody who used trades, moments and last shots well
 
 Five drafts a week, the same for everyone, one try at each, NBA mode, no respins and no luck. A draft scores one point for every win the team is good for, plus extra points for each player who fits the week's theme. The eight themes take turns, and the list is `WEEKLY` in `js/engine.js` and `rtt.themed()` in `setup.sql` (they have to match). Weeks run Monday to Sunday in UTC. The database works out every score itself from the picks. Two hours after a week ends, the next person to open the game settles it: whoever is first gets a badge, 100 Buckets and the laurel wreath, which can't be bought. It takes at least two people for there to be a winner. Nothing has to be started or reset by hand.
 
+## Crews
+
+A crew is a group of up to 20 people, on the Friends screen. You can be in 5. Ask friends from inside the game, or send anybody the link. In every online game with two or more of the crew in it, you get a point for each of them you finish ahead of, and 2 more if you win a title. Only games after you joined count, and leaving removes your points. The table starts again on the 1st of every month (UTC). Whoever was on top is the champion, and with at least 3 people playing he also gets 100 Buckets and a badge. In a room, "Invite everybody" calls the whole crew at once. The tables are `crews`, `crew_members` and `rtt.crew_champs`, and the points are worked out from `results` in `rtt.crew_table()`.
+
 ## The belt
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
