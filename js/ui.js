@@ -683,10 +683,10 @@
     const c = secs(Math.max(8, Math.ceil(180 - 172 * Math.max(0, t) / (X.BEAT * X.BEATS)))); if (e.textContent !== c) e.textContent = c;
     if (n !== v.n) {
       const sc = [...v.E.start], run_ = [0, 0]; v.E.ev.slice(0, n + 1).forEach(x => { sc[x.i] += x.v; if (x.v) { run_[x.i] += x.v; run_[1 - x.i] = 0; } }); const x = v.E.ev[n], hot = run_[0] >= 6 ? 0 : run_[1] >= 6 ? 1 : -1, me_ = v.own && !(v.ppl[0] && v.ppl[1] && room.pass) ? v.flip ? 1 : 0 : -1; v.n = n; v.hot = hot;
-      [0, 1].forEach(z => { const el = $('#ls' + z), old = el.textContent; el.textContent = sc[z]; if (x?.i === z && x.v && old && old !== String(sc[z])) bump(el); }); if (x) { x.v ? x.i === me_ ? SFX.swish() : SFX.bounce() : SFX.tick(); }
+      [0, 1].forEach(z => { const el = $('#ls' + z), old = el.textContent; el.textContent = sc[z]; if (x?.i === z && x.v && old && old !== String(sc[z])) bump(el); }); if (x) { x.v ? x.i === me_ ? SFX.swish() : SFX.bounce() : SFX.tick(); if (x.big) SFX.crowd(); }
       const d = Math.max(-12, Math.min(12, (run_[v.flip ? 1 : 0] - run_[v.flip ? 0 : 1]) * 1.4)); $('#lm').style.transform = `translateX(${d * 3.4}%)`;
       const hotText = hot < 0 ? '' : `<b class="hot ${me_ < 0 ? '' : hot === me_ ? 'up' : 'dn'}">${esc(lName(s, hot ? v.m.b : v.m.a) === 'You' ? 'You\'ve' : lName(s, hot ? v.m.b : v.m.a) + ' ' + (hot && v.m.b < folk(s).length || !hot && v.m.a < folk(s).length ? 'has' : 'have'))} scored ${run_[hot]} straight</b>`;
-      paint('lf', (hotText || '<b class="hot none">&nbsp;</b>') + (n < 0 ? '<p class="new">Three minutes left.</p>' : v.E.ev.slice(Math.max(0, n - 2), n + 1).reverse().map((y, z) => `<p class="${z ? '' : 'new'} ${y.v ? 'sc' : ''}" style="--c:${dotOf(s, y.i ? v.m.b : v.m.a)}"><i></i>${esc(X.callOf(y))}${y.v ? ` <b>+${y.v}</b>` : ''}</p>`).join('')));
+      paint('lf', (hotText || '<b class="hot none">&nbsp;</b>') + (n < 0 ? '<p class="new">Three minutes left.</p>' : v.E.ev.slice(Math.max(0, n - 2), n + 1).reverse().map((y, z) => `<p class="${z ? '' : 'new'} ${y.v ? 'sc' : ''} ${y.big ? 'hype' : ''}" style="--c:${dotOf(s, y.i ? v.m.b : v.m.a)}"><i></i><span>${esc(y.t)}${y.tag ? ` <em>${y.tag}</em>` : ''}</span>${y.v ? `<b>+${y.v}</b>` : ''}</p>`).join('')));
       [0, 1].forEach(z => $('#to' + z)?.classList.toggle('go', !v.used[z] && hot === 1 - z)); A.hum = 1; SFX.hum(.15 + .45 * Math.max(0, n) / X.BEATS + (hot >= 0 ? .3 : 0));
     }
     [0, 1].forEach(z => { const b = $('#to' + z); if (b && v.used[z] && !b.disabled) { b.disabled = true; b.textContent = 'Timeout used'; } });

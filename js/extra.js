@@ -38,18 +38,15 @@
   const BEAT = 850, BEATS = 22;
   function ending(lg, k, j, col, stop = []) { // stop[i] = from which possession on the run of team i (0 or 1) is over
     const m = lg.po[k], r = rng(hash(lg.z + '.q' + k + '.' + j) * 17 + 3), T = [five(teamAt(lg, m.a)), five(teamAt(lg, m.b))], first = r() < .5 ? 0 : 1, side = n => (n + first) % 2, x1 = r() < .5 ? 0 : 1, s1 = side(1) === x1 ? 1 : 2, runs = [{ i: x1, s: s1 }, { i: 1 - x1, s: s1 + 9 }];
-    const by = (t, w) => { let q = r() * t.reduce((a, p) => a + w(p), 0); return t.find(p => (q -= w(p)) < 0) || t[0]; }, pts = Array(BEATS).fill(0), can = Array(BEATS).fill(false), tail = [[], []], top = Math.round((col ? 64 : 97) + r() * (col ? 9 : 12)), e = [top, top + Math.floor(r() * 5) - 2];
+    const pts = Array(BEATS).fill(0), can = Array(BEATS).fill(false), tail = [[], []], top = Math.round((col ? 64 : 97) + r() * (col ? 9 : 12)), e = [top, top + Math.floor(r() * 5) - 2];
     const threes = Array.from({ length: BEATS }, () => r()); for (const q of runs) for (let b = 0; b < 4; b++) { pts[q.s + 2 * b] = b < 2 && threes[q.s + 2 * b] < .4 ? 3 : 2; can[q.s + 2 * b] = b > 1; }
     [0, s1 + 7, s1 + 8].forEach(n => { if (threes[n] < .5) pts[n] = 2; }); if (s1 === 2 && threes[1] < .5) pts[1] = 2; for (let n = s1 + 16; n < BEATS; n++) tail[side(n)].push(n);
     const early = [0, 1].map(i => pts.reduce((a, v, n) => a + (side(n) === i ? v : 0), 0)), start = e.map((v, i) => v - early[i] - 2); let owed = [2, 2];
     for (const q of runs) if (stop[q.i] != null) for (let b = 2; b < 4; b++) { const n = q.s + 2 * b; if (n >= stop[q.i]) { owed[q.i] += pts[n]; pts[n] = 0; } }
     [0, 1].forEach(i => { const l = tail[i], n = owed[i] > 4 ? [3, 3] : owed[i] > 2 ? [2, 2] : threes[l[0]] < .5 ? [0, 2] : [2, 0]; l.slice(-2).forEach((z, h) => pts[z] = n[h]); });
-    const ev = pts.map((v, n) => { const i = side(n), A = T[i], B = T[1 - i], w = v === 3 ? p => (p.shoot ? 6 : .3) * p.pts : p => p.pts ** 1.4, p = by(A, w), k2 = r(), d = by(B, v ? () => 1 : k2 < .35 ? p => p.blk + .05 : k2 < .65 ? p => p.stl + .05 : p => p.reb), pick = r(); return { n, i, v, p, d, k: v ? v === 3 ? 'three' : p.mask & 24 && !(p.mask & 3) ? 'in' : 'out' : k2 < .35 ? 'block' : k2 < .65 ? 'steal' : 'miss', pick }; });
-    return { e, start, runs, ev };
+    let ev; return { e, start, runs, get ev() { return ev ||= window.Calls.plays(T, side, pts, start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5); } };
   }
   const level = (lg, k, j, col, live) => { if (live) return ending(lg, k, j, col).e; const v = (col ? 66 : 98) + mixed(lg.z + '.m' + k + '.' + j) % (col ? 9 : 13); return [v, v]; };   // the score with a few seconds left
-  const SAY = { three: ['{p} from deep. Good!', '{p} for three. Got it!', 'Three for {p}!', '{p} pulls up from way out and hits it'], in: ['{p} throws it down!', '{p} scores inside', '{p} with the hook. Good.', '{p} powers it in'], out: ['{p} drives and scores', 'Pull-up from {p}. Good.', '{p} finishes at the rim', '{p} gets to his spot and scores'], block: ['Blocked by {d}!', '{d} sends it back!', '{d} gets a hand on it'], steal: ['{d} picks his pocket', 'Bad pass. {d} has it.', 'Stolen by {d}!'], miss: ['{p} misses. {d} has it.', '{p} can\'t get it to drop', 'Off the rim. {d} grabs it.', 'Short from {p}'] };
-  const callOf = x => SAY[x.k][Math.floor(x.pick * SAY[x.k].length)].replace('{p}', short(x.p.name)).replace('{d}', short(x.d.name));
   function moment(lg, k, col) { // the performance people will remember from a series
     const g = games(lg, k, col), n = g.length, most = needs(lg.po[k]) * 2 - 1, best = g.flatMap((x, j) => x.lines.filter(l => l.i === x.w).map(l => ({ l, j, v: value(l) + (j === most - 1 ? 14 : j === n - 1 ? 5 : 0) + (l.reb > 9 && l.ast > 9 && l.pts > 9 ? 12 : 0) }))).reduce((a, b) => b.v > a.v ? b : a), { l, j } = best, z = g[j], at = most > 1 ? ` in Game ${j + 1}` : '', nm = short(l.p.name);
     if (n === most && g[n - 1].sw - g[n - 1].sl < 4) return `${most > 1 ? `Game ${n}` : 'It'} finished ${g[n - 1].sw}-${g[n - 1].sl}. ${nm} had ${l.pts}${j === n - 1 ? '' : at}`;
@@ -103,5 +100,5 @@
     return { head, sum, good: good.slice(0, 5), bad: bad.slice(0, 5), tips };
   }
   function moveName(lg, o, v) { return v === 1 ? `Doubling ${short(five(teamAt(lg, o)).sort((a, b) => b.pts - a.pts || a.id - b.id)[0].name)}` : v === 2 ? 'Slowing it down' : v === 3 ? 'Pushing the pace' : v > 9 ? `Switching to ${SYSTEMS[v - 10].n}` : 'Playing it straight'; }   // o = the team it was used on
-  window.Extra = { ending, level, callOf, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
+  window.Extra = { ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
 })();
