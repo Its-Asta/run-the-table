@@ -301,6 +301,10 @@ A crew is a group of up to 20 people, on the Friends screen. You can be in 5. As
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
 
+## Daily missions
+
+Three a day from the lists in `js/more.js`: one easy, one normal, one hard, the same for everybody, new at midnight UTC. The phone counts and `mission_done()` pays 25 Buckets for each, once a day. Like solo games they can't be checked, so they're worth little.
+
 ## Reactions
 
 In online rooms the 💬 button opens six emojis and six ready-made lines, different ones for the draft, the games and the results. They're sent live and never saved. Every phone checks them against its own list, so nobody can send anything else, and there's a mute button. The live ending and the wait during the draft show a few of them right away.

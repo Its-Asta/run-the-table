@@ -1340,6 +1340,12 @@ create or replace function rtt.shopper() returns uuid language plpgsql stable as
 declare u uuid:=rtt.me(); begin if not exists(select 1 from public.profiles where id=u and not guest) then raise exception 'Make an account to keep your Buckets' using errcode='P0001'; end if; return u; end $$;
 create or replace function public.wallet_solo(n int) returns jsonb language plpgsql security definer set search_path='' as $$   -- solo and pass-and-play games happen on the phone and can't be checked, so they're worth less and stop at 100 a day
 declare u uuid:=rtt.shopper(); k int; begin k:=rtt.pay(u,'solo',least(greatest(coalesce(n,0),0),100),100); return public.me()||jsonb_build_object('paid',k); end $$;
+create or replace function public.mission_done(d date, k int) returns jsonb language plpgsql security definer set search_path='' as $$   -- a daily mission. The phone keeps count, so this takes its word for it, but every mission pays once a day
+declare u uuid:=rtt.shopper(); n int; t date:=(now() at time zone 'utc')::date;
+begin
+  if d is null or d not between t-1 and t or k is null or k not between 0 and 2 then perform rtt.fail('That mission is over'); end if;
+  insert into rtt.earned(user_id,day,src,n) values(u,d,'mission'||k,25) on conflict do nothing; get diagnostics n=row_count; if n>0 then update public.profiles set coins=coins+25 where id=u; end if; return public.me()||jsonb_build_object('paid',n*25);
+end $$;
 create or replace function public.shop_buy(item text) returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=rtt.shopper(); s rtt.shop;
 begin
@@ -1605,7 +1611,7 @@ create or replace function public.ping() returns text language sql security defi
 -- ---------- permissions ----------
 do $$ declare f record; begin
   for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','shop_buy','shop_wear','room_tick','set_team','trophies_get','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
+    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','mission_done','shop_buy','shop_wear','room_tick','set_team','trophies_get','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
     execute format('revoke all on function %s from public, anon',f.sig); execute format('grant execute on function %s to authenticated',f.sig);
     if f.proname in ('username_check','ping') then execute format('grant execute on function %s to anon',f.sig); end if;
   end loop; end $$;
