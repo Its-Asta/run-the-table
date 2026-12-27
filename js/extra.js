@@ -49,12 +49,13 @@
     let ev; return { e, start, runs, get ev() { return ev ||= window.Calls.plays(T, side, pts, start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5, [0, 1].map(i => { if (!on[i]) return null; const us = N[i].roster, z = guardOf(us, N[1 - i].roster, on[i] - 1, col), l = [...T[i]]; [l[z.star], l[z.k]] = [l[z.k], l[z.star]]; return l; })); } };
   }
   const level = (lg, k, j, col, live) => { if (live) return ending(lg, k, j, col).e; const v = (col ? 66 : 98) + mixed(lg.z + '.m' + k + '.' + j) % (col ? 9 : 13); return [v, v]; };   // the score with a few seconds left
+  const aWin = z => `${/^8/.test(z.sw) ? 'an' : 'a'} ${z.sw}-${z.sl} win`;
   function moment(lg, k, col) { // the performance people will remember from a series
     const g = games(lg, k, col), n = g.length, most = needs(lg.po[k]) * 2 - 1, best = g.flatMap((x, j) => x.lines.filter(l => l.i === x.w).map(l => ({ l, j, v: value(l) + (j === most - 1 ? 14 : j === n - 1 ? 5 : 0) + (l.reb > 9 && l.ast > 9 && l.pts > 9 ? 12 : 0) }))).reduce((a, b) => b.v > a.v ? b : a), { l, j } = best, z = g[j], at = most > 1 ? ` in Game ${j + 1}` : '', nm = short(l.p.name);
     if (n === most && g[n - 1].sw - g[n - 1].sl < 4) return `${most > 1 ? `Game ${n}` : 'It'} finished ${g[n - 1].sw}-${g[n - 1].sl}. ${nm} had ${l.pts}${j === n - 1 ? '' : at}`;
     if (l.reb > 9 && l.ast > 9 && l.pts > 9) return `${nm} had a triple-double${at}: ${l.pts} points, ${l.reb} rebounds, ${l.ast} assists`;
-    const more = ['reb', 'ast', 'blk', 'stl'].map((x, q) => [l[x] / [10, 8, 3, 3][q], `${l[x]} ${['rebounds', 'assists', 'blocks', 'steals'][q]}`]).sort((a, b) => b[0] - a[0])[0]; if (z.lines.some(q => q.i === l.i && q.pts > l.pts) && more[0] >= 1) return `${nm} had ${l.pts} points and ${more[1]}${most > 1 ? `${at}, a ${z.sw}-${z.sl} win` : ''}`;   // the best game isn't always the most points
-    return `${nm} ${l.pts >= (col ? 32 : 40) ? 'dropped' : 'led the way with'} ${l.pts}${most > 1 ? `${at}, a ${z.sw}-${z.sl} win` : ''}`;
+    const more = ['reb', 'ast', 'blk', 'stl'].map((x, q) => [l[x] / [10, 8, 3, 3][q], `${l[x]} ${['rebounds', 'assists', 'blocks', 'steals'][q]}`]).sort((a, b) => b[0] - a[0])[0]; if (z.lines.some(q => q.i === l.i && q.pts > l.pts) && more[0] >= 1) return `${nm} had ${l.pts} points and ${more[1]}${most > 1 ? `${at}, ${aWin(z)}` : ''}`;   // the best game isn't always the most points
+    return `${nm} ${l.pts >= (col ? 32 : 40) ? 'dropped' : 'led the way with'} ${l.pts}${most > 1 ? `${at}, ${aWin(z)}` : ''}`;
   }
 
   /* ---------- why you won or lost ---------- */

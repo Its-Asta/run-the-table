@@ -301,6 +301,10 @@ A crew is a group of up to 20 people, on the Friends screen. You can be in 5. As
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
 
+## The front page
+
+After a league or a tournament, `stories()` in `js/more.js` turns the season into headlines: the winner first, then the biggest of the blown leads, upsets, last shots, big nights, injuries, trades, gambles and auction prices. Nothing is made up, and it only uses what every phone in the room has, so everybody reads the same paper. `makePaper()` in `js/card.js` draws the picture.
+
 ## Record book
 
 At the top of the trophy room: best season, highest rated team, most drafted players and an all-time five. The logic is in `js/more.js`. It lives in the browser, and `book_add()` merges it into `public.books` for people with an account. The first time, it starts from the titles on the phone and the online games in `public.results`. Tank, dynasty, challenge and shared-phone games don't count.
