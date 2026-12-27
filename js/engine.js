@@ -206,7 +206,7 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true, inj: true };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
   const benchOn = x => !!(x.bench && !x.tank), roundsIn = x => benchOn(x) ? 6 : 5, have = p => count(p.roster) + (p.six ? 1 : 0);   // bench = a sixth round for a man who comes off the bench
   const injOn = x => !!(benchOn(x) && x.inj && x.league && x.moves !== false);   // a starter can miss a playoff game. Only with a sixth man, because somebody has to step in
   const cupOn = x => !!(x.cup && x.league && !x.tank), tradeOn = x => !!(x.trade && x.league && !x.tank && !x.cup), staffOn = x => !!(x.staff && x.coach && x.league && !x.tank && (x.moves !== false || tradeOn(x)));
