@@ -203,7 +203,7 @@
   /* ---------- League: 16 teams, 82 games, top 8 make the playoffs, every series is best of 7 (or 3 in a quick game) ----------
      The people in the room are teams 0 to n-1. The rest are real team+era squads built from whoever is left, run by their real coach.
      Same rules as rtt.league() in setup.sql, which only sends the results; both sides work out the schedule with match(). */
-  const TEAMS = 16, DAYS = 82, HALF = 41, QUARTER = 20, STRETCH = { 82: 15000, 62: 11000, 41: 8000, 21: 4600, 20: 4600 }, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, moment: 20000, trade: 75000, call: 1600, end: 3200 };   // how long everything takes on screen. Same as in setup.sql
+  const TEAMS = 16, DAYS = 82, HALF = 41, QUARTER = 20, STRETCH = { 82: 15000, 62: 11000, 41: 8000, 21: 4600, 20: 4600 }, TIME = { race: 15000, gap: 1400, po: 6500, half: 8000, moment: 20000, trade: 90000, call: 1600, end: 3200 };   // how long everything takes on screen. Same as in setup.sql
   const match = (day, k) => { const r = day % 15; return k ? [(r + k) % 15, (r - k + 15) % 15] : [r, 15]; };   // round robin: 5 or 6 games against everyone
   const edge = (s, mode, shift) => { const p = winP(s, mode, shift); return Math.log(p / (1 - p)); };            // difference between two edges = log-odds of the game
   const beat = (a, b) => 1 / (1 + Math.exp(b - a));
@@ -367,13 +367,15 @@
     return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
   }
   const rateOf = (t, mode) => +strength(Object.values(t.roster), mode, t).s.toFixed(2);
-  /* Three teams call, each wanting a different player. On paper it's fair, a bit good or a bit bad.
+  /* A man you have an offer for stays yours to take until you're done trading. This is who else has one for man y, or null */
+  const keptFor = (tr, uid, y) => Object.keys(tr.of).find(u => u !== uid && !tr.done[u] && (tr.n[u] || 0) < SWAPS && tr.of[u].some(o => o.y === y)) ?? null;
+  /* Three teams call (two if there are six or more people), each wanting a different player. On paper it's fair, a bit good or a bit bad.
      fix = the search for somebody who gets the team one more of what its system asks for. That's worth 2.5 rating points by itself, so the limit is higher */
-  function offers(lg, i, set, fix) {
+  function offers(lg, i, set, fix, kept = []) { // kept = men somebody else has an offer for
     const me = inLg(lg, i), n = lg.pl.length, mine = Object.values(me.roster), pool = [], out = [], have = rateOf(me, set.mode), base = fix && me.sys != null ? hits(me, set.mode) : 3; if (fix && base > 2) return out;
-    lg.ai.forEach((t, k) => mine.forEach(x => Object.values(t.roster).forEach(y => { if (Math.abs(P[x].ovr - P[y].ovr) <= (fix ? 10 : 7)) pool.push([Math.random(), n + k, x, y]); }))); pool.sort((a, b) => a[0] - b[0]);
+    lg.ai.forEach((t, k) => mine.forEach(x => Object.values(t.roster).forEach(y => { if (Math.abs(P[x].ovr - P[y].ovr) <= (fix ? 10 : 7) && !kept.includes(y)) pool.push([Math.random(), n + k, x, y]); }))); pool.sort((a, b) => a[0] - b[0]);
     for (const [, j, x, y] of pool) {
-      if (out.length === 3) break; if (out.some(o => o.j === j || !fix && o.x === x || o.y === y)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y); if (!ro || fix && hits({ ...me, roster: ro }, set.mode) <= base) continue; const r2 = swapIn(t.roster, y, x); if (!r2) continue;
+      if (out.length === (n > 5 && !fix ? 2 : 3)) break; if (out.some(o => o.j === j || !fix && o.x === x || o.y === y)) continue; const t = inLg(lg, j), ro = swapIn(me.roster, x, y); if (!ro || fix && hits({ ...me, roster: ro }, set.mode) <= base) continue; const r2 = swapIn(t.roster, y, x); if (!r2) continue;
       const d = rateOf({ ...me, roster: ro }, set.mode) - have; if (d < -1.5 || d > (fix ? 3 : 2) || rateOf({ ...t, roster: r2 }, set.mode) - rateOf(t, set.mode) < -2) continue; out.push(fix ? { j, x, y, s: 1 } : { j, x, y });
     } return out;
   }
@@ -543,7 +545,7 @@
     }
     halfway(end) { // the trade deadline, the three-point contest, or straight to the playoffs. end = when the games are over on screen
       const s = this.s, set = s.settings; if (s.results.lg.days.length === DAYS * 2) return this.playoffs(end + TIME.gap); const open = end + 700; if (!tradeOn(set)) return this.contest(open);
-      s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(s.results.lg.pl.map((p, i) => [p.id, offers(s.results.lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0, open: 1 }; s.deadline = this.trDl(open); this.plans = {};
+      const of = {}; s.results.lg.pl.forEach((p, i) => { of[p.id] = offers(s.results.lg, i, set, false, Object.values(of).flat().map(o => o.y)); }); s.phase = 'trade'; s.tr = { at: open, of, ask: [], done: {}, n: {}, sh: {}, k: 0, open: 1 }; s.deadline = this.trDl(open); this.plans = {};
     }
     msDl(at) { return this.s.settings.timer ? at + TIME.moment : null; }
     async moment(o, uid = this.me) { // o = 0 for the safe choice, 1 for the gamble
@@ -561,9 +563,9 @@
       const s = this.s; if (s.phase !== 'trade') return; const tr = s.tr = { ...s.tr, ask: [...s.tr.ask], done: { ...s.tr.done }, n: { ...s.tr.n }, sh: { ...s.tr.sh } }, lg = s.results.lg, at = id => lg.pl.findIndex(p => p.id === id), i = at(uid), left = id => SWAPS - (tr.n[id] || 0);
       if (act === 'done') tr.done[uid] = 1;
       else if (act === 'deal') { const o = tr.of[uid]?.[k]; if (!o) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!this.swap(i, o.j, o.x, o.y)) throw Error('That deal is gone'); }
-      else if (act === 'shop') { if (uid in tr.sh) throw Error('You only get one search'); const l = offers(lg, i, s.settings, true); tr.sh[uid] = l.length; tr.of = { ...tr.of, [uid]: [...tr.of[uid], ...l] }; }
+      else if (act === 'shop') { if (uid in tr.sh) throw Error('You only get one search'); const l = offers(lg, i, s.settings, true, Object.values(tr.of).flat().map(o => o.y).filter(z => tr.of[uid].some(o => o.y === z) || keptFor(tr, uid, z) != null)); tr.sh[uid] = l.length; tr.of = { ...tr.of, [uid]: [...tr.of[uid], ...l] }; }
       else if (act === 'ai') { // a trade with one of the other teams in the league: k = the team
-        if (!(k >= lg.pl.length && k < TEAMS)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (takes(lg, i, k, x, y, s.settings) < 1) throw Error('They said no'); if (!this.swap(i, k, x, y)) throw Error('That deal is gone');
+        if (!(k >= lg.pl.length && k < TEAMS)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (keptFor(tr, uid, y) != null) throw Error('Somebody else has an offer for him'); if (takes(lg, i, k, x, y, s.settings) < 1) throw Error('They said no'); if (!this.swap(i, k, x, y)) throw Error('That deal is gone');
       } else if (act === 'ask') {
         const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y), b = swapIn(lg.pl[j].roster, y, x); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
         tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (takes(lg, i, j, x, y, s.settings) < 1) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
@@ -680,7 +682,7 @@
       }
     }
     botTrade(p, now) { // takes the best of its offers, or asks four other teams, if it likes what it sees
-      const s = this.s, pl = this.plans[p.id] ||= { at: Math.max(now, s.tr.at) + 1500 + Math.random() * 6000 }; if (now < pl.at && s.players.some(q => !q.bot && !s.tr.done[q.id])) return; const i = s.results.lg.pl.findIndex(q => q.id === p.id); if (s.tr.sh?.[p.id] == null && !s.tr.n[p.id]) { pl.at = now + 400; this.trade('shop', {}, p.id); return; } const lg = s.results.lg, n = lg.pl.length, ask = [...Array(TEAMS - n).keys()].sort(() => Math.random() - .5).slice(0, 4).flatMap(k => Object.values(lg.ai[k].roster).flatMap(y => Object.values(lg.pl[i].roster).filter(x => takes(lg, i, n + k, x, y, s.settings) > 0).map(x => [this.likes(i, n + k, x, y), 'ai', { k: n + k, x, y }])));
+      const s = this.s, pl = this.plans[p.id] ||= { at: Math.max(now, s.tr.at) + 1500 + Math.random() * 6000 }; if (now < pl.at && s.players.some(q => !q.bot && !s.tr.done[q.id])) return; const i = s.results.lg.pl.findIndex(q => q.id === p.id); if (s.tr.sh?.[p.id] == null && !s.tr.n[p.id]) { pl.at = now + 400; this.trade('shop', {}, p.id); return; } const lg = s.results.lg, n = lg.pl.length, ask = [...Array(TEAMS - n).keys()].sort(() => Math.random() - .5).slice(0, 4).flatMap(k => Object.values(lg.ai[k].roster).flatMap(y => Object.values(lg.pl[i].roster).filter(x => keptFor(s.tr, p.id, y) == null && takes(lg, i, n + k, x, y, s.settings) > 0).map(x => [this.likes(i, n + k, x, y), 'ai', { k: n + k, x, y }])));
       const best = [...s.tr.of[p.id].map((o, k) => [this.likes(i, o.j, o.x, o.y), 'deal', { k }]), ...ask].sort((a, b) => b[0] - a[0])[0];
       if (best && best[0] > .8 && !s.tr.n[p.id]) { pl.at = now + 1500; this.trade(best[1], best[2], p.id).catch(() => this.trade('done', {}, p.id)); } else this.trade('done', {}, p.id);
     }
@@ -711,7 +713,7 @@
   /* Pass and play: 2 to 8 people on one phone, with bots if they want. Same rules as a solo room, but people go one at a time in a
      snake order (1 2 3, then 3 2 1), and the timer only runs for whoever is holding the phone.
      up = the holder is on the clock. s.nx = who gets the phone next. s.cover = the "pass it to" screen is showing. */
-  const PLAY = ['ban', 'system', 'coach', 'staff', 'draft', 'moment', 'trade', 'three', 'po'], TURN = { po: 30, trade: 75, moment: 25 }, turn = (ph, t) => Math.max(TURN[ph] || 0, t + (ph === 'staff' ? STAFFTIME : 0)) * 1000;   // how long somebody gets, in milliseconds
+  const PLAY = ['ban', 'system', 'coach', 'staff', 'draft', 'moment', 'trade', 'three', 'po'], TURN = { po: 30, trade: 90, moment: 25 }, turn = (ph, t) => Math.max(TURN[ph] || 0, t + (ph === 'staff' ? STAFFTIME : 0)) * 1000;   // how long somebody gets, in milliseconds
   class PassRoom extends LocalRoom {
     constructor(names, settings, bots) {
       super({ id: 'h0', name: '' }, settings, bots); this.pass = true; this.up = false; this.live = 0;
@@ -863,5 +865,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, takes, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
