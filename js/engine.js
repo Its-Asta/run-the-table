@@ -127,6 +127,20 @@
   const STYLED = [[0, 'Attacks the rim', 'Rarely gets to the rim'], [1, 'Lives on threes', 'Rarely shoots threes'], [2, 'Blocks shots', 'Weak at protecting the rim'], [3, 'Quick hands', 'Slow to shooters']];
   const styled = (roster, mode, av) => { const x = leans(roster, mode, av); return STYLED.filter(z => Math.abs(x[z[0]]) >= .75).map(z => z[x[z[0]] > 0 ? 1 : 2]); };   // how a team plays, in words
   const upper = (lg, a, b, mode) => (lg.mx ? matchup(a, b, mode) : 0) + (lg.mx > 1 ? clash(a, b, mode, lg.av) : 0);   // everything in a's favor before a ball is bounced. mx: 1 = systems only (leagues from before styles counted), 2 = styles too
+  /* Who guards who: before a playoff game you can put any of your five on their star. His own man covers whoever is left. A good defender (data/def.js, 0 to 9)
+     takes something away, but a small man gets shot over and a big one can't keep up with a shooter or a point guard. Worth up to 3 rating points either way,
+     and nothing if you leave it alone. Same numbers as rtt.hold() and rtt.guard() in setup.sql. */
+  const defense = i => window.RTT_DEF ? +window.RTT_DEF[i - 1] : 4, tendLv = (k, i) => { const T = window.RTT_TEND || '', n = T.length / 6; return T ? parseInt(T[k * n + i - 1], 36) / 23 : .3; };
+  function hold(d, a) { // how well man d can guard man a
+    const x = P[d].tall - P[a].tall, off = x < -4 ? (-4 - x) * .25 * (.5 + 1.5 * tendLv(1, a)) : x > 4 ? (x - 4) * .25 * (.5 + 1.5 * tendLv(0, a) + (P[a].mask & 1 ? .4 : 0)) : 0; return Math.max(-4, Math.min(3, (defense(d) - 4) * .55 - off));
+  }
+  function guardOf(us, them, k, col) { // k = the slot of the man you put on their star. Returns who is on who, and what it takes off their rating (v)
+    const star = SLOTS.reduce((a, s, i) => P[them[s]].pts > P[them[SLOTS[a]]].pts || P[them[s]].pts === P[them[SLOTS[a]]].pts && them[s] < them[SLOTS[a]] ? i : a, 0), at = (r, i) => r[SLOTS[i]], w = i => Math.min(1.25, P[i].pts / (col ? 20 : 26)); if (k == null || k < 0) k = star;
+    const A = at(them, star), B = at(them, k), man = at(us, k), own = at(us, star), v = k === star ? 0 : w(A) * (hold(man, A) - hold(own, A)) + .4 * w(B) * (hold(own, B) - hold(man, B));
+    return { star, k, A, B, man, own, v: r1(Math.max(-3, Math.min(3, v))) };
+  }
+  const guardVal = (us, them, k, col) => k ? guardOf(us, them, k - 1, col).v : 0;   // k = slot + 1 here, 0 = nobody moved
+  function bestGuard(us, them, col) { let top = .05, out = 0; for (let k = 1; k < 6; k++) { const v = guardVal(us, them, k, col); if (v > top) { top = v; out = k; } } return out; }
   const askText = a => a.tall ? feet(a.need) + ' average height' : a.w.startsWith('a shooter') ? 'A' + a.w.slice(1) : a.need + '+ ' + a.w;
   const COACH = {}; (window.RTT_COACHES || []).forEach(c => COACH[c[0]] = { id: c[0], mode: c[1], name: c[2], eras: c[3], known: Object.entries(c[4]).map(([k, v]) => [['S7', 'PS', 'MO', 'TR', 'PO', 'GG', 'RP', 'ST'].indexOf(k), v]).sort((a, b) => b[1] - a[1]), rate: c[5] });
   Object.values(COACH).forEach(c => c.prime = c.known[0][0]);
@@ -285,9 +299,9 @@
     const t = Object.values(roster).map(i => P[i]).sort((a, b) => b.pts - a.pts || a.id - b.id), sh = t.slice(1).filter(p => p.shoot).length, gap = t[0].pts - t[1].pts;
     return { p: t[0], next: t[1], sh, v: r1(Math.min(4.5, gap * (col ? .45 : .35)) - [0, .5, 1.2, 2.4, 3.8][sh]) };
   }
-  function seriesOdds(lg, a, b, ma, mb, set) { // log-odds of team a winning one game against team b, before anyone's read on the night
+  function seriesOdds(lg, a, b, ma, mb, set, ga = 0, gb = 0) { // log-odds of team a winning one game against team b, before anyone's read on the night. ga and gb = who they put on the other team's star
     const col = set.mode === 'col', sh = coachShift(set), side = (i, mv) => { const t = inLg(lg, i); return mv < 10 ? { t, s: lg.s[i] } : { t: { ...t, sys: mv - 10 }, s: +strength(Object.values(t.roster), set.mode, { ...t, sys: mv - 10 }).s.toFixed(2) - SWITCH }; }, A = side(a, ma), B = side(b, mb), pace = m => m === 2 ? SLOW : m === 3 ? PUSH : 1;
-    if (ma === 1) B.s -= star(B.t.roster, col).v; if (mb === 1) A.s -= star(A.t.roster, col).v;
+    if (ma === 1) B.s -= star(B.t.roster, col).v; if (mb === 1) A.s -= star(A.t.roster, col).v; B.s -= guardVal(A.t.roster, B.t.roster, ga, col); A.s -= guardVal(B.t.roster, A.t.roster, gb, col);
     return (edge(A.s, set.mode, sh) - edge(B.s, set.mode, sh) + upper(lg, A.t, B.t, set.mode)) * PLAYOFFS * pace(ma) * pace(mb);
   }
   const gameLean = (lg, i, j, r, g) => lean(lg.z, gameKey(r, g, i), advisers(inLg(lg, i), inLg(lg, j).sys), 4);   // what's going on with team j tonight, going by team i's coaches
@@ -308,12 +322,12 @@
      who hits half of them it changes nothing. People who let their staff run the series don't get either. Same numbers as in setup.sql. */
   const CLOSE = .28, TIMEOUT = .3, AUTO = .45, LIVE = 19200, SHOTCLOCK = 9000, BLOCK = .35, HANG = 900;   // AUTO = how often a player hits it when nobody shoots for him. BLOCK = how much harder the shot gets with a defender in the air (75% turns into about 60%), HANG = how long he stays up
   const big = m => { const a = m.g.split('1').length - 1, b = m.g.length - a; return m.n ? a === m.n - 1 && b === a : a === 3 || b === 3; };   // could somebody go home tonight? A short series only stops for the deciding game
-  function playGame(lg, r, set, mv, c) { // the next game in every series that's still going. mv = {team: move} for the people. x keeps both moves, what was going on with the other team, and how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b)
+  function playGame(lg, r, set, mv, c) { // the next game in every series that's still going. mv = {team: move + 100 x who's on their star} for the people. x keeps both moves, what was going on with the other team, how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b), and who both teams put on the star (slot + 1, 0 = nobody moved)
     const rd = staffOn(set), g = lg.pl.length; lg.po = lg.po.map((m, k) => {
       if (k < FIRST[r] || over(m)) return m; if (!m.x) return { ...m, g: wholeSeries(lg, m.a, m.b, set) };
-      const n = m.g.length, call = (i, j) => i in mv ? mv[i] : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n) : 0;
-      const ma = call(m.a, m.b), mb = call(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT;
-      const p = set.luck === 'none' ? +(x >= 0) : beat(x * (set.luck === 'low' ? 1.5 : 1), 0), u = Math.random(), w = u < p, row = [ma, mb, oa, ob, ...(clutchOn(set) ? [(c?.live(m.a) || c?.live(m.b) ? 1 : 0) + 2 * ta + 4 * tb] : [])];
+      const n = m.g.length, col = set.mode === 'col', grd = (i, j) => !lg.gd ? 0 : i in mv ? Math.floor(mv[i] / 100) : i < g && !lg.pl[i].bot || set.luck === 'none' || Math.random() < .5 ? bestGuard(inLg(lg, i).roster, inLg(lg, j).roster, col) : 0, call = (i, j) => i in mv ? mv[i] % 100 : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n) : 0;
+      const ma = call(m.a, m.b), mb = call(m.b, m.a), ga = grd(m.a, m.b), gb = grd(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set, ga, gb) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT;
+      const p = set.luck === 'none' ? +(x >= 0) : beat(x * (set.luck === 'low' ? 1.5 : 1), 0), u = Math.random(), w = u < p, row = [ma, mb, oa, ob, ...(clutchOn(set) ? [(c?.live(m.a) || c?.live(m.b) ? 1 : 0) + 2 * ta + 4 * tb] : lg.gd ? [0] : []), ...(lg.gd ? [ga, gb] : [])];
       if (c && Math.abs(u - p) < CLOSE * Math.min(p, 1 - p)) { const A = c.own(m.a), B = c.own(m.b), who = A && B ? (w ? m.b : m.a) : A ? m.a : B ? m.b : -1; if (who >= 0 && c.can(who)) { c.pend.push([who, k]); return { ...m, x: [...m.x, row] }; } }   // two people playing each other: whoever is behind gets the shot
       return { ...m, g: m.g + (w ? '1' : '0'), x: [...m.x, row] };
     });
@@ -555,12 +569,12 @@
       if (cupOn(this.s.settings)) return this.openCup();
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => Object.values(p.roster).map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
-      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
+      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
     }
     openCup() { // a tournament: no season and no other teams. The best team is the first seed
       const s = this.s, set = s.settings, pl = s.players.map(({ id, name, tn, tc, bot, human, roster, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) })), rate = pl.map(p => rateOf(p, set.mode)), at = this.now() + 900;
-      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
+      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, gd: 1, po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
     }
     stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
     stretch(d0, d1, at) { // plays the games from day d0 to d1, which start showing at that time. Returns when they're over on screen
@@ -648,8 +662,8 @@
     owes(id) { const s = this.s; return s.phase === 'po' && !s.po.st && (!(id in s.po.mv) && !s.po.ride[id] && this.alive().includes(id) || this.guesses(id)); }
     waits() { return this.s.players.some(p => this.owes(p.id)); }
     poDl(at) { const s = this.s, t = s.settings.timer; return !this.waits() ? at + TIME.call : t ? at + Math.max(s.settings.bo === 3 ? 20 : 30, t) * 1000 : null; }   // when nobody has a decision to make, the games play themselves
-    async move(mv, ride, uid = this.me) { // ride = let the staff call the rest of the series. mv = null with ride false takes the job back
-      const s = this.s; if (s.phase !== 'po' || s.po.st || !this.alive().includes(uid) || uid in s.po.mv) return; if (mv != null && ![0, 1, 2, 3].includes(mv) && !(mv >= 10 && mv < 18 && this.p(uid).sys != null)) throw Error('Pick one of the moves');
+    async move(mv, ride, uid = this.me) { // mv = the move, plus 100 for the PG on their star, 200 for the SG and so on. ride = let the staff call the rest of the series. mv = null with ride false takes the job back
+      const s = this.s; if (s.phase !== 'po' || s.po.st || !this.alive().includes(uid) || uid in s.po.mv) return; const base = mv % 100; if (mv != null && (![0, 1, 2, 3].includes(base) && !(base >= 10 && base < 18 && this.p(uid).sys != null) || mv >= 600 || mv > 99 && !s.results.lg.gd)) throw Error('Pick one of the moves');
       const po = s.po = { ...s.po, mv: { ...s.po.mv }, ride: { ...s.po.ride } }; if (ride) po.ride[uid] = 1; else delete po.ride[uid]; if (mv != null) po.mv[uid] = mv; if (this.waits()) { s.deadline ||= this.poDl(this.now()); } else if (ride && mv == null) s.deadline = this.now() + 300; else this.playNext(); this.emit();
     }
     async guess(picks, uid = this.me) { // one winner per series of this round, in order. [] = skip this round, null = no more predictions
@@ -674,7 +688,7 @@
     }
     shoot(uid, v) {
       const s = this.s, lg = s.results.lg = { ...s.results.lg }, k = s.po.sh.u[uid], a = lg.pl[lg.po[k].a]?.id === uid, hit = v == null ? Math.random() < AUTO : !!v, man = shooter(lg, lg.po[k], a ? 0 : 1, s.settings.mode === 'col');
-      lg.po = lg.po.map((m, j) => j === k ? { ...m, g: m.g + (hit === a ? '1' : '0'), x: [...m.x.slice(0, -1), [...m.x.at(-1).slice(0, 4), m.x.at(-1)[4] + (a ? 8 : 16)]] } : m); this.log('shot', uid, man.id, hit ? '1' : '0');
+      lg.po = lg.po.map((m, j) => j === k ? { ...m, g: m.g + (hit === a ? '1' : '0'), x: [...m.x.slice(0, -1), [...m.x.at(-1).slice(0, 4), m.x.at(-1)[4] + (a ? 8 : 16), ...m.x.at(-1).slice(5)]] } : m); this.log('shot', uid, man.id, hit ? '1' : '0');
       const u = { ...s.po.sh.u }; delete u[uid]; s.po = { ...s.po, sh: { ...s.po.sh, u } }; if (!Object.keys(u).length) this.played();
     }
     played() { // tonight's games are over: the next game, the next round, or the end
@@ -893,5 +907,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

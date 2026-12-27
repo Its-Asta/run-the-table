@@ -225,6 +225,13 @@ The right trick turns an even game into about 67-33, the wrong one into 39-61. Y
 
 What the assistants say comes from a number drawn at the start of the season, so every phone sees the same thing. What was really going on is only decided once the game is played, with the odds their advice left. So nobody can look it up in the browser.
 
+**Who guards who.** Before every game you can put any of your five on the other team's best scorer. His own man covers whoever is left. It's worth up to 3 rating points either way, and nothing if you leave it alone:
+
+- **Defense.** Every man is rated 0 to 9 (`data/def.js`): All-Defense teams and defensive box plus-minus where they exist, defensive win shares before that, and steals and blocks for college.
+- **Size.** Someone more than 4 inches shorter gets shot over, most of all by men who score at the rim. Someone more than 4 inches taller can't keep up, most of all with shooters and point guards.
+
+The best choice adds about 3 percentage points to an even game on average, and up to 8. In about a third of games the man at the same position is already the best one. CPU teams pick the best man half the time, and so does your staff if you let them call the series. The star's points in the box score depend on who guarded him. The numbers are `hold()` and `guardOf()` in `js/engine.js` and `rtt.hold()` and `rtt.guards()` in `setup.sql`, and `tools/build_def.py` makes the ratings.
+
 **Live endings.** When a team is one win from going through, that game's last three minutes play out live in about 19 seconds. Each team goes on one run of four straight baskets, and each person has one timeout. Calling it after the second basket of the other team's run and before the fourth adds 0.3 to the log-odds, which turns an even game into about 57-43. At any other time it does nothing. Everyone in the room sees the same plays.
 
 **Commentary.** Who shoots, how he scores and who stops him come from `data/tend.js`: real shot charts for NBA seasons since 1997 (threes, rim, dunks, mid-range, how often somebody sets him up), real three-point and free-throw rates since 1980, and estimates from a model for older seasons and college. `js/calls.js` turns that into plays and holds the signature moves, nicknames, famous pairs and all the lines. To add a line, put it in the right list in `S`. `{p}` is the scorer, `{d}` the defender, `{a}` the passer, `{r}` the rebounder, and a `*` at the start makes it a big moment. None of it changes who wins.

@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, guardOf } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -25,6 +25,7 @@
     const m = lg.po[k]; if (m.bye) return []; const r = rng(hash(daysFrom(lg, k) + m.a + '.' + m.b) * 13 + k), A = teamAt(lg, m.a), B = teamAt(lg, m.b);
     return [...m.g].map((x, j) => {
       const lines = [[m.a, A], [m.b, B]].flatMap(([i, t]) => { const h = share(t, col ? 66 : 95, .9); return five(t).map(p => { const v = .62 + .68 * r() + (r() > .9 ? .32 : 0), n = (z, a = .55, b = .9) => Math.round(z * (a + b * r())); return { i, p, pts: Math.round(p.pts * h * v), reb: n(p.reb), ast: n(p.ast), stl: n(p.stl, .2, 1.6), blk: n(p.blk, .2, 1.6) }; }); });
+      const gx = m.x?.[j]; if (gx) [[5, A, B, m.b], [6, B, A, m.a]].forEach(([q, us, them, o]) => { if (!gx[q]) return; const z = guardOf(us.roster, them.roster, gx[q] - 1, col), l = lines.find(l => l.i === o && l.p.id === z.A); l.pts = Math.round(z.A && P[z.A].pts * share(them, col ? 66 : 95, .9) * (1 - .13 * z.v) * (.9 + .2 * (mixed(lg.z + '.d' + k + '.' + j + q) % 1000) / 1000)); });   // what their star scores depends on who's on him
       const sum = i => lines.filter(l => l.i === i).reduce((a, l) => a + l.pts, 0) + Math.round((col ? 6 : 12) + r() * (col ? 6 : 11)), w = x === '1' ? m.a : m.b, l = w === m.a ? m.b : m.a; let sw = sum(w), sl = sum(l); if (sw <= sl) { const mid = Math.round((sw + sl) / 2), gap = 1 + Math.floor(r() * 9); sw = Math.max(sw, mid + gap); sl = sw - gap; }
       const f = m.x?.[j]?.[4] || 0; if (f & 25) { // the ending people saw: up to the last seconds the score is e, and a last shot decides it by one
         const e = level(lg, k, j, col, f & 1), a = x === '1', hi = Math.max(...e), v = mixed(lg.z + '.f' + k + '.' + j); if (f & 24) [sw, sl] = (f & 8 ? a : !a) ? [hi + 3, hi + 2] : [hi + 2, hi + 1]; else { const own = e[a ? 1 : 0]; sw = hi + 2 + v % 5; sl = Math.min(sw - 2, own + v % 3); }
@@ -36,7 +37,7 @@
      22 possessions, one every BEAT milliseconds, always the same for everyone in the room. Each team goes on one run of four straight baskets. A timeout after the
      second basket of a run takes the last two away. Those points come later, so the score before the final seconds is always e, whatever people do. */
   const BEAT = 850, BEATS = 22;
-  function ending(lg, k, j, col, stop = []) { // stop[i] = from which possession on the run of team i (0 or 1) is over
+  function ending(lg, k, j, col, stop = [], on = []) { // stop[i] = from which possession on the run of team i (0 or 1) is over. on[i] = who team i put on the other team's star
     const m = lg.po[k], r = rng(hash(lg.z + '.q' + k + '.' + j) * 17 + 3), T = [five(teamAt(lg, m.a)), five(teamAt(lg, m.b))], first = r() < .5 ? 0 : 1, side = n => (n + first) % 2, x1 = r() < .5 ? 0 : 1, s1 = side(1) === x1 ? 1 : 2, runs = [{ i: x1, s: s1 }, { i: 1 - x1, s: s1 + 9 }];
     const pts = Array(BEATS).fill(0), can = Array(BEATS).fill(false), tail = [[], []], top = Math.round((col ? 64 : 97) + r() * (col ? 9 : 12)), e = [top, top + Math.floor(r() * 5) - 2];
     const threes = Array.from({ length: BEATS }, () => r()); for (const q of runs) for (let b = 0; b < 4; b++) { pts[q.s + 2 * b] = b < 2 && threes[q.s + 2 * b] < .4 ? 3 : 2; can[q.s + 2 * b] = b > 1; }
@@ -44,7 +45,7 @@
     const early = [0, 1].map(i => pts.reduce((a, v, n) => a + (side(n) === i ? v : 0), 0)), start = e.map((v, i) => v - early[i] - 2); let owed = [2, 2];
     for (const q of runs) if (stop[q.i] != null) for (let b = 2; b < 4; b++) { const n = q.s + 2 * b; if (n >= stop[q.i]) { owed[q.i] += pts[n]; pts[n] = 0; } }
     [0, 1].forEach(i => { const l = tail[i], n = owed[i] > 4 ? [3, 3] : owed[i] > 2 ? [2, 2] : threes[l[0]] < .5 ? [0, 2] : [2, 0]; l.slice(-2).forEach((z, h) => pts[z] = n[h]); });
-    let ev; return { e, start, runs, get ev() { return ev ||= window.Calls.plays(T, side, pts, start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5); } };
+    let ev; return { e, start, runs, get ev() { return ev ||= window.Calls.plays(T, side, pts, start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5, [0, 1].map(i => { if (!on[i]) return null; const us = teamAt(lg, i ? m.b : m.a).roster, z = guardOf(us, teamAt(lg, i ? m.a : m.b).roster, on[i] - 1, col), l = [...T[i]]; [l[z.star], l[z.k]] = [l[z.k], l[z.star]]; return l; })); } };
   }
   const level = (lg, k, j, col, live) => { if (live) return ending(lg, k, j, col).e; const v = (col ? 66 : 98) + mixed(lg.z + '.m' + k + '.' + j) % (col ? 9 : 13); return [v, v]; };   // the score with a few seconds left
   function moment(lg, k, col) { // the performance people will remember from a series

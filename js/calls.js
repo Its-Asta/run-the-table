@@ -73,7 +73,7 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
   const bare = n => n.replace(/ \(.*\)$/, ''), last = n => { const a = bare(n).split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
 
   /* five against five. side(n) = whose ball it is, pts = what the possession brings (0, 2 or 3), start = the score before it */
-  function plays(F, side, pts, start, seed) {
+  function plays(F, side, pts, start, seed, G = []) { // G[n] = team n's five in the order of the men they're guarding, if that isn't position by position
     const all = F.flat(), same = {}, sc = [...start], used = new Set(), sum = {}, prev = [null, null]; all.forEach(p => same[last(p.name)] = (same[last(p.name)] || 0) + 1);
     return pts.map((v, n) => {
       const i = side(n), A = F[i], r = rng(seed + n * 7919), them = F[1 - i], pickW = l => { let t = r() * l.reduce((a, x) => a + x[1], 0); return (l.find(x => (t -= x[1]) < 0) || l[0])[0]; }, one = (l, w) => pickW(l.map(x => [x, Math.max(1e-6, w(x))]));
@@ -84,7 +84,7 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
           : v ? [[['dunk', p], u * t.dunk * (has(p, 'air') || has(p, 'power') ? 1.7 : 1.1)], [['lay', p], u * Math.max(.02, t.rim - t.dunk) * .58], [['paint', p], u * t.paint * .42], [['mid', p], u * t.mid * .43], [['ft', p], u * t.ftr * t.ftp ** 2 * .22]]
             : [[['m3', p], u * t.t3 * .62], [['mm', p], u * t.mid * .5], [['mr', p], u * (t.rim + t.paint) * .3], [['block', p], u * (.12 + t.rim + t.paint) * .3 * blk], [['steal', p], u * .2 * stl], [['to', p], u * .035], [['charge', p], u * t.rim * .07], [['ft0', p], u * t.ftr * (1 - t.ftp) ** 2 * .55]]; }));
       /* 2. who guards him: the man at his position, or somebody who helps */
-      const t = tend(p), mate = B[A.indexOf(p)]; B = B.filter(d => d.person !== p.person);   // nobody guards himself, even if an older version of him is on the other team
+      const t = tend(p), mate = (G[1 - i] || B)[A.indexOf(p)]; B = B.filter(d => d.person !== p.person);   // nobody guards himself, even if an older version of him is on the other team
       const on = r() < .78 && B.includes(mate) ? mate : one(B, () => 1), tall = d => ((d.tall || 78) >= 80 ? 3 : (d.tall || 78) >= 77 ? 1 : .25) * (d.blk + .4), pass = one(A.filter(x => x !== p), x => (x.ast + .3) ** 1.5 * (has(x, 'dime') ? 1.4 : 1)), reb = one(B, x => (x.reb + .5) * (has(x, 'glass') ? 1.5 : 1)), h = r(), q = r();
       let d = on, a = null, pool = null, line = null; const L = (...l) => pickW(l.filter(x => x && x[1] > 0)), T_ = (g, w) => has(p, g) ? w : 0, fed = x => { a = pass; return x; };
       const duo = () => { const l = DUOS.filter(z => z[1] === p.name && z[2].split(' ').includes(k) && A.some(x => x.name === z[0]) && !z[3].every(y => used.has(y))); if (!l.length || r() > .55) return false; const z = l[Math.floor(r() * l.length)]; a = A.find(x => x.name === z[0]); pool = z[3]; return true; };
