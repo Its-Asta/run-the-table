@@ -301,6 +301,10 @@ A crew is a group of up to 20 people, on the Friends screen. You can be in 5. As
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
 
+## Record book
+
+At the top of the trophy room: best season, highest rated team, most drafted players and an all-time five. The logic is in `js/more.js`. It lives in the browser, and `book_add()` merges it into `public.books` for people with an account. The first time, it starts from the titles on the phone and the online games in `public.results`. Tank, dynasty, challenge and shared-phone games don't count.
+
 ## Daily missions
 
 Three a day from the lists in `js/more.js`: one easy, one normal, one hard, the same for everybody, new at midnight UTC. The phone counts and `mission_done()` pays 25 Buckets for each, once a day. Like solo games they can't be checked, so they're worth little.

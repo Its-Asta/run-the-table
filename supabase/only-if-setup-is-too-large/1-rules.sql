@@ -50,6 +50,8 @@ create table if not exists public.weekly (
   at timestamptz not null default now(), primary key (week,n,user_id));   -- w = wins, b = the bonus for the week's theme
 create table if not exists rtt.weeks (week text primary key, winner uuid references public.profiles(id) on delete set null, score int, players int, at timestamptz not null default now());   -- weeks that are over
 alter table public.weekly enable row level security;
+create table if not exists public.books (user_id uuid primary key references public.profiles(id) on delete cascade, book jsonb not null, at timestamptz not null default now());   -- the record book
+alter table public.books enable row level security;
 create table if not exists public.crews (
   id uuid primary key default gen_random_uuid(), name text not null, code text not null unique, owner uuid references public.profiles(id) on delete set null, at timestamptz not null default now());
 create table if not exists public.crew_members (
@@ -1530,6 +1532,34 @@ begin
   return (select coalesce(jsonb_agg(jsonb_build_object('at',(extract(epoch from at)*1000)::bigint,'mode',mode,'w',w,'n',n)||info order by at desc),'[]') from (select * from public.results where user_id=t and info is not null order by at desc limit 60) q);
 end $$;
 
+-- ---------- the record book. Same as add() in js/more.js ----------
+create or replace function rtt.book_add(b jsonb, g jsonb) returns jsonb language plpgsql stable as $$
+declare o jsonb:='{"n":0,"w":0,"l":0,"t":0,"best":null,"top":null,"men":{},"q":[]}'::jsonb||coalesce(b,'{}'); ln jsonb; t boolean:=(g->>'r')::int=4; i text; m jsonb;
+begin
+  if o->'q' @> jsonb_build_array(g->'at') then return b; end if;
+  ln:=jsonb_build_object('at',g->'at','m',g->'m','w',g->'w','l',g->'l','s',g->'s','five',g->'five','sys',g->'sys','coach',g->'coach')||case when t then '{"t":1}'::jsonb else '{}'::jsonb end;
+  o:=o||jsonb_build_object('n',(o->>'n')::int+1,'t',(o->>'t')::int+t::int);
+  if (g->>'c')::int=0 then o:=o||jsonb_build_object('w',(o->>'w')::int+(g->>'w')::int,'l',(o->>'l')::int+(g->>'l')::int);
+    if jsonb_typeof(o->'best')<>'object' or (g->>'w')::int>(o->'best'->>'w')::int or (g->>'w')::int=(o->'best'->>'w')::int and (g->>'s')::numeric>(o->'best'->>'s')::numeric then o:=o||jsonb_build_object('best',ln); end if; end if;
+  if (g->>'s')::numeric>0 and (jsonb_typeof(o->'top')<>'object' or (g->>'s')::numeric>(o->'top'->>'s')::numeric) then o:=o||jsonb_build_object('top',ln); end if;
+  m:=o->'men'; for i in select jsonb_array_elements_text(g->'ids') loop m:=m||jsonb_build_object(i,coalesce((m->>i)::int,0)+1); end loop; return o||jsonb_build_object('men',m,'q',(select jsonb_agg(x order by n) from (select x,n from jsonb_array_elements((o->'q')||jsonb_build_array(g->'at')) with ordinality z(x,n) order by n desc limit 30) y));
+end $$;
+create or replace function rtt.book_ok(g jsonb) returns boolean language plpgsql stable as $$   -- the phone sends its games, so check that they make sense
+begin
+  return jsonb_typeof(g)='object' and g->>'m' in ('nba','star','col') and (g->>'w')::int between 0 and 82 and (g->>'l')::int between 0 and 82 and (g->>'r')::int between 0 and 4 and (g->>'c')::int in (0,1) and (g->>'s')::numeric between 0 and 160 and (g->>'at')::numeric>0
+    and jsonb_array_length(g->'five')=5 and jsonb_array_length(g->'ids') between 1 and 8 and (g->>'sys' is null or (g->>'sys')::int between 0 and 7) and not exists(select 1 from jsonb_array_elements_text((g->'five')||(g->'ids')) i left join rtt.pool p on p.id=i::int where p.id is null) and (g->>'coach' is null or (g->>'coach')::int>=0);
+exception when others then return false; end $$;
+create or replace function public.book_add(gs jsonb) returns jsonb language plpgsql security definer set search_path='' as $$   -- adds finished games and returns the book. An empty list just reads it. The first time, it starts with the online games you already played
+declare u uuid:=rtt.shopper(); b jsonb; g jsonb; r record;
+begin
+  select book into b from public.books where user_id=u for update;
+  if b is null then for r in select * from public.results where user_id=u and not tank and at<now()-interval '1 minute' order by at desc limit 300 loop
+      b:=rtt.book_add(b,jsonb_build_object('at',(extract(epoch from r.at)*1000)::bigint,'m',r.mode,'w',r.w,'l',case when r.cup then 0 else 82-r.w end,'r',case when r.info is null then 0 else 4 end,'c',r.cup::int,'s',0,'five',coalesce((select jsonb_agg((r.info->'roster'->>z)::int order by o) from unnest(rtt.slots()) with ordinality y(z,o)),to_jsonb(r.ids)),'sys',r.info->'sys','coach',r.info->'coach','ids',to_jsonb(r.ids))); end loop;
+    b:=coalesce(b,'{"n":0,"w":0,"l":0,"t":0,"best":null,"top":null,"men":{},"q":[]}'); end if;
+  if jsonb_typeof(gs)='array' then for g in select * from jsonb_array_elements(gs) limit 40 loop if rtt.book_ok(g) then b:=rtt.book_add(b,g); end if; end loop; end if;
+  insert into public.books(user_id,book) values(u,b) on conflict(user_id) do update set book=excluded.book,at=now(); return b;
+end $$;
+
 -- ---------- daily challenge ----------
 create or replace function rtt.dealt(key text, m text) returns jsonb language plpgsql stable as $$   -- five spins and four coaches that are the same for everyone. Same as dealt() in js/engine.js
 declare hd bigint:=rtt.hash(key)+17; o record; seen text[]:='{}'; out jsonb:='[]'; cm text; ce text; four jsonb:='[]'; ps text[]:='{}';
@@ -1612,7 +1642,7 @@ create or replace function public.ping() returns text language sql security defi
 -- ---------- permissions ----------
 do $$ declare f record; begin
   for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','mission_done','shop_buy','shop_wear','room_tick','set_team','trophies_get','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
+    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','mission_done','shop_buy','shop_wear','room_tick','set_team','trophies_get','book_add','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
     execute format('revoke all on function %s from public, anon',f.sig); execute format('grant execute on function %s to authenticated',f.sig);
     if f.proname in ('username_check','ping') then execute format('grant execute on function %s to anon',f.sig); end if;
   end loop; end $$;
