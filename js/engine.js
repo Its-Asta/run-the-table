@@ -543,7 +543,7 @@
     }
     halfway(end) { // the trade deadline, the three-point contest, or straight to the playoffs. end = when the games are over on screen
       const s = this.s, set = s.settings; if (s.results.lg.days.length === DAYS * 2) return this.playoffs(end + TIME.gap); const open = end + 700; if (!tradeOn(set)) return this.contest(open);
-      s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(s.results.lg.pl.map((p, i) => [p.id, offers(s.results.lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0 }; s.deadline = this.trDl(open); this.plans = {};
+      s.phase = 'trade'; s.tr = { at: open, of: Object.fromEntries(s.results.lg.pl.map((p, i) => [p.id, offers(s.results.lg, i, set)])), ask: [], done: {}, n: {}, sh: {}, k: 0, open: 1 }; s.deadline = this.trDl(open); this.plans = {};
     }
     msDl(at) { return this.s.settings.timer ? at + TIME.moment : null; }
     async moment(o, uid = this.me) { // o = 0 for the safe choice, 1 for the gamble
@@ -562,7 +562,9 @@
       if (act === 'done') tr.done[uid] = 1;
       else if (act === 'deal') { const o = tr.of[uid]?.[k]; if (!o) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!this.swap(i, o.j, o.x, o.y)) throw Error('That deal is gone'); }
       else if (act === 'shop') { if (uid in tr.sh) throw Error('You only get one search'); const l = offers(lg, i, s.settings, true); tr.sh[uid] = l.length; tr.of = { ...tr.of, [uid]: [...tr.of[uid], ...l] }; }
-      else if (act === 'ask') {
+      else if (act === 'ai') { // a trade with one of the other teams in the league: k = the team
+        if (!(k >= lg.pl.length && k < TEAMS)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (takes(lg, i, k, x, y, s.settings) < 1) throw Error('They said no'); if (!this.swap(i, k, x, y)) throw Error('That deal is gone');
+      } else if (act === 'ask') {
         const j = at(who); if (j < 0 || j === i || !this.p(who)) return; if (!left(uid)) throw Error('You\'ve made both your trades'); if (!left(who)) throw Error('They\'ve made both their trades'); const a = swapIn(lg.pl[i].roster, x, y), b = swapIn(lg.pl[j].roster, y, x); if (!a || !b) throw Error('That trade leaves somebody without a full lineup');
         tr.ask = tr.ask.filter(q => q.f !== uid); if (lg.pl[j].bot) { if (takes(lg, i, j, x, y, s.settings) < 1) { this.log('nodeal', who, y, uid); this.emit(); return; } this.swap(i, j, x, y); } else tr.ask.push({ id: ++tr.k, f: uid, t: who, x, y });
       } else if (act === 'yes' || act === 'no') {
@@ -677,9 +679,10 @@
         const r = s.round, ph0 = s.phase; for (const p of s.players) if (p.bot) { if (s.round !== r || s.phase !== ph0) break; this.bot(p, now); }
       }
     }
-    botTrade(p, now) { // takes the best of its offers if it likes one
-      const s = this.s, pl = this.plans[p.id] ||= { at: Math.max(now, s.tr.at) + 1500 + Math.random() * 6000 }; if (now < pl.at && s.players.some(q => !q.bot && !s.tr.done[q.id])) return; const i = s.results.lg.pl.findIndex(q => q.id === p.id); if (s.tr.sh?.[p.id] == null && !s.tr.n[p.id]) { pl.at = now + 400; this.trade('shop', {}, p.id); return; } const best = s.tr.of[p.id].map((o, k) => [this.likes(i, o.j, o.x, o.y), k]).sort((a, b) => b[0] - a[0])[0];
-      if (best && best[0] > .8 && !s.tr.n[p.id]) { pl.at = now + 1500; this.trade('deal', { k: best[1] }, p.id).catch(() => this.trade('done', {}, p.id)); } else this.trade('done', {}, p.id);
+    botTrade(p, now) { // takes the best of its offers, or asks four other teams, if it likes what it sees
+      const s = this.s, pl = this.plans[p.id] ||= { at: Math.max(now, s.tr.at) + 1500 + Math.random() * 6000 }; if (now < pl.at && s.players.some(q => !q.bot && !s.tr.done[q.id])) return; const i = s.results.lg.pl.findIndex(q => q.id === p.id); if (s.tr.sh?.[p.id] == null && !s.tr.n[p.id]) { pl.at = now + 400; this.trade('shop', {}, p.id); return; } const lg = s.results.lg, n = lg.pl.length, ask = [...Array(TEAMS - n).keys()].sort(() => Math.random() - .5).slice(0, 4).flatMap(k => Object.values(lg.ai[k].roster).flatMap(y => Object.values(lg.pl[i].roster).filter(x => takes(lg, i, n + k, x, y, s.settings) > 0).map(x => [this.likes(i, n + k, x, y), 'ai', { k: n + k, x, y }])));
+      const best = [...s.tr.of[p.id].map((o, k) => [this.likes(i, o.j, o.x, o.y), 'deal', { k }]), ...ask].sort((a, b) => b[0] - a[0])[0];
+      if (best && best[0] > .8 && !s.tr.n[p.id]) { pl.at = now + 1500; this.trade(best[1], best[2], p.id).catch(() => this.trade('done', {}, p.id)); } else this.trade('done', {}, p.id);
     }
     bot(p, now) {
       const s = this.s, pl = this.plans[p.id] ||= { at: now + 1200 + Math.random() * 3500 }; if (now < pl.at) return;
