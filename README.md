@@ -318,6 +318,8 @@ On the dynasty screen you can create a player: name, number, position, type and 
 
 **His story.** Every summer something comes up, and often something at the trade deadline and before the playoffs too: a shoe deal, trouble with the coach, a bad shoulder an hour before Game 1. There are 27 of these in `js/career.js`, each with two or three answers, and some answers are a gamble. They move his fame, the locker room, his training, the owner's patience, or the team's rating until the season is over. A locker room at 90 is worth a rating point a season, and one at 10 costs a point. On fast forward nothing comes up during the season.
 
+**His rival.** Somebody else goes right after him in the draft: as old, just as talented, and always on the same rival GM's team. He trains, wins MVPs and titles, and retires between 37 and 40. The results screen keeps score between the two of them. He can't be traded for.
+
 **The all-time lists.** After every season his career totals are put next to the real NBA leaders in points, rebounds and assists, and his MVPs next to everybody with two or more. The numbers are in `data/greats.js` and are from 24 December 2026. When he retires, `legacy()` in `js/career.js` adds up his titles, MVPs, places on the lists, best rating and fame, and decides how he's remembered: from a good career, to a retired number, to the Hall of Fame. There's a picture of it to share.
 
 ## The gauntlet

@@ -122,7 +122,7 @@
   function legacy(d) { // everything that's left of him when it's over. d = the dynasty
     const log = d.me.log, t = d.hist.filter(h => h.r === 4).length, mvp = count(log, 'MVP'), fm = count(log, 'Finals MVP'), top = Math.max(...log.map(x => x.o)), at = k => { const c = chase(log, k); return c.place || 99; }, pl = { pts: at('pts'), reb: at('reb'), ast: at('ast') };
     const w = p => p === 1 ? 6 : p <= 5 ? 4.5 : p <= 10 ? 3.5 : p <= 25 ? 2.2 : p <= 50 ? 1.2 : 0, sc = mvp * 2.6 + fm * 1.4 + t * 1.3 + w(pl.pts) + .7 * w(pl.reb) + .7 * w(pl.ast) + Math.max(0, top - 91) * .5 + (d.st?.f || 0) / 50;
-    const v = sc >= 34 && mvp > 4 && t > 4 ? 4 : sc >= 15 ? 3 : sc >= 8 ? 2 : sc >= 4 ? 1 : 0; return { n: d.me.n, no: d.me.no, y: log.length, t, mvp, fm, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
+    const v = sc >= 42 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { n: d.me.n, no: d.me.no, y: log.length, t, mvp, fm, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
   }
   window.Career = { STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
 })();

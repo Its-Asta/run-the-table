@@ -469,7 +469,7 @@
 
   /* ---------- trade deadline: after 41 games ---------- */
   function swapIn(ro, out, inn, six) { // the lineup after trading one man for another, or null if it doesn't work. six = their bench man, who can't show up twice
-    if (out === ME) return null;   // nobody trades himself
+    if (out === ME || out === RIV) return null;   // nobody trades himself, or your rival
     if (six && P[six].person === P[inn].person) return null;
     const at = SLOTS.find(s => ro[s] === out), rest = { ...ro }; if (!at) return null; delete rest[at]; const ids = SLOTS.filter(s => rest[s]).map(s => rest[s]); if (ids.some(i => P[i].person === P[inn].person)) return null;
     return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
@@ -934,7 +934,7 @@
   LocalRoom.prototype.save = function () { return { v: 2, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : d.s.gt ? new GauntletRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
-    if (d.s.dyn?.me) { const y = d.s.dyn, q = d.s.sum?.me; makeMe(q ? { ...y.me, k: train(y.me.k, q.f, y.men[ME].a, q) } : y.me); }
+    if (d.s.dyn?.riv) makeRiv(d.s.dyn.riv); if (d.s.dyn?.me) { const y = d.s.dyn, q = d.s.sum?.me; makeMe(q ? { ...y.me, k: train(y.me.k, q.f, y.men[ME].a, q) } : y.me); }
     r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three' && r.s.phase !== 'dunk') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
@@ -944,11 +944,12 @@
      With your own player it goes on until he retires: from 37 you choose every summer, and 40 is his last season. If the owner fires you, another team signs you both and you start again with him (d.sack).
      His life off the ball is d.st = { f: fame, b: the locker room (both 0 to 100), seen: {choice: last season it came up}, now: the choice in front of him { k, at, and once he's chosen: o, ok, t, e } }. The choices are in js/career.js.
      What they do to the team is p.sv, in rating points, and it lasts until the season is over.
+     d.riv is your rival, see newRival().
      In the summer s.sum = { ch: {id: what you decided}, was: {id: how much he changed this summer}, out: who retired, co: the coaches on offer, as: the assistants on offer (c) and the two you had (own) } */
   /* Your own player. He starts out as a 19-year-old rookie and gets better at five things. His stats come from those, and his rating from his stats, with the
      same formula as everybody else (tools/build_data.py). d.me = { n: name, at: position 0 to 4, kind, ht: inches, no: jersey number, k: his five skills, log: one line a season }.
      He's only in the player list on this phone, under the number ME, so he can't show up in any other game. */
-  const ME = 90001, SKILLS = ['Shooting', 'Inside', 'Passing', 'Rebounding', 'Defense'], KINDS = [
+  const ME = 90001, RIV = 90002, SKILLS = ['Shooting', 'Inside', 'Passing', 'Rebounding', 'Defense'], KINDS = [
     { n: 'Shooter', d: 'Threes all day', k: [70, 48, 48, 42, 46] }, { n: 'Slasher', d: 'Gets to the rim', k: [48, 72, 48, 47, 48] }, { n: 'Playmaker', d: 'Runs the offense', k: [54, 54, 75, 41, 47] },
     { n: 'Big man', d: 'Points and boards inside', k: [30, 70, 32, 70, 50] }, { n: 'Stopper', d: 'Locks people up', k: [52, 50, 46, 52, 75] }];
   const MENPOS = [3, 6, 12, 24, 24], MENHT = [[70, 79], [73, 80], [76, 82], [78, 84], [80, 88]], ability = c => { // skills to numbers
@@ -968,14 +969,25 @@
   function talent(a, base, pot) { // his numbers and his rating with his talent on top
     const o = r1(Math.min(pot, base + (pot - FULL) * Math.max(0, Math.min(1, (base - 76) / (FULL - 76))) ** 1.15)), raw = q => -27.5 * Math.log((100 - q) / 64), m = (raw(o > 93 ? 93 + (o - 93) * .45 : o) / raw(base)) ** .9, top = { pts: 39, reb: 15.5, ast: 12.5, stl: 3.2, blk: 4.2 }; return [o, Object.fromEntries(Object.entries(top).map(([k, v]) => [k, r1(Math.min(v, a[k] * m))]))];
   }
-  function makeMe(c, color) { // puts him in the player list
+  const makeMe = (c, color) => makeMan(c, ME, 'ME', 'Your own player', color || '#e8590c', color), makeRiv = c => makeMan(c, RIV, 'RV', 'Your rival', '#4b2a86');
+  function makeMan(c, id, code, label, plain, color) { // puts him in the player list
     const a = ability(c), [sh, ins, , , de] = c.k, raw = .97 * a.pts + 1.17 * a.reb + 1.38 * a.ast + 3 * a.stl + 3 * a.blk, lim = (v, n) => Math.max(0, Math.min(n, Math.round(v))), big = c.at > 2, t3 = a.shoot ? .16 + (sh - 60) / 40 * .4 : .02, rim = (1 - t3) * (.22 + Math.max(0, ins - 40) / 60 * .4), dunk = ins < 55 ? 0 : (ins - 50) / 50 * (big ? .24 : .15);
-    if (color) D.teams['nba:ME'] = ['Your own player', color, '#ffffff']; D.teams['nba:ME'] ||= ['Your own player', '#e8590c', '#ffffff'];
-    const base = 100 - 64 * Math.exp(-raw / 27.5), [ovr, more] = c.pot ? talent(a, base, c.pot) : [r1(base), {}], q = { id: ME, me: 1, no: c.no, person: -1, combo: { i: -1, mode: 'nba', team: 'ME', era: '2020', name: 'Made by you', short: 'Rookies', ids: [ME], coach: 0, sys: 0, real: 0, best: 0 }, mode: 'nba', team: 'ME', era: '2020', name: c.n, mask: MENPOS[c.at], ...a, ...more, est: false, star: false, season: 2026, ht: c.ht, tall: c.ht, ovr,
+    if (color) D.teams['nba:' + code] = [label, color, '#ffffff']; D.teams['nba:' + code] ||= [label, plain, '#ffffff'];
+    const base = 100 - 64 * Math.exp(-raw / 27.5), [ovr, more] = c.pot ? talent(a, base, c.pot) : [r1(base), {}], q = { id, me: 1, no: c.no, person: ME - id - 1, combo: { i: -1, mode: 'nba', team: code, era: '2020', name: id === ME ? 'Made by you' : label, short: 'Rookies', ids: [id], coach: 0, sys: 0, real: 0, best: 0 }, mode: 'nba', team: code, era: '2020', name: c.n, mask: MENPOS[c.at], ...a, ...more, est: false, star: false, season: 2026, ht: c.ht, tall: c.ht, ovr,
       tend: [lim(t3 / .72 * 24, 23), lim(rim / .84 * 24, 23), lim(dunk / .45 * 9, 8), lim((1 - t3 - rim) * .55 / .72 * 24, 23), lim(ins / 18, 5) * 6 + lim((sh - 25) / 13, 5), (sh > 75 ? 1 : 2) * 12 + (c.kind === 2 ? 0 : 1) * 4 + 1], dfn: lim((de - 14) / 9, 9) };
-    q.fit = likeHim(q); Object.defineProperty(P, ME, { value: q, enumerable: false, configurable: true, writable: true }); seenLook.clear(); window.Calls?.forget?.(ME); return q;   // not enumerable, so lists of all players leave him out
+    q.fit = likeHim(q); Object.defineProperty(P, id, { value: q, enumerable: false, configurable: true, writable: true }); seenLook.clear(); window.Calls?.forget?.(id); return q;   // not enumerable, so lists of all players leave him out
   }
   const WON = [0, 0, .4, .9, 1.6], train = (k, f, age, q) => k.map((v, i) => { const room = Math.max(0, 1 - (v / 114) ** 3), y = age < 22 ? 1.2 : age < 25 ? 1 : age < 28 ? .85 : age < 32 ? .6 : .4, old = Math.max(0, age - 31) * WEAR[i]; return Math.max(20, Math.min(99, Math.round(v + ((i === f ? 12 : 2.5) * y + q.l[i] * 1.3 + (WON[q.r] || 0)) * room - old))); });   // one summer of work on skill f. q.l = his luck this summer, q.r = how far the team went: deep runs make him better. From 32 on his body slows down
+  /* Your rival (d.riv): drafted right after you, as old as you, and just as talented. He's always on the same rival GM's team (g), he trains whatever makes him better, and he retires between 37 and 40 too.
+     vs = [your wins, his wins] in the season, po = playoff series the same way, t = his titles, out = the season he stopped after. */
+  const RIVALS = ['Zeke Marlowe', 'Kofi Duval', 'Tariq Vance', 'Dez Holloway', 'Malik Stormont', 'Remy Castellane', 'Jaxon Okoro', 'Theo Blackwood', 'Cassius Rowe', 'Idris Fontaine', 'Marlon Ashby', 'Nico Valdane'];
+  function newRival(me, age = 19) {
+    const at = pickOne([0, 1, 2, 3, 4].filter(x => x !== me.at)), kind = [2, 0, 1, 4, 3][at], n = pickOne(RIVALS.filter(x => !x.includes(me.n))), c = { n, no: pickOne([1, 3, 5, 9, 11, 13, 21, 24, 35, 44].filter(x => x !== me.no)), at, kind, ht: Math.round((MENHT[at][0] + MENHT[at][1]) / 2), k: [...KINDS[kind].k], pot: 94 + rand(6), sc: Math.random(), g: 'bot' + rand(DYN.bots), log: [], vs: [0, 0], po: [0, 0], t: 0, stop: 37 + rand(4) };
+    for (let a = 20; a <= age; a++) c.k = workHard(c, a, rand(4)); return c;
+  }
+  function workHard(c, a, r) { // the summer of a man nobody has to tell what to do
+    const q = { r, l: SKILLS.map(() => bell() + .3) }; let top = null; for (let f = 0; f < 5; f++) { const k = train(c.k, f, a, q), v = makeRiv({ ...c, k }).ovr + (f === KINDS[c.kind].k.indexOf(Math.max(...KINDS[c.kind].k)) ? .4 : 0); if (!top || v > top[0]) top = [v, k]; } makeRiv({ ...c, k: top[1] }); return top[1];
+  }
   const WEAR = [.55, .95, .5, .9, 1];   // how much of every skill goes each year after 31, for every year he's past it. Touch lasts longer than legs
   const DYN = { years: 10, cap: 165, min: 3, trust: 2, top: 4, bots: 3, may: 37, old: 40 };   // may = from this age your own player can retire, old = his last season
   const yearsOf = d => d.me ? DYN.old - 18 : DYN.years;   // with your own player it lasts his whole career
@@ -987,9 +999,9 @@
   const bell = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
   class DynastyRoom extends LocalRoom {
     constructor(me, settings, man) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true, bench: false }, DYN.bots); this.man = man; }   // man = your own player, if you bring him
-    async start() { if (!this.s.dyn) { this.s.dyn = { z: rand(1e6), y: 1, men: {}, trust: DYN.trust, hist: [], ...(this.man ? { me: { ...this.man, k: [...KINDS[this.man.kind].k], pot: rollPot(), sc: Math.random(), log: [] } } : {}) }; if (this.man) makeMe(this.s.dyn.me); } return super.start(); }
+    async start() { if (!this.s.dyn) { this.s.dyn = { z: rand(1e6), y: 1, men: {}, trust: DYN.trust, hist: [], ...(this.man ? { me: { ...this.man, k: [...KINDS[this.man.kind].k], pot: rollPot(), sc: Math.random(), log: [] } } : {}) }; if (this.man) { makeMe(this.s.dyn.me); makeRiv(this.s.dyn.riv = newRival(this.man)); } } return super.start(); }
     round(n) { // your own player is your first pick
-      super.round(n); const s = this.s, d = s.dyn, p = this.p(this.me); if (n > 1 || d.y > 1 || !d.me || have(p)) return; const x = SLOTS[d.me.at]; p.roster = { [x]: ME }; p.picks = [{ id: ME, r: 1 }]; s.dyn = { ...d, men: { [ME]: { a: 19, c: 9, m: DYN.min, t: 0, d: 0 } } }; this.log('pick', this.me, ME);
+      super.round(n); const s = this.s, d = s.dyn, p = this.p(this.me); if (n > 1 || d.y > 1 || !d.me || have(p)) return; const o = d.riv && this.p(d.riv.g); if (o) { o.roster = { [SLOTS[d.riv.at]]: RIV }; o.picks = [{ id: RIV, r: 1 }]; this.log('pick', o.id, RIV); } const x = SLOTS[d.me.at]; p.roster = { [x]: ME }; p.picks = [{ id: ME, r: 1 }]; s.dyn = { ...d, men: { [ME]: { a: 19, c: 9, m: DYN.min, t: 0, d: 0 } } }; this.log('pick', this.me, ME);
     }
     grown(f = this.s.sum.me.f) { const d = this.s.dyn, q = this.s.sum.me; return train(d.me.k, f, d.men[ME].a, q); }   // his skills after a summer of work on f
     async work(f) { const s = this.s; if (s.phase !== 'summer' || !s.sum.me || !SKILLS[f]) return; s.sum = { ...s.sum, me: { ...s.sum.me, f } }; this.workOut(); this.emit(); }
@@ -1011,7 +1023,7 @@
     endLeague(at) { // the owner has his say
       super.endLeague(at); const s = this.s, d = s.dyn = { ...s.dyn }, x = s.results.rows.find(x => x.id === this.me), lg = s.results.lg, opp = [...lg.po].reverse().find(m => m.a === 0 || m.b === 0); const got = x.r === 4 ? 2 : x.r === 3 ? 1 : x.r === 2 ? (d.trust < DYN.trust ? 1 : 0) : x.r === 1 ? 0 : x.w < 30 ? -2 : -1;
       d.trust = Math.max(d.y > 1 ? 0 : 1, Math.min(DYN.top, d.trust + got));   // nobody gets fired after one season
-      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) d.me = { ...d.me, log: [...d.me.log, { y: d.y, ...this.yearOf(ME, lg.pl[0], d.men[ME].a) }] };
+      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) d.me = { ...d.me, log: [...d.me.log, { y: d.y, ...this.yearOf(ME, lg.pl[0], d.men[ME].a) }] }; const rv = d.riv, g = rv && !rv.out ? lg.pl.findIndex(p => p.id === rv.g) : -1; if (g > 0) { const v = table(lg.days).vs, m = lg.po.find(m => m.a === 0 && m.b === g || m.a === g && m.b === 0), w = m ? won(m) === 0 : null; d.riv = { ...rv, log: [...rv.log, { y: d.y, w: v[0][g], l: v[g][0], ...(m ? { po: +w } : {}), ...(won(lg.po[6]) === g ? { t: 1 } : {}), ...this.yearOf(RIV, lg.pl[g], d.men[ME].a) }], vs: [rv.vs[0] + v[0][g], rv.vs[1] + v[g][0]], po: m ? [rv.po[0] + w, rv.po[1] + !w] : rv.po, t: rv.t + (won(lg.po[6]) === g) }; }
       const h = d.hist.at(-1); if (h.by != null) { const t = inLg(lg, h.by); h.by = t.name || `the ${eraLabel(t.e)} ${comboOf('nba', t.t, t.e).short}`; } if (d.me) { if (d.men[ME].a >= DYN.old) d.over = 'old'; else if (!d.trust) { d.sack = 1; h.sack = 1; } } else if (!d.trust || d.y >= DYN.years) d.over = d.trust ? 'done' : 'fired';
     }
     get mayQuit() { const d = this.s.dyn; return this.s.phase === 'done' && !!d.me && !d.over && d.men[ME].a + 1 >= DYN.may; }
@@ -1026,6 +1038,7 @@
         const m = { ...(d.men[id] || { ...this.terms(id), t: 0, d: 0 }) }, old = this.now_(id); m.p ??= ceil(old, m.a, mix(d.z + '.p' + id)); const [, mean, sd] = GROW.find(g => m.a <= g[0]), v = r1(Math.max(62, Math.min(m.p, m.a < 29 ? old + (m.p - old) * CLOSER(m.a) + .9 * bell() : old + mean + sd * bell()))); was[id] = r1(v - old); m.d = r1(v - P[id].ovr); m.a++; m.t++; m.c--; men[id] = m; if (m.a > 38 || m.a > 34 && Math.random() < .22) out.push(+id);
       }
       if (d.me && !d.me.pot) d.me = { ...d.me, pot: rollPot(), sc: Math.random() };   // careers from before potential
+      if (d.me) { const a = men[ME].a, rv = d.riv; if (!rv) { if (a < 34) makeRiv(d.riv = newRival(d.me, a)); } else if (!rv.out) { const lg = s.results.lg, g = lg.pl.findIndex(p => p.id === rv.g), was_ = P[RIV].ovr; if (a > rv.stop) d.riv = { ...rv, out: d.y }; else { const k = workHard(rv, a, g < 0 ? 0 : reached(lg, g)); d.riv = { ...rv, k, up: r1(P[RIV].ovr - was_) }; } } }
       d.men = men; d.dead = 0; s.sum = { ch: Object.fromEntries(Object.keys(men).map(i => [i, men[i].c > 0 ? 'k' : 0])), was, out, co: null, moved: 0, ...(sack ? { sack: 1 } : {}), ...(men[ME] ? { me: { f: (l => { const m = l.indexOf(Math.max(...l)), k = d.me.k; return k[m] < 92 ? m : k.map((v, i) => [v > 95 ? -1 : l[i] - v / 3, i]).sort((a, b) => b[0] - a[0])[0][1]; })(KINDS[d.me.kind].k), o: P[ME].ovr, r: d.hist.at(-1)?.r || 0, l: SKILLS.map(bell) } } : {}) }; s.phase = 'summer'; s.deadline = null; if (men[ME]) { if (d.st) d.st = { ...d.st, f: Math.round(d.st.f * .9), b: Math.round(50 + (d.st.b - 50) * .72), now: null }; const h = d.hist.at(-1), up = [0, 1, 3, 6, 12][h.r] + Math.max(0, (P[ME].ovr - 84) * .6); d.st = { f: 10, b: 50, seen: {}, ...d.st }; d.st.f = Math.min(100, Math.round(d.st.f + up * (100 - d.st.f) / 80)); d.st.b = Math.min(100, d.st.b + [-6, 0, 2, 4, 10][h.r]); this.workOut(); this.tell('sum'); } this.emit();
     }
     emit() { if (this.hush) this.s = { ...this.s, v: this.s.v + 1 }; else super.emit(); }
@@ -1094,8 +1107,8 @@
       for (const q of s.players) if (q !== p) this.rebuild(q); s.phase = 'draft'; const n = count(p.roster); if (n === 5) this.finish(); else this.round(n + 1); this.emit();
     }
     rebuild(q) { // a rival GM starts over: a new system, a coach who suits it, and the best of three men every round
-      const s = this.s; q.sys = rand(8); q.cs = { ...coachRoll('nba', this.hired(), []), n: 1 }; q.coach = [...q.cs.c].sort((a, b) => COACH[b].rate[q.sys] - COACH[a].rate[q.sys])[0]; if (staffOn(s.settings)) { this.dealStaff(q); q.staff = bestPair(q.as.c); } s.phase = 'draft';
-      for (let k = 1; k < 6; k++) { s.round = k; const mine = Object.values(q.roster), val = i => { const ro = seat(q.roster, i); return P[i].ovr + +P[i].fit[q.sys] * .8 + (k > 2 ? .4 * strengthOf([...mine, i], ro, q.sys) : 0) + (Math.random() + Math.random() - 1) * 4; }; let top = null; for (let z = 0; z < 1 + k % 2; z++) { const c = pickOne(this.choices(q.id, () => true)); if (!c) continue; for (const i of super.open(q.id, c)) { const v = val(i); if (!top || v > top[0]) top = [v, i]; } } q.roster = seat(q.roster, top[1]); q.picks = [...q.picks, { id: top[1], r: k }]; }
+      const s = this.s, rv = s.dyn.riv, his = rv && !rv.out && rv.g === q.id; if (his) { q.roster = { [SLOTS[rv.at]]: RIV }; q.picks = [{ id: RIV, r: 1 }]; } q.sys = rand(8); q.cs = { ...coachRoll('nba', this.hired(), []), n: 1 }; q.coach = [...q.cs.c].sort((a, b) => COACH[b].rate[q.sys] - COACH[a].rate[q.sys])[0]; if (staffOn(s.settings)) { this.dealStaff(q); q.staff = bestPair(q.as.c); } s.phase = 'draft';
+      for (let k = his ? 2 : 1; k < 6; k++) { s.round = k; const mine = Object.values(q.roster), val = i => { const ro = seat(q.roster, i); return P[i].ovr + +P[i].fit[q.sys] * .8 + (k > 2 ? .4 * strengthOf([...mine, i], ro, q.sys) : 0) + (Math.random() + Math.random() - 1) * 4; }; let top = null; for (let z = 0; z < 1 + k % 2; z++) { const c = pickOne(this.choices(q.id, () => true)); if (!c) continue; for (const i of super.open(q.id, c)) { const v = val(i); if (!top || v > top[0]) top = [v, i]; } } q.roster = seat(q.roster, top[1]); q.picks = [...q.picks, { id: top[1], r: k }]; }
     }
   }
   const strengthOf = (ids, ro, sys) => notesFor(ids, 'nba', sys).reduce((a, n) => a + n[0], 0) + asks(ro, sys, 'nba').reduce((a, k) => a + 2.5 * Math.min(1, k.have / k.need), 0);
@@ -1184,5 +1197,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, yearsOf, ME, SKILLS, KINDS, MENHT, makeMe, scoutMe, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, yearsOf, ME, RIV, SKILLS, KINDS, MENHT, makeMe, scoutMe, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
