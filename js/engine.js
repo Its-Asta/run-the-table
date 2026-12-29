@@ -966,7 +966,7 @@
   const range = (p, sc, w, lo, hi) => { const a = Math.max(lo, Math.min(hi - w, Math.round(p) - Math.round(sc * w))); return [a, a + w]; };
   const scoutMe = (c, age) => c.pot ? range(c.pot, c.sc || 0, age < 22 ? 3 : age < 25 ? 2 : age < 27 ? 1 : 0, 93, 99) : null;
   function talent(a, base, pot) { // his numbers and his rating with his talent on top
-    const o = r1(Math.min(pot, base + (pot - FULL) * Math.max(0, Math.min(1, (base - 76) / (FULL - 76))) ** 1.15)), raw = q => -27.5 * Math.log((100 - q) / 64), m = (raw(o > 93 ? 93 + (o - 93) * .45 : o) / raw(base)) ** .9, top = { pts: 39, reb: 17, ast: 14, stl: 3.2, blk: 4.2 }; return [o, Object.fromEntries(Object.entries(top).map(([k, v]) => [k, r1(Math.min(v, a[k] * m))]))];
+    const o = r1(Math.min(pot, base + (pot - FULL) * Math.max(0, Math.min(1, (base - 76) / (FULL - 76))) ** 1.15)), raw = q => -27.5 * Math.log((100 - q) / 64), m = (raw(o > 93 ? 93 + (o - 93) * .45 : o) / raw(base)) ** .9, top = { pts: 39, reb: 15.5, ast: 12.5, stl: 3.2, blk: 4.2 }; return [o, Object.fromEntries(Object.entries(top).map(([k, v]) => [k, r1(Math.min(v, a[k] * m))]))];
   }
   function makeMe(c, color) { // puts him in the player list
     const a = ability(c), [sh, ins, , , de] = c.k, raw = .97 * a.pts + 1.17 * a.reb + 1.38 * a.ast + 3 * a.stl + 3 * a.blk, lim = (v, n) => Math.max(0, Math.min(n, Math.round(v))), big = c.at > 2, t3 = a.shoot ? .16 + (sh - 60) / 40 * .4 : .02, rim = (1 - t3) * (.22 + Math.max(0, ins - 40) / 60 * .4), dunk = ins < 55 ? 0 : (ins - 50) / 50 * (big ? .24 : .15);
@@ -1011,11 +1011,14 @@
     endLeague(at) { // the owner has his say
       super.endLeague(at); const s = this.s, d = s.dyn = { ...s.dyn }, x = s.results.rows.find(x => x.id === this.me), lg = s.results.lg, opp = [...lg.po].reverse().find(m => m.a === 0 || m.b === 0); const got = x.r === 4 ? 2 : x.r === 3 ? 1 : x.r === 2 ? (d.trust < DYN.trust ? 1 : 0) : x.r === 1 ? 0 : x.w < 30 ? -2 : -1;
       d.trust = Math.max(d.y > 1 ? 0 : 1, Math.min(DYN.top, d.trust + got));   // nobody gets fired after one season
-      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) { const q = P[ME]; d.me = { ...d.me, log: [...d.me.log, { y: d.y, o: q.ovr, pts: q.pts, reb: q.reb, ast: q.ast }] }; }
+      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) d.me = { ...d.me, log: [...d.me.log, { y: d.y, ...this.yearOf(ME, lg.pl[0], d.men[ME].a) }] };
       const h = d.hist.at(-1); if (h.by != null) { const t = inLg(lg, h.by); h.by = t.name || `the ${eraLabel(t.e)} ${comboOf('nba', t.t, t.e).short}`; } if (d.me) { if (d.men[ME].a >= DYN.old) d.over = 'old'; else if (!d.trust) { d.sack = 1; h.sack = 1; } } else if (!d.trust || d.y >= DYN.years) d.over = d.trust ? 'done' : 'fired';
     }
     get mayQuit() { const d = this.s.dyn; return this.s.phase === 'done' && !!d.me && !d.over && d.men[ME].a + 1 >= DYN.may; }
     async retire() { if (this.mayQuit) { this.s.dyn = { ...this.s.dyn, over: 'quit' }; this.emit(); } }
+    yearOf(id, t, a) { // his season in numbers: five scorers share the ball, the same way as in the awards, and older men miss more games
+      const q = P[id], k = Math.min(1, 100 / Object.values(t.roster).reduce((n, i) => n + P[i].pts, 0)) ** .7, hurt = t.dy?.[id] < -2 && id === ME ? 9 : 0; return { o: r1(q.ovr + (hurt ? t.dy[id] : 0)), pts: r1(q.pts * k), reb: r1(q.reb * (.55 + .45 * k)), ast: r1(q.ast * (.3 + .7 * k)), g: 82 - hurt - Math.floor(11 * Math.random() ** 1.4) - (a > 35 ? 10 : a > 32 ? 5 : 0) };
+    }
     async summer(team) { // everybody gets a year older. team = {n, c}: who signs you if you were fired
       const s = this.s, d = s.dyn = { ...s.dyn }, p = this.p(this.me); if (s.phase !== 'done' || d.over) return; const was = {}, out = [], men = {}, sack = d.sack; if (sack) { delete d.sack; d.trust = DYN.trust; p.roster = { [SLOTS.find(x => p.roster[x] === ME)]: ME }; d.men = { [ME]: d.men[ME] }; if (team) { p.tn = team.n; p.tc = team.c; } }
       for (const id of Object.values(p.roster)) {

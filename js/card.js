@@ -23,6 +23,19 @@ window.makeCard = async function ({ name, ids, w, l, line, sub, plan, color }) {
   return new Promise(r => c.toBlob(r, 'image/png'));
 };
 
+/* A whole career on a picture: the jersey in the rafters and what he leaves behind */
+window.makeCareer = async function ({ name, no, color, title, years, rows, tot, foot }) {
+  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), WH = '#f5f7ff'; await Promise.all(['60px Sofia', '700 30px Barlow', '60px LED'].map(f => document.fonts.load(f, name + 'aA0').catch(() => { })));
+  const g = x.createLinearGradient(0, 0, 0, H); [[0, '#050a24'], [.5, '#14225f'], [1, '#070b1f']].forEach(a => g.addColorStop(...a)); x.fillStyle = g; x.fillRect(0, 0, W, H); [[200, -.16], [540, 0], [880, .16]].forEach(([a, r]) => { const l = x.createLinearGradient(0, 0, 0, 820); l.addColorStop(0, '#ffe9b055'); l.addColorStop(1, '#ffe9b000'); x.save(); x.translate(a, 0); x.rotate(-r); x.fillStyle = l; x.beginPath(); x.moveTo(-26, 0); x.lineTo(26, 0); x.lineTo(210, 860); x.lineTo(-210, 860); x.fill(); x.restore(); });
+  x.strokeStyle = '#2b3b86'; x.lineWidth = 14; x.beginPath(); x.moveTo(0, 44); x.lineTo(W, 44); x.stroke(); x.lineWidth = 6; for (let a = -20; a < W; a += 90) { x.beginPath(); x.moveTo(a, 44); x.lineTo(a + 45, 8); x.lineTo(a + 90, 44); x.stroke(); }
+  const fit = (s, max, size, font) => { do { x.font = font.replace('#', size); size -= 2; } while (x.measureText(s).width > max && size > 14); }; x.fillStyle = '#0c1338'; x.strokeStyle = '#ffc247'; x.lineWidth = 7; x.beginPath(); x.moveTo(300, 60); x.lineTo(780, 60); x.lineTo(780, 610); x.lineTo(540, 690); x.lineTo(300, 610); x.closePath(); x.fill(); x.stroke();
+  x.textAlign = 'center'; x.fillStyle = '#ffc247'; fit(name, 420, 74, '#px Sofia'); x.fillText(name, W / 2, 146); const svg = window.Looks.jersey({ c1: color, c2: WH }, WH, '', '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="440" height="440" '), im = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(svg); await im.decode().catch(() => { }); try { x.drawImage(im, 345, 160, 390, 390); } catch { }
+  x.fillStyle = window.RTT.on(color); x.font = '176px Sofia'; x.fillText(String(no), W / 2, 448); x.fillStyle = '#cdd6f5'; x.font = '700 32px Barlow'; x.fillText(`${years} ${years === 1 ? 'season' : 'seasons'}`, W / 2, 616);
+  x.fillStyle = WH; fit(title, 980, 104, '#px Sofia'); x.fillText(title, W / 2, 806); rows.forEach(([n, w], i) => { const a = 210 + i * 330; x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(a - 145, 846, 290, 168, 18); x.fill(); x.fillStyle = '#ff5a41'; x.font = '84px LED'; x.fillText(String(n), a, 948); x.fillStyle = '#cdd6f5'; x.font = '700 30px Barlow'; x.fillText(w, a, 994); });
+  tot.forEach(([n, w, p], i) => { const y = 1078 + i * 66; x.textAlign = 'left'; x.fillStyle = WH; x.font = '54px Sofia'; x.fillText(n, 90, y); const wd = x.measureText(n).width; x.font = '700 32px Barlow'; x.fillStyle = '#cdd6f5'; x.fillText(w, 108 + wd, y - 2); x.textAlign = 'right'; x.fillStyle = '#ffc247'; x.font = '700 34px Barlow'; x.fillText(p, 990, y - 2); });
+  x.textAlign = 'center'; x.fillStyle = '#ffc93f'; x.font = '700 27px Barlow'; x.fillText('Run The Table  |  ' + foot, W / 2, 1316); return new Promise(r => c.toBlob(r, 'image/png'));
+};
+
 /* One moment on a picture. kind: shot (with the real flight of the ball), three, game or belt */
 window.makeHighlight = async function ({ kind, name, big, score, line, sub, color, arc, foot }) {
   const { P, teamInfo } = window.RTT, W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), INK = '#0c1330', WH = '#f5f7ff';

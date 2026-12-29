@@ -115,7 +115,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `js/ui.js` | All the screens |
 | `js/hoop.js` | The hoop on the home screen, the last shot and the three-point contest |
 | `js/dunk.js` | The dunk contest: the player, the court and the swipes |
-| `js/career.js` | Your own player's career in dynasty mode: the choices he gets |
+| `js/career.js` | Your own player's career in dynasty mode: the choices he gets, the all-time lists and his place in history |
 | `js/extra.js` | Awards, playoff box scores, live endings and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/looks.js` | Balls, outfits, jerseys, floors and celebrations from the shop |
@@ -126,6 +126,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `data/players.js` | Players and stats |
 | `data/coaches.js` | Coaches and their systems |
 | `data/legends.js` | The legendary teams in the gauntlet |
+| `data/greats.js` | The real all-time leaders your own player chases |
 | `data/shop.js` | What's in the shop and what it costs |
 | `supabase/setup.sql` | Database, server-side rules and players |
 
@@ -316,6 +317,8 @@ In 60 simulated dynasties, somebody who used trades, moments and last shots well
 On the dynasty screen you can create a player: name, number, position, type and height. He joins as your first pick, a 19-year-old rookie. Every summer you choose which of his five skills he trains, and deep playoff runs make him better too. He also has a hidden potential from 93 to 99: 93 or 94 one time in five, 98 or 99 one time in five, and 95 to 97 the rest. Scouts give a range that gets smaller as he grows, and he only gets there if his skills do. He's at his best from about 27 to 32. From 37 you can retire him any summer, and 40 is his last season. If the owner fires you, a new team signs you both: you keep him and your coaches, and start again with four open spots. His skills turn into points, rebounds and so on, and his rating comes from those with the same formula as everybody else's. The rules are above `DYN` in `js/engine.js`. He only exists on that phone.
 
 **His story.** Every summer something comes up, and often something at the trade deadline and before the playoffs too: a shoe deal, trouble with the coach, a bad shoulder an hour before Game 1. There are 27 of these in `js/career.js`, each with two or three answers, and some answers are a gamble. They move his fame, the locker room, his training, the owner's patience, or the team's rating until the season is over. A locker room at 90 is worth a rating point a season, and one at 10 costs a point. On fast forward nothing comes up during the season.
+
+**The all-time lists.** After every season his career totals are put next to the real NBA leaders in points, rebounds and assists, and his MVPs next to everybody with two or more. The numbers are in `data/greats.js` and are from 24 December 2026. When he retires, `legacy()` in `js/career.js` adds up his titles, MVPs, places on the lists, best rating and fame, and decides how he's remembered: from a good career, to a retired number, to the Hall of Fame. There's a picture of it to share.
 
 ## The gauntlet
 

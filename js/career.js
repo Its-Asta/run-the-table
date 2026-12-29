@@ -1,4 +1,4 @@
-/* The life of your own player in dynasty mode: the choices he gets, what they do, and how he'll be remembered. The rules of the mode itself are in js/engine.js. */
+/* The life of your own player in dynasty mode: the choices he gets, what they do, the all-time lists he climbs, and how he'll be remembered. The rules of the mode itself are in js/engine.js. */
 (function () {
   const pick = l => l[Math.floor(Math.random() * l.length)], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), last = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
 
@@ -105,5 +105,24 @@
   function decide(k, i, c) { // what comes out of option i: { ok, t: what happens, e: effects }
     const o = find(k).o[i]; if (!o) return null; const ok = o.p == null || Math.random() < o.p, [t, e] = ok ? o.w : o.x; return { ok, t: txt(t, c), e };
   }
-  window.Career = { STORY, last, txt, find, next, decide, clamp, pick };
+  /* ---------- the all-time lists ----------
+     His totals are his averages times the games he played, next to the real totals in data/greats.js. log = one line a season: { y, o: rating, pts, reb, ast, g: games, aw: awards } */
+  const GREATS = window.RTT_GREATS || {}, STATS = { pts: 'points', reb: 'rebounds', ast: 'assists' }, total = (log, k, n = log.length) => log.slice(0, n).reduce((a, x) => a + Math.round(x[k] * (x.g ?? 82)), 0), count = (log, a) => log.filter(x => x.aw?.includes(a)).length;
+  function chase(log, k) { // { total, place: where he is, or null if he isn't on the list yet, next: [the man above him, his total], passed: [the men he passed this season] }
+    const l = GREATS[k], t = total(log, k), was = total(log, k, log.length - 1), up = l.filter(x => x[1] >= t); return { k, total: t, place: up.length < l.length ? up.length + 1 : null, next: up.at(-1) || null, passed: l.filter(x => x[1] < t && x[1] >= was).map(x => x[0]), size: l.length };
+  }
+  const equals = n => GREATS.mvp.filter(x => x[1] === n).map(x => x[0]);   // everybody with n MVPs
+  /* how he'll be remembered. The longer the lists he's on and the more he won, the better */
+  const VERDICTS = [
+    { t: 'A good career', s: n => `Not everybody gets a statue. But everybody who played with ${n} says the same thing: he never took a night off.` },
+    { t: 'His number is retired', s: n => `Nobody on this team will ever wear it again. It went up during halftime, and ${n} waved exactly once.` },
+    { t: 'Hall of Famer', s: n => `The jersey is in the rafters and the name is in the Hall of Fame. ${n} forgot to thank the coach, and then thanked him twice.` },
+    { t: 'First-ballot Hall of Famer', s: n => `They didn't need to vote. ${n} spoke for eleven minutes, and nobody looked at the clock.` },
+    { t: 'The greatest of all time', s: n => `There used to be an argument about who the greatest is. ${n} ended it.` }];
+  function legacy(d) { // everything that's left of him when it's over. d = the dynasty
+    const log = d.me.log, t = d.hist.filter(h => h.r === 4).length, mvp = count(log, 'MVP'), fm = count(log, 'Finals MVP'), top = Math.max(...log.map(x => x.o)), at = k => { const c = chase(log, k); return c.place || 99; }, pl = { pts: at('pts'), reb: at('reb'), ast: at('ast') };
+    const w = p => p === 1 ? 6 : p <= 5 ? 4.5 : p <= 10 ? 3.5 : p <= 25 ? 2.2 : p <= 50 ? 1.2 : 0, sc = mvp * 2.6 + fm * 1.4 + t * 1.3 + w(pl.pts) + .7 * w(pl.reb) + .7 * w(pl.ast) + Math.max(0, top - 91) * .5 + (d.st?.f || 0) / 50;
+    const v = sc >= 34 && mvp > 4 && t > 4 ? 4 : sc >= 15 ? 3 : sc >= 8 ? 2 : sc >= 4 ? 1 : 0; return { n: d.me.n, no: d.me.no, y: log.length, t, mvp, fm, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
+  }
+  window.Career = { STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
 })();
