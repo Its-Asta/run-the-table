@@ -34,7 +34,7 @@
   const low = j => Math.min(j.lR[1][1], j.lL[1][1], j.lR[2][1], j.lL[2][1]);   // his lowest foot, so he can stand on the floor
 
   /* ---------- the numbers behind a dunk ---------- */
-  const zone = k => DUNKS[k].far ? { x: -4.55, w: .5 } : { x: -2.35 - .1 * DUNKS[k].d, w: .62 - .2 * DUNKS[k].d }, RUN = 1.75, FROM = -10.4, SLOT = k => .74 - .2 * DUNKS[k].d;   // where he should take off, and how long he has for every swipe
+  const zone = k => DUNKS[k].far ? { x: -4.55, w: .62 } : { x: -2.35 - .1 * DUNKS[k].d, w: .76 - .2 * DUNKS[k].d }, RUN = 1.75, FROM = -10.4, SLOT = k => .74 - .2 * DUNKS[k].d;   // where he should take off, and how long he has for every swipe
   const flight = k => .5 + DUNKS[k].s.length * SLOT(k) + .5, LAST = { hang: .55, down: .42, end: 1.5 };
   /* the whole dunk at time t. d = { k: which one, a: how early or late he took off (-1 to 1), c: how well he timed the slam, m: did it go in, end: where it went wrong if it didn't: 'jump', 'air' or 'rim' } */
   function moment(d, t, from = FROM) {
@@ -94,12 +94,13 @@
     ['#1d2560', '#161d52', '#0f1540'].forEach((col, k) => { x.fillStyle = col; const s = H * (.2 + k * .035), y = H * (.3 + k * .22); for (let a = -s; a < W + s; a += s * (1.15 + r() * .35)) { const yy = y + (r() - .5) * s * .5; x.beginPath(); x.arc(a, yy, s * .52, 0, TAU); x.fill(); x.beginPath(); x.ellipse(a, yy + s * 1.35, s * .95, s, 0, 0, TAU); x.fill(); if (r() < .3) { x.save(); x.strokeStyle = col; x.lineWidth = s * .3; x.lineCap = 'round'; x.beginPath(); x.moveTo(a + s * .7, yy + s); x.lineTo(a + s * (.6 + r() * .5), yy - s * (.5 + r() * .6)); x.stroke(); x.restore(); } spots.push([a / W, yy / H]); } x.fillRect(0, y + s * 1.6, W, H); }); return { c, spots };
   }
   /* The stage. cam: x and y in the middle, w = how many meters fit across. fx: things that happen, {slam: when the ball went in, shake} */
+  let heavy = false;   // this phone can't keep up, so draw fewer pixels from the next dunk on
   function scene(cv, floor, fixed) {
-    const dpr = fixed ? 1 : Math.min(2, window.devicePixelRatio || 1); let W, H, back, folk; const x = cv.getContext('2d');
+    const dpr = fixed ? 1 : Math.min(heavy ? 1.25 : 2, window.devicePixelRatio || 1); let W, H, back, folk; const x = cv.getContext('2d');
     const size = () => { const r = fixed || cv.getBoundingClientRect(), w = Math.max(200, Math.round(r.width * dpr)), h = Math.max(200, Math.round(r.height * dpr)); if (w === W && h === H) return; W = cv.width = w; H = cv.height = h; back = backdrop(W, Math.round(H * .8)); folk = crowd(W, H * .34); };
     function draw(m, w, cam, fx = {}, S = plain, over) {
       size(); const u = W / cam.w, gy = H * .82 + (cam.y - 1.55) * u, sx = a => W / 2 + (a - cam.x) * u, t = performance.now(), shake = fx.shake ? Math.sin(t / 16) * fx.shake * u : 0; x.setTransform(1, 0, 0, 1, 0, 0);
-      const far = clamp((cam.x + 5) / 9, 0, 1), lift = Math.max(0, gy - H * .82); x.fillStyle = '#0c1444'; x.fillRect(0, 0, W, lift * .1 + 2); x.drawImage(back, -far * (back.width - W) * .55, Math.min(0, gy - H * .82) * .1 + lift * .1); const cy = gy - H * .3; x.drawImage(folk.c, -far * (folk.c.width - W), cy);
+      const far = clamp((cam.x + 5) / 9, 0, 1), lift = Math.max(0, gy - H * .82); x.fillStyle = '#0c1444'; x.fillRect(0, 0, W, lift * .1 + 2); x.fillStyle = '#141a4a'; x.fillRect(0, H * .7, W, H); x.drawImage(back, -far * (back.width - W) * .55, Math.min(0, gy - H * .82) * .1 + lift * .1); const cy = gy - H * .3; x.drawImage(folk.c, -far * (folk.c.width - W), cy);
       if (fx.flash) { x.fillStyle = '#fff'; folk.spots.forEach(([a, b], i) => { const on = Math.sin(t / 70 + i * 2.4); if (on > .94 - fx.flash * .3) { const px = a * folk.c.width - far * (folk.c.width - W), py = cy + b * folk.c.height; if (px < 0 || px > W) return; x.globalAlpha = .9; x.beginPath(); x.arc(px, py, H * .008, 0, TAU); x.fill(); x.globalAlpha = .22; x.beginPath(); x.arc(px, py, H * .024, 0, TAU); x.fill(); } }); x.globalAlpha = 1; }
       // the court
       x.fillStyle = floor; x.fillRect(0, gy - .1 * u, W, H); const g = x.createLinearGradient(0, gy - .1 * u, 0, H); g.addColorStop(0, '#0000'); g.addColorStop(1, '#050a2499'); x.fillStyle = '#f5f7ffb0'; x.fillRect(0, gy - .1 * u, W, Math.max(2, .035 * u)); const quad = (a, b, c1) => { x.fillStyle = c1; x.beginPath(); x.moveTo(sx(a), gy - .065 * u); x.lineTo(sx(b), gy - .065 * u); x.lineTo(sx(b) + (sx(b) - W / 2) * .1, H); x.lineTo(sx(a) + (sx(a) - W / 2) * .1, H); x.fill(); }; quad(-4.6, 1.2, shade(floor, .74)); quad(-4.64, -4.56, '#f5f7ffb0'); quad(1.2, 1.28, '#f5f7ffb0'); x.fillStyle = g; x.fillRect(0, gy - .1 * u, W, H);
@@ -115,10 +116,10 @@
     }
     return { draw, get W() { return W; }, get H() { return H; }, dpr };
   }
-  /* where the camera is: wide for the run, close for the flight, then back a bit */
-  function camera(m, aspect, was) {
-    const wide = 6 * clamp(aspect / .85, .8, 1.5), near = 3.9 * clamp(aspect / .85, .85, 1.5); let to; if (m.st === 'run') { const c = clamp(1 - m.left / 5, 0, 1); to = { x: m.x + mix(1.3, 1.5, c), y: 1.62, w: mix(wide, wide * .92, c) }; } else if (m.st === 'air') { const p = ease(clamp(m.p * 1.5, 0, 1)); to = { x: mix(m.x + 1.5, m.x * .55 - .3, p), y: mix(1.62, 2.4, p), w: mix(wide * .92, near, p) }; } else if (m.st === 'hang') to = { x: -.6, y: 2.4, w: near * .96 }; else to = { x: -.55, y: 1.75, w: near * 1.18 };
-    if (!was) return to; const f = m.st === 'run' ? .2 : .13; return { x: mix(was.x, to.x, f), y: mix(was.y, to.y, f), w: mix(was.w, to.w, f) };
+  /* where the camera is: wide for the run, with at least 5 meters of floor in front of him, close for the flight, then back a bit. dt = seconds since the last picture */
+  function camera(m, aspect, was, dt = 1 / 60) {
+    const wide = Math.max(6.3, 6 * Math.min(aspect / .85, 1.5)), near = 3.9 * clamp(aspect / .85, .85, 1.5); let to; if (m.st === 'run') { const c = clamp(1 - m.left / 5, 0, 1); to = { x: m.x + wide / 2 - 1.15, y: 1.62, w: mix(wide, wide * .92, c) }; } else if (m.st === 'air') { const p = ease(clamp(m.p * 1.5, 0, 1)); to = { x: mix(m.x + 1.5, m.x * .55 - .3, p), y: mix(1.62, 2.4, p), w: mix(wide * .92, near, p) }; } else if (m.st === 'hang') to = { x: -.6, y: 2.4, w: near * .96 }; else to = { x: -.55, y: 1.75, w: near * 1.18 };
+    if (!was) return to; const f = 1 - (1 - (m.st === 'run' ? .2 : .13)) ** (dt * 60); return { x: mix(was.x, to.x, f), y: mix(was.y, to.y, f), w: mix(was.w, to.w, f) };
   }
   function waiting(t, x = -6.2) { // dribbling, while he makes up his mind
     const b = (t * 1.25) % 1, u = Math.abs(b * 2 - 1), h = .13 + .86 * (1 - (1 - u) ** 2), q = K(12, [28 + 10 * u, 34 + 22 * u], [-14, 26], [24, 34], [-16, 20]), j = joints(q); return { st: 'run', x, y: -low(j), pose: q, j, ball: [x + .46, h], left: 9 };
@@ -130,38 +131,56 @@
   }
   /* One dunker's turn on the screen. box = where it goes, o = {who, floor, skin, snd(name)}. idle() while he waits, live(k, done) to play it, watch(d, done) to see it again */
   function stage(box, o) {
-    const cv = document.createElement('canvas'); box.append(cv); const sc = scene(cv, o.floor), w = dress(o.who); let raf = 0, cam = null, mode = 0, pic0 = null, off = () => { }; const boom = () => { if (!o.boom || !pic0) return; const r = cv.getBoundingClientRect(), [a, b] = pic0.px([0, RIM]); o.boom(r.left + a, r.top + b); }; const snd = o.snd || (() => { }), S = o.skin || plain;
-    const loop = f => { cancelAnimationFrame(raf); off(); off = () => { }; const id = ++mode; let last = performance.now(); const go = n => { if (id !== mode || !cv.isConnected) return; const dt = Math.min(.05, (n - last) / 1000); last = n; f(dt, n); raf = requestAnimationFrame(go); }; raf = requestAnimationFrame(go); };
-    const shot = (m, fx, over, snap) => { cam = camera(m, sc.W / sc.H || .85, snap ? null : cam); return pic0 = sc.draw(m, w, cam, fx, S, over); }, onTop = f => { const x = cv.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); f(x, sc.W, sc.H); };
+    const cv = document.createElement('canvas'); box.append(cv); const sc = scene(cv, o.floor), w = dress(o.who); let raf = 0, cam = null, mode = 0, pic0 = null, gap = 1 / 60, off = () => { }; const boom = () => { if (!o.boom || !pic0) return; const r = cv.getBoundingClientRect(), [a, b] = pic0.px([0, RIM]); o.boom(r.left + a, r.top + b); }; const snd = o.snd || (() => { }), S = o.skin || plain;
+    const loop = f => { cancelAnimationFrame(raf); off(); off = () => { }; const id = ++mode; let last = performance.now(); const go = n => { if (id !== mode || !cv.isConnected) return; const dt = Math.min(.05, (n - last) / 1000); last = n; gap = dt; f(dt, n); raf = requestAnimationFrame(go); }; raf = requestAnimationFrame(go); };
+    const shot = (m, fx, over, snap) => { cam = camera(m, sc.W / sc.H || .85, snap ? null : cam, gap); return pic0 = sc.draw(m, w, cam, fx, S, over); }, onTop = f => { const x = cv.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); f(x, sc.W, sc.H); };
     const after = (m, made, v) => made ? { flash: v < 1.6 ? 1 : .3, shake: .05 * Math.exp(-v * 5), bend: .16 * Math.exp(-v * 4) * Math.cos(v * 16), net: v + .001 } : { shake: .03 * Math.exp(-Math.max(0, v) * 6) };
     return {
       cv, stop() { mode++; cancelAnimationFrame(raf); off(); },
       idle() { let t = Math.random(), first = true; loop(dt => { const was = t; t += dt; if (Math.floor(was * 1.25 + .5) !== Math.floor(t * 1.25 + .5)) snd('dribble', .3); shot(waiting(t), {}, null, first); first = false; }); },
-      /* 1: tap when his feet are in the zone. 2: swipe the way the arrows point. 3: tap as the ring closes on the rim. done(d) */
+      /* 1: tap when his feet are in the zone. 2: swipe the way the arrows point. 3: tap as the ring closes on the rim. done(d, what went wrong)
+         A phone is always a bit behind: the picture you see is two or three frames old, and a touch takes time to arrive. So a tap counts from the moment the finger
+         landed, on the picture it was aimed at. o.late = what this phone needs on top of that, in seconds, and o.learn(how late a tap was) keeps it up to date */
       live(k, done) {
-        const D = DUNKS[k], z = zone(k), slot = SLOT(k), T1 = flight(k), speed = (z.x - FROM) / RUN, d = { k, a: 0, b: 1, c: 0, m: 1 }, hits = [], WIN = .24; let t = 0, T0 = null, pop = null, failed = '', t1 = null, slam = null, down = null, end = false, steps = 0;
-        const fail = (why, end_) => { if (failed || slam != null) return; failed = why; d.m = 0; d.end = end_; pop = { s: why, at: t, bad: 1 }; snd('miss'); }, air = () => t - T0, at = i => .42 + i * slot, cur = () => { const i = Math.floor((air() - .42) / slot); return T0 != null && air() >= .42 && i < D.s.length ? i : -1; };
-        const tap = () => { if (failed || end) return; if (T0 == null) { const a = (FROM + speed * t - z.x) / z.w; if (a < -2.6) { pop = { s: 'Wait for the zone', at: t }; return; } d.a = clamp(a, -1.3, 1.3); T0 = t; snd('jump'); if (Math.abs(a) > 1) { fail(a < 0 ? 'Too early' : 'Too late', 'rim'); d.c = d.a; } else pop = { s: Math.abs(a) < .28 ? 'Perfect' : a < 0 ? 'A bit early' : 'A bit late', at: t }; return; }
-          if (slam == null && air() > T1 - .45) { const c = (air() - T1) / WIN; d.c = clamp(c, -1.2, 1.2); if (Math.abs(c) > 1) return fail('Too early', 'rim'); slam = t; pop = { s: Math.abs(c) < .25 ? 'Perfect' : c < 0 ? 'A bit early' : 'A bit late', at: t }; } };
-        const swipe = q => { if (failed || end || T0 == null) return; const i = cur(); if (i < 0 || hits[i] != null) { if (i < 0 && air() > T1 - .45 && q === 'D') tap(); return; } if (D.s[i] !== q) return fail('Wrong way', 'air'), d.f = clamp(air() / T1, .1, .9); hits[i] = 1 - .75 * clamp((air() - at(i)) / slot - .3, 0, 1) / .7; snd('hit', i); pop = { s: hits[i] > .9 ? 'Nice' : 'OK', at: t }; };
-        const pd = e => { e.preventDefault(); down = [e.clientX, e.clientY]; if (T0 == null || air() > T1 - .45) tap(); }, pm = e => { if (!down) return; const a = e.clientX - down[0], b = e.clientY - down[1]; if (Math.hypot(a, b) < 22) return; down = null; swipe(Math.abs(a) > Math.abs(b) ? a > 0 ? 'R' : 'L' : b > 0 ? 'D' : 'U'); }, pu = () => { down = null; }, kd = e => { const q = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R' }[e.key]; if (q) { e.preventDefault(); swipe(q); } else if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); tap(); } };
-        let first = true; loop(dt => {
-          if (t1 == null || t < t1) t += dt; else t += dt; const x0 = FROM + speed * t; if (T0 == null && x0 > z.x + z.w * 1.35) { T0 = t; d.a = 1.3; d.c = 1; fail('Too late', 'rim'); }
-          if (T0 != null && !failed && slam == null) { const i = Math.floor((air() - .42) / slot); for (let n = 0; n < Math.min(i, D.s.length); n++) if (hits[n] == null) { d.f = clamp(air() / T1, .1, .9); fail('Too slow', 'air'); break; } if (!failed && air() > T1 + WIN) { d.c = 1.2; fail('Too late', 'rim'); } }
+        const D = DUNKS[k], z = zone(k), slot = SLOT(k), T1 = flight(k), speed = (z.x - FROM) / RUN, d = { k, a: 0, b: 1, c: 0, m: 1 }, hits = [], past = [], WIN = .3 - .06 * D.d, late = clamp(o.late || 0, 0, .16), WAIT = .16 + late;
+        let t = 0, T0 = null, go = 0, early = false, fr = 1 / 60, pop = null, failed = '', t1 = null, slam = null, down = null, end = false, steps = 0;
+        const fail = (why, end_) => { if (failed || slam != null) return; failed = why; d.m = 0; d.end = end_; pop = { s: why, at: t, bad: 1 }; snd('miss'); }, air = () => t - T0, at = i => .42 + i * slot, xAt = q => FROM + speed * q, how = v => Math.abs(v) < .28 ? 'Perfect' : v < 0 ? 'A bit early' : 'A bit late';
+        const when = e => { // the time in the dunk when the finger landed
+          const n = performance.now(), q = e.timeStamp > n - 900 && e.timeStamp <= n + 5 ? e.timeStamp : n, slow = /touch|pen/.test(e.pointerType) ? .03 + fr * 2 : .008 + fr * 1.5; let i = past.length - 1; while (i > 0 && past[i][0] > q) i--;
+          const [a, b] = past[i] || [q, t], c = past[i + 1]; return (c ? mix(b, c[1], clamp((q - a) / (c[0] - a), 0, 1)) : b + clamp(q - a, 0, 50) / 1000) - slow - late;
+        };
+        const jump = a => { d.a = clamp(a, -1, 1); T0 = t; go = clamp((xAt(t) - z.x) / z.w, -1.3, 1.7); snd('jump'); };   // go = where he really is when he takes off
+        const tap = q => {
+          if (failed || end) return; if (T0 == null) {
+            if (t < .35) return; const a = (xAt(q) - z.x) / z.w; if (a < -1) { if (!early) { early = true; pop = { s: 'Early', at: t }; } return; }   // he goes as soon as he gets there, for fewer points
+            jump(a); if (a > 1) { d.c = 1; return fail('Too late', 'rim'); } pop = { s: how(a), at: t }; o.learn && o.learn(a * z.w / speed); return;
+          }
+          if (slam == null && hits.length === D.s.length && air() > T1 - .75) { const c = (q - T0 - T1) / WIN; d.c = clamp(c, -1, 1); if (c > 1) return fail('Too late', 'rim'); slam = t; pop = { s: c < -1 ? 'Early' : how(c), at: t }; if (c > -1) o.learn && o.learn(c * WIN); }
+        };
+        const swipe = (vx, vy, q) => { // a thumb never goes quite straight, so a slanted one is fine
+          if (failed || end || T0 == null) return; const i = hits.length; if (i >= D.s.length) { if (vy > Math.abs(vx)) tap(q); return; } if (air() < at(i)) return; const [wx, wy] = WAY[D.s[i]];
+          if (vx * wx + vy * wy < .75 * (Math.abs(vx * wy) + Math.abs(vy * wx))) { d.f = clamp(air() / T1, .1, .9); return fail('Wrong way', 'air'); } hits[i] = 1 - .75 * clamp((q - T0 - at(i)) / slot - .3, 0, .7) / .7; snd('hit', i); pop = { s: hits[i] > .9 ? 'Nice' : 'OK', at: t };
+        };
+        const pd = e => { e.preventDefault(); down = [e.clientX, e.clientY]; if (T0 == null || hits.length === D.s.length) tap(when(e)); }, pm = e => { if (!down) return; const a = e.clientX - down[0], b = e.clientY - down[1]; if (Math.hypot(a, b) < 22) return; down = null; swipe(a, b, when(e)); }, pu = () => { down = null; }, kd = e => { const q = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R' }[e.key]; if (q) { e.preventDefault(); swipe(...WAY[q], when(e)); } else if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); tap(when(e)); } };
+        let first = true, was = 0; loop((dt, n) => {
+          t += dt; past.push([n, t]); if (past.length > 60) past.shift(); if (was) fr = mix(fr, clamp((n - was) / 1000, .008, .06), .1); was = n; const x0 = xAt(t);
+          if (T0 == null && early && x0 >= z.x - z.w) jump(-1);
+          if (T0 == null && x0 > z.x + z.w + speed * WAIT) { jump(1); d.c = 1; fail('Too late', 'rim'); }
+          if (T0 != null && !failed && slam == null) { const i = hits.length; if (i < D.s.length && air() > at(i) + slot + WAIT) { d.f = clamp(air() / T1, .1, .9); fail('Too slow', 'air'); } else if (air() > T1 + WIN + WAIT) { d.c = 1; fail('Too late', 'rim'); } }
           // he waits at the rim for a late slam, so the picture runs behind the clock by that much
-          const hold = T0 != null && !failed && slam == null ? Math.max(0, air() - T1) : slam != null ? Math.max(0, slam - T0 - T1) : 0, run0 = T0 ?? 1e9, A = { ...d, a: T0 == null ? 9 : d.a, m: failed ? 0 : 1 }, q = T0 == null ? moment({ ...A, a: 3 }, t) : moment(A, Math.min(t - hold, slam == null && !failed ? run0 + T1 - .001 : 1e9)), v = q.v ?? -1;
+          const hold = T0 != null && !failed && slam == null ? Math.max(0, air() - T1) : slam != null ? Math.max(0, slam - T0 - T1) : 0, run0 = T0 ?? 1e9, A = { ...d, a: go, m: failed ? 0 : 1 }, q = T0 == null ? moment({ ...A, a: 3 }, t) : moment(A, Math.min(t - hold, slam == null && !failed ? run0 + T1 - .001 : 1e9)), v = q.v ?? -1;
           if (T0 == null) { const n = Math.floor(x0 / .9); if (n !== steps) { steps = n; snd('step'); } }
-          if (v >= 0 && t1 == null) { t1 = t; snd(d.m ? 'slam' : failed === 'Too early' || failed === 'Too late' ? 'clank' : 'fall', D.d); if (d.m) boom(); }
+          if (v >= 0 && t1 == null) { t1 = t; snd(d.m ? 'slam' : d.end === 'rim' ? 'clank' : 'fall', D.d); if (d.m) boom(); }
           const fx = v >= 0 ? after(q, d.m, v) : {}, zoneOn = T0 == null || air() < .25; const pic = shot(q, fx, { under: x => { if (!zoneOn) return; const near = T0 == null && Math.abs(x0 - z.x) < z.w; x.fillStyle = near ? '#4fdc94' : '#ffc93f'; x.globalAlpha = near ? .95 : .62; x.beginPath(); x.moveTo(z.x - z.w, -.02); x.lineTo(z.x + z.w, -.02); x.lineTo(z.x + z.w * 1.1, -.34); x.lineTo(z.x - z.w * 1.1, -.34); x.fill(); x.globalAlpha = 1; x.fillStyle = '#fff'; x.fillRect(z.x - .03, -.34, .06, .32); } }, first); first = false;
           onTop((x, W, H) => {
-            const r = Math.min(W, H) * .125, i = failed ? -1 : cur(); if (i >= 0) { const l = 1 - (air() - at(i)) / slot; arrow(x, D.s[i], W / 2, H * .8, r, l, hits[i] != null ? '#4fdc94' : l < .35 ? '#ff8a7a' : '#ffc93f'); }
-            if (T0 != null && !failed && slam == null && air() > T1 - .75) { const l = clamp((T1 - air()) / .6, 0, 1), ok = Math.abs(air() - T1) < WIN, [px, py] = [pic.sx(0), pic.gy - RIM * pic.u]; x.strokeStyle = ok ? '#4fdc94' : '#ffc93f'; x.lineWidth = r * .1; x.beginPath(); x.arc(px, py, r * (.42 + 1.5 * l), 0, TAU); x.stroke(); x.globalAlpha = .4; x.beginPath(); x.arc(px, py, r * .42, 0, TAU); x.stroke(); x.globalAlpha = 1; }
+            const r = Math.min(W, H) * .125, n = hits.length, i = failed || T0 == null ? -1 : n < D.s.length && air() >= at(n) ? n : n && air() < at(n) ? n - 1 : -1; if (i >= 0) { const l = clamp(1 - (air() - at(i)) / slot, 0, 1); arrow(x, D.s[i], W / 2, H * .8, r, l, hits[i] != null ? '#4fdc94' : l < .35 ? '#ff8a7a' : '#ffc93f'); }
+            if (T0 != null && !failed && slam == null && n === D.s.length && air() > T1 - .75) { const l = clamp((T1 - air()) / .6, 0, 1), ok = Math.abs(air() - T1) < WIN, [px, py] = [pic.sx(0), pic.gy - RIM * pic.u]; x.strokeStyle = ok ? '#4fdc94' : '#ffc93f'; x.lineWidth = r * .1; x.beginPath(); x.arc(px, py, r * (.42 + 1.5 * l), 0, TAU); x.stroke(); x.globalAlpha = .4; x.beginPath(); x.arc(px, py, r * .42, 0, TAU); x.stroke(); x.globalAlpha = 1; }
             if (pop && t - pop.at < .75) { const a = (t - pop.at) / .75; x.globalAlpha = 1 - a * a; x.font = `${Math.round(H * .075)}px Sofia, sans-serif`; x.textAlign = 'center'; x.fillStyle = pop.bad ? '#ff8a7a' : pop.s === 'Perfect' || pop.s === 'Nice' ? '#4fdc94' : '#ffe9b0'; x.strokeStyle = '#070b1f'; x.lineWidth = H * .012; x.lineJoin = 'round'; const y = H * (.2 - .03 * a); x.strokeText(pop.s, W / 2, y); x.fillText(pop.s, W / 2, y); x.globalAlpha = 1; }
           });
-          if (t1 != null && !end && t - t1 > (d.m ? 1.9 : 1.6)) { end = true; d.b = d.m ? hits.reduce((a, h) => a + h, 0) / D.s.length : 0; const n = v => Math.round(v * 1000) / 1000; done({ k, a: n(clamp(d.a, -1, 1)), b: n(d.b), c: n(clamp(d.c, -1, 1)), m: d.m, ...(d.m ? {} : { end: d.end, ...(d.f ? { f: n(d.f) } : {}) }) }, failed); }
+          if (t1 != null && !end && t - t1 > (d.m ? 1.9 : 1.6)) { end = true; heavy = heavy || fr > .028; d.b = d.m ? hits.reduce((a, h) => a + h, 0) / D.s.length : 0; const n = v => Math.round(v * 1000) / 1000; done({ k, a: n(d.a), b: n(d.b), c: n(d.c), m: d.m, ...(d.m ? {} : { end: d.end, ...(d.f ? { f: n(d.f) } : {}) }) }, failed); }
         });
-        cv.addEventListener('pointerdown', pd); addEventListener('pointermove', pm); addEventListener('pointerup', pu); addEventListener('keydown', kd); off = () => { cv.removeEventListener('pointerdown', pd); removeEventListener('pointermove', pm); removeEventListener('pointerup', pu); removeEventListener('keydown', kd); };
-        return { tap, swipe, get t() { return t; }, get T0() { return T0; }, z, slot, T1 };   // for the tests
+        cv.addEventListener('pointerdown', pd); addEventListener('pointermove', pm); addEventListener('pointerup', pu); addEventListener('pointercancel', pu); addEventListener('keydown', kd); off = () => { cv.removeEventListener('pointerdown', pd); removeEventListener('pointermove', pm); removeEventListener('pointerup', pu); removeEventListener('pointercancel', pu); removeEventListener('keydown', kd); };
+        return { get t() { return t; }, get T0() { return T0; }, get x() { return xAt(t); }, get n() { return hits.length; }, z, slot, T1, at, speed, WIN };   // for the tests
       },
       watch(d, done) { // the run a bit faster, the jump at real speed, and slow motion around the slam
         const Ts = slamAt(d), T1 = flight(d.k), Te = length(d); let t = Ts - T1 - 1.75, hit = false, end = false, first = true, steps = 0; loop(dt => {

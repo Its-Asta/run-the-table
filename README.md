@@ -278,9 +278,12 @@ Under **Contests** on the home screen: a room with friends, pass and play, or ag
 - Pick one of nine dunks. Tap to take off in the green zone, swipe the arrows in the air, and tap as the ring closes on the rim.
 - Everybody else judges with a card from 6 to 10. There are always at least two neutral judges, so two friends can't just trade tens. The average counts, out of 50.
 - Harder and cleaner dunks are worth more to the neutral judges. A dunk you already did, or that somebody else did, is worth less.
+- An early tap isn't a miss: he goes as soon as he gets to the patch, for fewer points.
 - A miss gives you one more try. Two misses are worth 30.
 - 1, 2 or 3 dunks each. The lowest score dunks first in the next round. Level at the top means a dunk-off.
 - The results screen makes a poster of your best dunk to share.
+
+Phones show the picture a little late, and touches take time to arrive. So a tap counts from the moment the finger landed, on the picture it was aimed at, and the game slowly learns how much extra a phone needs (`dklate` in the browser's storage).
 
 Online, the others see a replay of the dunk you really did, and the database adds up the cards. Buckets work as in the three-point contest.
 
