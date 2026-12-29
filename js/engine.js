@@ -165,7 +165,7 @@
     out.push([fitBoost(ids, plan.sys), 'System fit', `Your five average ${/[AF]/.test(grade(Math.floor(fitAvg(ids, plan.sys)))) ? 'an' : 'a'} ${grade(Math.floor(fitAvg(ids, plan.sys)))} for ${n}`, 1]);
     return out;
   }
-  const realText = (p, mode) => { const c = comboOf(mode, p.t, p.e); return `The real ${eraLabel(p.e)} ${c.short} were ${p.real > 0 ? 'better' : 'weaker'} than this five looks on paper${c.best ? `. Their best season was ${c.best} wins` : ''}`; };
+  const realText = (p, mode) => { if (p.gn) return `The real ${p.gn} went ${p.rec}, and that's what you're up against`; const c = comboOf(mode, p.t, p.e); return `The real ${eraLabel(p.e)} ${c.short} were ${p.real > 0 ? 'better' : 'weaker'} than this five looks on paper${c.best ? `. Their best season was ${c.best} wins` : ''}`; };
   const HOT = 1.5, OOP = -1.5, plays = (p, id) => !p.roster || Object.values(p.roster).includes(+id), formNotes = p => [...(p?.oop ? [[OOP, 'Out of position', `${P[p.oop].name} had to play somewhere he doesn't usually play`]] : []), ...Object.entries(p?.fm || {}).filter(([id]) => plays(p, id)).map(([id, v]) => [v, v > 0 ? 'Caught fire' : 'Playing hurt', `${P[id].name} ${v > 0 ? 'got hot' : 'was hurt'} after the trade`]), ...(p?.hot && plays(p, p.hot) ? [[HOT, 'Hot from three', `${P[p.hot].name} won the three-point contest`]] : []), ...(p?.mo?.v ? [[p.mo.v, 'Season moment', momentText(p)]] : [])];   // mo = what came out of the season moment. hot = your shooter, if he won the contest at the halfway point
   /* The sixth man: he plays behind the weakest starter at a position he can play. Worth 1 point if he's as good as that man, up to 2 if he's better, down to
      nothing if he's a lot worse, plus half a point if he brings something the five don't have. Same numbers as rtt.bench() in setup.sql. */
@@ -439,9 +439,9 @@
   }
   const momentText = p => { const M = MOMENTS[p.mo.k]; return p.mo.o ? `You gambled on "${M.b.toLowerCase()}" and it ${p.mo.v > 0 ? 'paid off' : 'backfired'}` : `You played it safe: "${M.a.toLowerCase()}"`; };
   /* Buckets: what a finished game is worth. Online games are paid by the database with the same numbers, solo ones are worth less and capped at 100 a day */
-  const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50, three: 25, solo3: 15, cup: 60, cup2: 20 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15, three: 5, solo3: 3, cup: 20, cup2: 5 } }, PAYCAP = { on: 600, solo: 100, daily: 20, three: 90 };   // three = the contest in a draft, solo3 = the contest as a game of its own
+  const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50, three: 25, solo3: 15, cup: 60, cup2: 20 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15, three: 5, solo3: 3, cup: 20, cup2: 5, gt: 5, gt10: 50 } }, PAYCAP = { on: 600, solo: 100, daily: 20, three: 90 };   // three = the contest in a draft, solo3 = the contest as a game of its own
   function pay(s, id, kind) { // [[what for, how many]]
-    const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (!row || R.rows.length < 2) return out; if (R.th) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
+    const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (s.gt && s.gt.n) return [[`${s.gt.n} ${s.gt.n === 1 ? 'win' : 'wins'} in the gauntlet`, s.gt.n * w.gt], ...(s.gt.n === GT.n ? [['Beating all ten', w.gt10]] : [])]; if (!row || R.rows.length < 2) return out; if (R.th) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
     if (!R.lg) return R.champ === id ? [['Winning the room', w.win]] : out; if (R.lg.cup) { if (row.r > 2) out.push(row.r === 4 ? ['Winning the tournament', w.cup] : ['Reaching the final', w.cup2]); } else { if (row.r === 4) out.push(['Winning the title', w.title]); if (row.r) out.push(['Making the playoffs', w.po]); }
     if (R.duo?.[0].ids.includes(id)) out.push(['Winning the 2 v 2', w.win]); const t = R.gp?.[id]; if (t?.n) out.push([`${t.n} right ${t.n === 1 ? 'prediction' : 'predictions'}`, t.n * w.tip]); if (R.gw?.includes(id)) out.push(['Best predictions', w.best]); if (R.lg.th?.w === id) out.push(['The three-point contest', w.three]); return out;
   }
@@ -894,7 +894,7 @@
   /* Games on this device are saved as they go, so a locked phone or a reload doesn't lose them. */
   LocalRoom.prototype.save = function () { return { v: 2, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
-    const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
+    const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : d.s.gt ? new GauntletRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
     r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
@@ -963,6 +963,38 @@
   }
   const strengthOf = (ids, ro, sys) => notesFor(ids, 'nba', sys).reduce((a, n) => a + n[0], 0) + asks(ro, sys, 'nba').reduce((a, k) => a + 2.5 * Math.min(1, k.have / k.need), 0);
 
+  /* ---------- the gauntlet ----------
+     Draft a team, then beat ten legendary teams in a row, one game each. After every win you can take one of their players. One loss ends the run.
+     s.gt = { l: the ten teams (their place in data/legends.js), n: how many you've beaten, loot: 1 while you can still take somebody from the last one, got: [{k: which team, y: who you took, x: who made room}] } */
+  const LEGENDS = (window.RTT_LEGENDS || []).map(([gn, t, e, rec, men], i) => { const c = comboOf('nba', t, String(e)), id = men.split('|').map(n => c?.ids.find(i => P[i].name === n)), [w, l] = rec.split('-').map(Number); return { i, gn, t, e: String(e), rec, w: w / (w + l), c, roster: Object.fromEntries(SLOTS.map((x, k) => [x, id[k]])), six: id[5] || null }; }).filter(t => SLOTS.every(x => t.roster[x]));
+  const GT = { n: 10, rate: [85, 93, 99, 102.6, 104.6, 106, 107.1, 108.1, 109, 110] };   // how good the team on every rung is. The players and the record decide who comes when, this decides how hard it gets
+  function legendAt(k, i) { // legendary team number i on rung k, ready to play
+    const L = LEGENDS.find(t => t.i === i), coach = L.c.coach || 0, t = { t: L.t, e: L.e, gn: L.gn, rec: L.rec, roster: L.roster, ...(L.six ? { six: L.six } : {}), coach }; t.sys = bestSys(t.roster, coach, 'nba', coach ? COACH[coach].prime : L.c.sys); t.real = r1(GT.rate[k] - rateOf(t, 'nba')); return t;
+  }
+  class GauntletRoom extends LocalRoom {
+    constructor(me, settings) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, cup: true, bo: 1, coach: true, staff: true, bench: true, inj: false, moves: true, clutch: true, guess: false, trade: false, contest: false, moments: false, tank: false, dupes: false, ban: false, steal: false, auction: false, duo: false, luck: 'real', respins: 1, stats: true }, 0); }
+    async start() { const by = l => [...l].sort((a, b) => a.w - b.w), all = by(LEGENDS), boss = all.pop(); this.s.gt = { l: [...by(all.map(t => [Math.random(), t]).sort((a, b) => a[0] - b[0]).slice(0, GT.n - 1).map(x => x[1])), boss].map(t => t.i), n: 0, loot: 0, got: [] }; return super.start(); }
+    finish() { this.s.phase = 'gate'; this.s.deadline = null; }
+    legend(k = this.s.gt.n) { return legendAt(k, this.s.gt.l[k]); }
+    async fight() { // one game against the next team
+      const s = this.s, set = s.settings; if (s.phase !== 'gate' || s.gt.loot) return; const { id, name, tn, tc, roster, six, sys, coach, staff } = this.p(this.me), pl = [{ id, name, tn, tc, roster, ...(six ? { six } : {}), sys, coach, staff }], ai = [this.legend()], at = this.now() + 300, rate = [...pl, ...ai].map(t => rateOf(t, 'nba'));
+      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, nt: 1, po: [], cup: 1, gt: s.gt.n + 1, seeds: rate[0] >= rate[1] ? [0, 1] : [1, 0], rt: [] } }; this.openPo(0, at); this.emit();
+    }
+    endLeague(at) {
+      const s = this.s, lg = s.results.lg, g = s.gt = { ...s.gt }, ok = won(lg.po[6]) === 0; lg.fin = at; if (ok) g.n++; s.po = null; s.deadline = null; if (ok && g.n < GT.n) { g.loot = 1; s.phase = 'gate'; return; }
+      s.phase = 'done'; s.results = { ...s.results, rows: [{ id: this.me, w: g.n, l: ok ? 0 : 1, s: lg.s[0], seed: 1, r: ok ? 4 : 0 }], ties: [], champ: this.me, order: [this.me] };
+    }
+    six_() { const p = this.p(this.me); return [...Object.values(p.roster), ...(p.six ? [p.six] : [])]; }
+    fits(y) { // what happens if you take man y, for everybody who could make room: [{x, v: rating change, ro, six}], best first. x = who leaves
+      const p = this.p(this.me), all = this.six_(), now = rateOf(p, 'nba'); return all.map(x => { const left = all.filter(i => i !== x); if (left.some(i => P[i].person === P[y].person)) return null; let top = null; for (const b of [y, ...left]) { const ro = solve({}, [...left, y].filter(i => i !== b), p.roster); if (!ro) continue; const v = rateOf({ ...p, roster: ro, six: b }, 'nba'); if (!top || v > top.v + 1e-9) top = { x, v, ro, six: b }; } return top && { ...top, v: r1(top.v - now) }; }).filter(Boolean).sort((a, b) => b.v - a.v);
+    }
+    async take(y, x) { // nothing = keep the team as it is
+      const s = this.s, g = s.gt; if (s.phase !== 'gate' || !g.loot) return; const k = g.n - 1, L = LEGENDS.find(t => t.i === g.l[k]); if (y != null) { if (![...Object.values(L.roster), L.six].includes(y)) throw Error('He didn\'t play for them'); const o = this.fits(y).find(o => o.x === x); if (!o) throw Error('That leaves you without a full lineup'); Object.assign(this.p(this.me), { roster: o.ro, six: o.six }); }
+      s.gt = { ...g, loot: 0, got: [...g.got, y == null ? { k } : { k, y, x }] }; this.emit();
+    }
+    async system(k, uid) { if (this.s.phase !== 'gate') return super.system(k, uid); if (SYSTEMS[k]) { this.p(this.me).sys = k; this.emit(); } }   // you can change systems between games
+  }
+
   /* Daily challenge: same five spins for everyone, no timer, no respins */
   class DailyRoom extends LocalRoom {
     constructor(me, day, saved, submit, wk) { // wk = {week, n} for a draft of the weekly challenge
@@ -1015,5 +1047,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

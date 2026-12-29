@@ -123,6 +123,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `lib/supabase.js` | Supabase's own code for talking to the database |
 | `data/players.js` | Players and stats |
 | `data/coaches.js` | Coaches and their systems |
+| `data/legends.js` | The legendary teams in the gauntlet |
 | `data/shop.js` | What's in the shop and what it costs |
 | `supabase/setup.sql` | Database, server-side rules and players |
 
@@ -288,6 +289,10 @@ On the Solo screen. One team for up to 10 seasons, against three rival GMs who d
 - **The owner.** He starts with 2 out of 4 balls of patience. Winning the title gives two, losing the final one, and reaching the semifinals one if he has fewer than 2. Missing the playoffs costs one, or two with fewer than 30 wins. At zero you're fired, but never after the first season.
 
 In 45 simulated dynasties, somebody who used trades, moments and last shots well won about 4 titles in 10 seasons, and somebody who mostly clicked through won about 1. All of it is in `DynastyRoom` in `js/engine.js`, with the main numbers in `DYN` and `GROW`.
+
+## The gauntlet
+
+On the Solo screen: draft a team, then beat ten legendary teams in a row, one game each. After every win you can take one of their players. One loss ends the run. `data/legends.js` has 33 real teams with their record and lineup. Nine random ones come in order of their record, and the 72-win '96 Bulls are always last. How good the team on each rung is comes from `GT.rate` in `js/engine.js`: somebody who always makes the best choice beats all ten about one run in four, and somebody who doesn't think about it wins two or three games. It runs in the browser, saves by itself and pays a few Buckets.
 
 ## Weekly challenge
 
