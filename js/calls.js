@@ -55,7 +55,7 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
 
   /* ---------- tendencies ---------- */
   function tend(p) { // shares of his shots, how often he's fouled, how good he is at the line, how often somebody sets him up
-    if (memo[p.id]) return memo[p.id]; const v = k => N ? L36(T[k * N + p.id - 1]) : -1, big = p.mask & 24 && !(p.mask & 3), m = (k, top, n) => v(k) ? (v(k) + .5) / n * top : .01, f = v(4), s = v(5);
+    if (memo[p.id]) return memo[p.id]; const v = k => p.tend ? p.tend[k] : N ? L36(T[k * N + p.id - 1]) : -1, big = p.mask & 24 && !(p.mask & 3), m = (k, top, n) => v(k) ? (v(k) + .5) / n * top : .01, f = v(4), s = v(5);
     const t = N ? { t3: m(0, .72, 24), rim: m(1, .84, 24), dunk: v(2) ? m(2, .45, 9) : big ? .02 : .001, mid: m(3, .72, 24), ftr: (Math.floor(f / 6) + .5) / 6 * .72, ftp: .45 + (f % 6 + .5) / 6 * .48, a3: .1 + (Math.floor(s / 12) + .5) * .3, a2: .1 + (Math.floor(s / 4) % 3 + .5) * .267, c3: (s % 4 + .5) * .15 }
       : { t3: p.shoot ? .3 : .02, rim: big ? .5 : .3, dunk: big ? .14 : .03, mid: .25, ftr: .3, ftp: .74, a3: .7, a2: .5, c3: .2 };
     t.deep = v(0) > 0 ? t.t3 : 0; if (!v(0)) t.t3 = p.shoot ? .04 : .002; if (has(p, 'air')) t.dunk = Math.max(t.dunk, .065); if (has(p, 'power') || has(p, 'lob')) t.dunk = Math.max(t.dunk, .16); if (has(p, 'logo')) t.t3 = Math.max(t.t3, .3); if (has(p, 'sky')) t.mid *= .5; t.rim = Math.max(t.rim, t.dunk); t.paint = Math.max(.06, 1 - t.t3 - t.rim - t.mid); t.big = big; return memo[p.id] = t;
@@ -118,5 +118,5 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
   }
   const END = { ok: ['BANG! {P} wins it!', '{P} at the horn... GOOD!', 'IT\'S GOOD! {P} ends it!', 'BANG! BANG! {P}!', '{P}... cold-blooded. Game over!'], no: ['{p} with {s}... no good', '{p} had the look. It won\'t drop', 'Off the rim. {p} can\'t believe it', '{p} leaves it short. It\'s over'] };
   const finish = (p, ok, seed) => { const l = END[ok ? 'ok' : 'no'], n = FAME[p.name]?.k?.replace('!', '') || last(p.name), s = l[Math.abs(Math.round(seed)) % l.length].replace('{P}', bare(p.name)).replace('{p}', n).replace('{s}', lastShot(p)); return s[0].toUpperCase() + s.slice(1); };
-  window.Calls = { plays, tend, traits, lastShot, finish, FAME, S, DUOS, VICTIM };
+  window.Calls = { forget: id => { delete memo[id]; }, plays, tend, traits, lastShot, finish, FAME, S, DUOS, VICTIM };
 })();

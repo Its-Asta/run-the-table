@@ -290,6 +290,10 @@ On the Solo screen. One team for up to 10 seasons, against three rival GMs who d
 
 In 45 simulated dynasties, somebody who used trades, moments and last shots well won about 4 titles in 10 seasons, and somebody who mostly clicked through won about 1. All of it is in `DynastyRoom` in `js/engine.js`, with the main numbers in `DYN` and `GROW`.
 
+### Your own player
+
+On the dynasty screen you can create a player: name, number, position, type and height. He joins as your first pick, a 19-year-old rookie. Every summer you choose which of his five skills he trains, and deep playoff runs make him better too. His skills turn into points, rebounds and so on, and his rating comes from those with the same formula as everybody else's. The rules are above `DYN` in `js/engine.js`. He only exists on that phone.
+
 ## The gauntlet
 
 On the Solo screen: draft a team, then beat ten legendary teams in a row, one game each. After every win you can take one of their players. One loss ends the run. `data/legends.js` has 33 real teams with their record and lineup. Nine random ones come in order of their record, and the 72-win '96 Bulls are always last. How good the team on each rung is comes from `GT.rate` in `js/engine.js`: somebody who always makes the best choice beats all ten about one run in four, and somebody who doesn't think about it wins two or three games. It runs in the browser, saves by itself and pays a few Buckets.

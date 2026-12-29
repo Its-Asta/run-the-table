@@ -117,7 +117,7 @@
      Same numbers as rtt.look() and rtt.clash() in setup.sql. */
   const MIDDLE = { nba: [8.8, 5.5, 4.95, 7.3], star: [9.6, 5.1, 6.2, 8.3], col: [9, 7.7, 4.8, 7.2] }, SPREAD = { nba: [1.8, 3, 1.3, 1.1], star: [2, 3.3, 1.7, 1.2], col: [1.5, 2.4, 1.6, 1.2] }, CLASH = .06, CLASHTOP = .25, seenLook = new Map();
   function look(roster) {
-    const ids = Object.values(roster).sort((a, b) => a - b), key = ids.join(), had = seenLook.get(key); if (had) return had; const T = window.RTT_TEND || '', n = T.length / 6, lv = (k, i) => T ? parseInt(T[k * n + i - 1], 36) : 0, w = ids.reduce((a, i) => a + P[i].pts, 0) || 1;
+    const ids = Object.values(roster).sort((a, b) => a - b), key = ids.join(), had = seenLook.get(key); if (had) return had; const T = window.RTT_TEND || '', n = T.length / 6, lv = (k, i) => P[i].tend ? P[i].tend[k] : T ? parseInt(T[k * n + i - 1], 36) : 0, w = ids.reduce((a, i) => a + P[i].pts, 0) || 1;
     const out = [1, 0].map(k => ids.reduce((a, i) => a + P[i].pts * lv(k, i), 0) / w).concat(['blk', 'stl'].map(k => ids.reduce((a, i) => a + P[i][k], 0))); if (seenLook.size > 4000) seenLook.clear(); seenLook.set(key, out); return out;
   }
   const lookAvg = teams => [0, 1, 2, 3].map(k => +(teams.reduce((a, t) => a + look(t.roster)[k], 0) / teams.length).toFixed(2));
@@ -136,7 +136,7 @@
   /* Who guards who: before a playoff game you can put any of your five on their star. His own man covers whoever is left. A good defender (data/def.js, 0 to 9)
      takes something away, but a small man gets shot over and a big one can't keep up with a shooter or a point guard. Worth up to 3 rating points either way,
      and nothing if you leave it alone. Same numbers as rtt.hold() and rtt.guard() in setup.sql. */
-  const defense = i => window.RTT_DEF ? +window.RTT_DEF[i - 1] : 4, tendLv = (k, i) => { const T = window.RTT_TEND || '', n = T.length / 6; return T ? parseInt(T[k * n + i - 1], 36) / 23 : .3; };
+  const defense = i => P[i].dfn ?? (window.RTT_DEF ? +window.RTT_DEF[i - 1] : 4), tendLv = (k, i) => { if (P[i].tend) return P[i].tend[k] / 23; const T = window.RTT_TEND || '', n = T.length / 6; return T ? parseInt(T[k * n + i - 1], 36) / 23 : .3; };
   function hold(d, a) { // how well man d can guard man a
     const x = P[d].tall - P[a].tall, off = x < -4 ? (-4 - x) * .25 * (.5 + 1.5 * tendLv(1, a)) : x > 4 ? (x - 4) * .25 * (.5 + 1.5 * tendLv(0, a) + (P[a].mask & 1 ? .4 : 0)) : 0; return Math.max(-4, Math.min(3, (defense(d) - 4) * .55 - off));
   }
@@ -451,6 +451,7 @@
 
   /* ---------- trade deadline: after 41 games ---------- */
   function swapIn(ro, out, inn, six) { // the lineup after trading one man for another, or null if it doesn't work. six = their bench man, who can't show up twice
+    if (out === ME) return null;   // nobody trades himself
     if (six && P[six].person === P[inn].person) return null;
     const at = SLOTS.find(s => ro[s] === out), rest = { ...ro }; if (!at) return null; delete rest[at]; const ids = SLOTS.filter(s => rest[s]).map(s => rest[s]); if (ids.some(i => P[i].person === P[inn].person)) return null;
     return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
@@ -895,6 +896,7 @@
   LocalRoom.prototype.save = function () { return { v: 2, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : d.s.gt ? new GauntletRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
+    if (d.s.dyn?.me) { const y = d.s.dyn, q = d.s.sum?.me; makeMe(q ? { ...y.me, k: train(y.me.k, q.f, y.men[ME].a, q) } : y.me); }
     r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
@@ -902,13 +904,42 @@
      One team, up to YEARS seasons, alone against three rival GMs and twelve real squads. Every man has an age, a contract and a rating that moves each summer.
      s.dyn = { z: its own number, y: the season, men: {id: {a: age, c: years left, m: pay in millions, t: seasons with you, d: rating change since he came}}, trust: 0 to 4, hist: one line a season }
      In the summer s.sum = { ch: {id: what you decided}, was: {id: how much he changed this summer}, out: who retired, co: the coaches on offer, as: the assistants on offer (c) and the two you had (own) } */
+  /* Your own player. He starts out as a 19-year-old rookie and gets better at five things. His stats come from those, and his rating from his stats, with the
+     same formula as everybody else (tools/build_data.py). d.me = { n: name, at: position 0 to 4, kind, ht: inches, no: jersey number, k: his five skills, log: one line a season }.
+     He's only in the player list on this phone, under the number ME, so he can't show up in any other game. */
+  const ME = 90001, SKILLS = ['Shooting', 'Inside', 'Passing', 'Rebounding', 'Defense'], KINDS = [
+    { n: 'Shooter', d: 'Threes all day', k: [70, 48, 48, 42, 46] }, { n: 'Slasher', d: 'Gets to the rim', k: [48, 72, 48, 47, 48] }, { n: 'Playmaker', d: 'Runs the offense', k: [54, 54, 75, 41, 47] },
+    { n: 'Big man', d: 'Points and boards inside', k: [30, 70, 32, 70, 50] }, { n: 'Stopper', d: 'Locks people up', k: [52, 50, 46, 52, 75] }];
+  const MENPOS = [3, 6, 12, 24, 24], MENHT = [[70, 79], [73, 80], [76, 82], [78, 84], [80, 88]], ability = c => { // skills to numbers
+    const [sh, ins, pa, re, de] = c.k.map(x => x / 100), i = c.at / 4, g = 1 - i, off = .62 * Math.max(sh, ins) + .38 * Math.min(sh, ins), up = (c.ht - (MENHT[c.at][0] + MENHT[c.at][1]) / 2) / 12;
+    return { pts: r1(2 + 31 * off ** 1.6), reb: r1((1.2 + 11.5 * re ** 1.5) * (.55 + .6 * i + .2 * up)), ast: r1((1.2 + 9.5 * pa ** 1.7) * (.75 + .35 * g)), stl: r1(.3 + 1.9 * de ** 1.6 * (.6 + .5 * g)), blk: r1(.1 + 3 * de * de * i ** 1.3 * (1 + .5 * up) + .3 * de), shoot: sh >= .6 };
+  };
+  let nbaMen = null;
+  function likeHim(q) { // how well he suits every system: about as well as the eight men in the game whose numbers are closest to his
+    nbaMen ||= Object.values(P).filter(p => p.mode === 'nba'); const gap = p => ((p.pts - q.pts) / 7) ** 2 + ((p.reb - q.reb) / 3) ** 2 + ((p.ast - q.ast) / 2.4) ** 2 + ((p.stl - q.stl) / .5) ** 2 + ((p.blk - q.blk) / .6) ** 2 + ((p.tall - q.tall) / 4) ** 2 + (p.shoot === q.shoot ? 0 : 3) + (p.mask & q.mask ? 0 : 4);
+    const l = nbaMen.map(p => [gap(p), p]).sort((a, b) => a[0] - b[0]).slice(0, 8); return SYSTEMS.map((_, s) => Math.max(0, Math.min(9, Math.round(l.reduce((a, [, p]) => a + +p.fit[s], 0) / 8))));
+  }
+  function makeMe(c, color) { // puts him in the player list
+    const a = ability(c), [sh, ins, , , de] = c.k, raw = .97 * a.pts + 1.17 * a.reb + 1.38 * a.ast + 3 * a.stl + 3 * a.blk, lim = (v, n) => Math.max(0, Math.min(n, Math.round(v))), big = c.at > 2, t3 = a.shoot ? .16 + (sh - 60) / 40 * .4 : .02, rim = (1 - t3) * (.22 + Math.max(0, ins - 40) / 60 * .4), dunk = ins < 55 ? 0 : (ins - 50) / 50 * (big ? .24 : .15);
+    if (color) D.teams['nba:ME'] = ['Your own player', color, '#ffffff']; D.teams['nba:ME'] ||= ['Your own player', '#e8590c', '#ffffff'];
+    const q = { id: ME, me: 1, no: c.no, person: -1, combo: { i: -1, mode: 'nba', team: 'ME', era: '2020', name: 'Made by you', short: 'Rookies', ids: [ME], coach: 0, sys: 0, real: 0, best: 0 }, mode: 'nba', team: 'ME', era: '2020', name: c.n, mask: MENPOS[c.at], ...a, est: false, star: false, season: 2026, ht: c.ht, tall: c.ht, ovr: r1(100 - 64 * Math.exp(-raw / 27.5)),
+      tend: [lim(t3 / .72 * 24, 23), lim(rim / .84 * 24, 23), lim(dunk / .45 * 9, 8), lim((1 - t3 - rim) * .55 / .72 * 24, 23), lim(ins / 18, 5) * 6 + lim((sh - 25) / 13, 5), (sh > 75 ? 1 : 2) * 12 + (c.kind === 2 ? 0 : 1) * 4 + 1], dfn: lim((de - 14) / 9, 9) };
+    q.fit = likeHim(q); Object.defineProperty(P, ME, { value: q, enumerable: false, configurable: true, writable: true }); seenLook.clear(); window.Calls?.forget?.(ME); return q;   // not enumerable, so lists of all players leave him out
+  }
+  const WON = [0, 0, .4, .9, 1.6], train = (k, f, age, q) => k.map((v, i) => { const room = Math.max(0, 1 - (v / 114) ** 3), y = age < 22 ? 1.2 : age < 25 ? 1 : age < 28 ? .85 : .6; return Math.min(99, Math.round(v + ((i === f ? 12 : 2.5) * y + q.l[i] * 1.3 + (WON[q.r] || 0)) * room)); });   // one summer of work on skill f. q.l = his luck this summer, q.r = how far the team went: deep runs make him better
   const DYN = { years: 10, cap: 165, min: 3, trust: 2, top: 4, bots: 3 };
   const market = o => Math.round(Math.max(DYN.min, Math.min(55, 3 + 49 * Math.max(0, (o - 74) / 22) ** 1.7)));   // what a man with this rating costs a season
   const GROW = [[22, 2.2, 1.8], [25, 1.4, 1.6], [28, .4, 1.4], [31, -.6, 1.5], [34, -2, 1.8], [99, -3.5, 2]];   // up to this age: how much he usually changes in a summer, and how much that varies
   const bell = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
   class DynastyRoom extends LocalRoom {
-    constructor(me, settings) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true, bench: false }, DYN.bots); }
-    async start() { if (!this.s.dyn) this.s.dyn = { z: rand(1e6), y: 1, men: {}, trust: DYN.trust, hist: [] }; return super.start(); }
+    constructor(me, settings, man) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true, bench: false }, DYN.bots); this.man = man; }   // man = your own player, if you bring him
+    async start() { if (!this.s.dyn) { this.s.dyn = { z: rand(1e6), y: 1, men: {}, trust: DYN.trust, hist: [], ...(this.man ? { me: { ...this.man, k: [...KINDS[this.man.kind].k], log: [] } } : {}) }; if (this.man) makeMe(this.s.dyn.me); } return super.start(); }
+    round(n) { // your own player is your first pick
+      super.round(n); const s = this.s, d = s.dyn, p = this.p(this.me); if (n > 1 || d.y > 1 || !d.me || have(p)) return; const x = SLOTS[d.me.at]; p.roster = { [x]: ME }; p.picks = [{ id: ME, r: 1 }]; s.dyn = { ...d, men: { [ME]: { a: 19, c: 9, m: DYN.min, t: 0, d: 0 } } }; this.log('pick', this.me, ME);
+    }
+    grown(f = this.s.sum.me.f) { const d = this.s.dyn, q = this.s.sum.me; return train(d.me.k, f, d.men[ME].a, q); }   // his skills after a summer of work on f
+    async work(f) { const s = this.s; if (s.phase !== 'summer' || !s.sum.me || !SKILLS[f]) return; s.sum = { ...s.sum, me: { ...s.sum.me, f } }; this.workOut(); this.emit(); }
+    workOut() { const s = this.s, d = s.dyn, q = makeMe({ ...d.me, k: this.grown() }); s.sum.was = { ...s.sum.was, [ME]: r1(q.ovr - s.sum.me.o) }; d.men = { ...d.men, [ME]: { ...d.men[ME], m: Math.max(DYN.min, Math.round(market(q.ovr) * .5)) } }; }   // he plays for his own team, so he costs half of what he's worth
     terms(id, y = this.s.dyn.y) { // his age and what he'd sign for. The same all year, so it's what you see before you pick him
       const k = this.s.dyn.z + '.' + y + '.' + id, a = 20 + Math.floor(15 * mix(k + 'a') ** 1.15), v = .85 + .3 * mix(k + 'm'), q = mix(k + 'c'); return { a, c: a > 32 ? 1 + (q > .5) : q < .15 ? 1 : q < .45 ? 2 : q < .75 ? 3 : 4, m: Math.max(DYN.min, Math.round(market(P[id].ovr) * (y === 1 ? .6 : v))) };
     }
@@ -923,15 +954,16 @@
     endLeague(at) { // the owner has his say
       super.endLeague(at); const s = this.s, d = s.dyn = { ...s.dyn }, x = s.results.rows.find(x => x.id === this.me), lg = s.results.lg, opp = [...lg.po].reverse().find(m => m.a === 0 || m.b === 0); const got = x.r === 4 ? 2 : x.r === 3 ? 1 : x.r === 2 ? (d.trust < DYN.trust ? 1 : 0) : x.r === 1 ? 0 : x.w < 30 ? -2 : -1;
       d.trust = Math.max(d.y > 1 ? 0 : 1, Math.min(DYN.top, d.trust + got));   // nobody gets fired after one season
-      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }];
+      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) { const q = P[ME]; d.me = { ...d.me, log: [...d.me.log, { y: d.y, o: q.ovr, pts: q.pts, reb: q.reb, ast: q.ast }] }; }
       const h = d.hist.at(-1); if (h.by != null) { const t = inLg(lg, h.by); h.by = t.name || `the ${eraLabel(t.e)} ${comboOf('nba', t.t, t.e).short}`; } if (!d.trust || d.y >= DYN.years) d.over = d.trust ? 'done' : 'fired';
     }
     async summer() { // everybody gets a year older
       const s = this.s, d = s.dyn = { ...s.dyn }, p = this.p(this.me); if (s.phase !== 'done' || d.over) return; const was = {}, out = [], men = {};
       for (const id of Object.values(p.roster)) {
+        if (id === ME) { men[ME] = { ...d.men[ME], a: d.men[ME].a + 1, t: d.men[ME].t + 1 }; continue; }
         const m = { ...(d.men[id] || { ...this.terms(id), t: 0, d: 0 }) }, [, mean, sd] = GROW.find(g => m.a <= g[0]), old = this.now_(id), v = r1(Math.max(62, Math.min(99, old + mean + sd * bell()))); was[id] = r1(v - old); m.d = r1(v - P[id].ovr); m.a++; m.t++; m.c--; men[id] = m; if (m.a > 38 || m.a > 34 && Math.random() < .22) out.push(+id);
       }
-      d.men = men; d.dead = 0; s.sum = { ch: Object.fromEntries(Object.keys(men).map(i => [i, men[i].c > 0 ? 'k' : 0])), was, out, co: null, moved: 0 }; s.phase = 'summer'; s.deadline = null; this.emit();
+      d.men = men; d.dead = 0; s.sum = { ch: Object.fromEntries(Object.keys(men).map(i => [i, men[i].c > 0 ? 'k' : 0])), was, out, co: null, moved: 0, ...(men[ME] ? { me: { f: KINDS[d.me.kind].k.indexOf(Math.max(...KINDS[d.me.kind].k)), o: P[ME].ovr, r: d.hist.at(-1)?.r || 0, l: SKILLS.map(bell) } } : {}) }; s.phase = 'summer'; s.deadline = null; if (men[ME]) this.workOut(); this.emit();
     }
     asks(id, n) { // what he wants a season to sign again for n years. Staying with you is worth something to him, old men pay for safety and young ones know they're getting better
       const m = this.s.dyn.men[id]; return Math.max(DYN.min, Math.round(market(this.now_(id)) * (1 - .05 * Math.min(3, m.t)) * (1 + (n - 1) * (m.a < 26 ? .04 : m.a > 30 ? -.06 : 0))));
@@ -939,7 +971,7 @@
     books() { // next season's money
       const s = this.s, d = s.dyn, u = s.sum, stay = [], pay = Object.keys(d.men).reduce((a, i) => { const c = u.ch[i], m = d.men[i]; if (u.out.includes(+i)) return a; if (c === 'k') { stay.push(+i); return a + m.m; } if (c === 'r') return a + Math.round(m.m / 2); if (c) { stay.push(+i); return a + this.asks(i, c); } return a; }, 0), open = 5 - stay.length; return { pay, stay, open, room: DYN.cap - pay, ok: pay + DYN.min * open <= DYN.cap };
     }
-    async deal(id, v) { const s = this.s, m = s.dyn.men[id]; if (s.phase !== 'summer' || !m || s.sum.out.includes(+id) || !(m.c > 0 ? ['k', 'r'] : [0, 1, 2, 3, 4]).includes(v)) return; s.sum = { ...s.sum, ch: { ...s.sum.ch, [id]: v } }; this.emit(); }
+    async deal(id, v) { const s = this.s, m = s.dyn.men[id]; if (s.phase !== 'summer' || !m || +id === ME || s.sum.out.includes(+id) || !(m.c > 0 ? ['k', 'r'] : [0, 1, 2, 3, 4]).includes(v)) return; s.sum = { ...s.sum, ch: { ...s.sum.ch, [id]: v } }; this.emit(); }
     async newSystem(k) { if (this.s.phase !== 'summer' || !SYSTEMS[k]) return; this.p(this.me).sys = k; this.emit(); }
     async newCoach(id) { // nothing = look for four, once a summer. id = hire one of them
       const s = this.s, p = this.p(this.me); if (s.phase !== 'summer') return; if (id == null) { if (s.sum.co) return; s.sum = { ...s.sum, co: coachRoll('nba', this.hired(), []) }; } else if (s.sum.co?.c.includes(id) && !s.sum.moved && !p.staff?.includes(id)) { p.coach = id; p.cs = { ...s.sum.co }; s.sum = { ...s.sum, moved: 1 }; } this.emit();
@@ -950,7 +982,7 @@
       else { const all = [...(s.sum.as?.own || []), ...(s.sum.as?.c || [])]; if (ids.length !== 2 || ids[0] === ids[1] || !ids.every(i => all.includes(i) && i !== p.coach)) throw Error('Pick two of these'); p.staff = [...ids]; } this.emit();
     }
     async nextSeason() {
-      const s = this.s, p = this.p(this.me), b = this.books(), d = s.dyn = { ...s.dyn }; if (s.phase !== 'summer') return; if (!b.ok) throw Error('You\'re over the salary cap'); const men = {};
+      const s = this.s, p = this.p(this.me), b = this.books(), d = s.dyn = { ...s.dyn }; if (s.phase !== 'summer') return; if (!b.ok) throw Error('You\'re over the salary cap'); const men = {}; if (s.sum.me) d.me = { ...d.me, k: this.grown() };
       d.dead = Object.keys(d.men).reduce((a, i) => a + (s.sum.ch[i] === 'r' && !s.sum.out.includes(+i) ? Math.round(d.men[i].m / 2) : 0), 0); for (const i of b.stay) { const c = s.sum.ch[i], m = d.men[i]; men[i] = c === 'k' ? m : { ...m, c, m: this.asks(i, c) }; }
       let ro = {}; for (const x of SLOTS) if (b.stay.includes(p.roster[x])) ro[x] = p.roster[x]; d.men = men; d.y++; s.game++; s.results = null; s.sum = null; s.log = []; s.po = null; s.th = null; s.ms = null; s.tr = null;
       s.players.forEach(q => Object.assign(q, { spin: null, rt: 1, re: 1, xr: 0, r0: undefined, fm: undefined, hot: undefined, mo: undefined, picks: [] })); p.roster = ro; p.dy = Object.fromEntries(b.stay.map(i => [i, men[i].d])); s.players.forEach(q => { if (q !== p) Object.assign(q, { roster: {}, sys: undefined, coach: undefined, staff: undefined }); });
@@ -1047,5 +1079,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, ME, SKILLS, KINDS, MENHT, makeMe, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
