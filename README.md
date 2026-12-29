@@ -298,7 +298,7 @@ Pick **Tournament** under Style. Everybody drafts, there's no season, and the pe
 
 ## Dynasty mode
 
-On the Solo screen. One team for up to 10 seasons, against three rival GMs who draft a new team every year and twelve real squads. It's for one person, it needs no database, it works offline, and it's saved on the device after every move (one dynasty at a time, plus a list of the best finished ones).
+On the Solo screen. One team for up to 10 seasons (or a whole career with your own player), against three rival GMs who draft a new team every year and twelve real squads. It's for one person, it needs no database, it works offline, and it's saved on the device after every move (one dynasty at a time, plus a list of the best finished ones).
 
 - **Ages.** Every man gets an age between 20 and 34 when he joins. Each summer his rating moves: usually up until 28, down after that, and faster past 32. A change of 5 points moves the team rating by 1. From 35 on, a man can retire.
 - **Contracts and the cap.** Salaries follow the rating. The players from the first draft are cheap (60% of their price), which is why the first few years are the easiest to pay for. When a contract is up, he asks for his price today, a little less for each year he's been with you. Long deals cost more for young men and less for men over 30. Everything has to fit under $165M. Releasing somebody costs half his salary for a year.
@@ -310,7 +310,7 @@ In 45 simulated dynasties, somebody who used trades, moments and last shots well
 
 ### Your own player
 
-On the dynasty screen you can create a player: name, number, position, type and height. He joins as your first pick, a 19-year-old rookie. Every summer you choose which of his five skills he trains, and deep playoff runs make him better too. His skills turn into points, rebounds and so on, and his rating comes from those with the same formula as everybody else's. The rules are above `DYN` in `js/engine.js`. He only exists on that phone.
+On the dynasty screen you can create a player: name, number, position, type and height. He joins as your first pick, a 19-year-old rookie. Every summer you choose which of his five skills he trains, and deep playoff runs make him better too. He's at his best from about 27 to 32. From 37 you can retire him any summer, and 40 is his last season. If the owner fires you, a new team signs you both: you keep him and your coaches, and start again with four open spots. His skills turn into points, rebounds and so on, and his rating comes from those with the same formula as everybody else's. The rules are above `DYN` in `js/engine.js`. He only exists on that phone.
 
 ## The gauntlet
 
