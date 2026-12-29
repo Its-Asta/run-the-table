@@ -4,7 +4,7 @@
   let sb = null, loading = null;   // the Supabase library loads after the page is up, and only if online play is set up
   const lib = () => loading ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/supabase.js'; s.onload = () => { sb = window.supabase.createClient(cfg.url.trim().replace(/\/$/, ''), cfg.key.trim()); ok(); }; s.onerror = () => { loading = null; s.remove(); no(fail('Failed to fetch')); }; document.head.append(s); });
   const fail = m => Object.assign(Error(nice(m)), { off: /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(m) });
-  const nice = m => /Failed to fetch|NetworkError|Load failed/i.test(m) ? 'No connection. Check your internet.' : /Invalid login/i.test(m) ? 'Wrong email or password' : /already registered/i.test(m) ? 'That email already has an account. Sign in instead.' : /Anonymous sign-ins are disabled/i.test(m) ? 'Guest play is switched off in Supabase' : /Could not find the function/i.test(m) ? 'The database is not set up yet. Run setup.sql in Supabase.' : m;
+  const nice = m => /Failed to fetch|NetworkError|Load failed/i.test(m) ? 'No connection. Check your internet.' : /Invalid login/i.test(m) ? 'Wrong email or password' : /already registered/i.test(m) ? 'That email already has an account. Sign in instead.' : /Anonymous sign-ins are disabled/i.test(m) ? 'Guest play is switched off in Supabase' : /Could not find the function|function public\.\w+\(.*does not exist/i.test(m) ? 'The database is not set up yet. Run setup.sql in Supabase.' : m;
   async function rpc(fn, args) { await lib(); const { data, error } = await sb.rpc(fn, args); if (error) throw fail(error.message); return data; }
   const Net = {
     ready, user: null, box: { invites: [], requests: 0 }, onInbox() { }, onRecovery() { },
@@ -31,13 +31,31 @@
     async forgot(email) { await lib(); const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }); if (error) throw fail(error.message); },
     async newPassword(password) { await lib(); const { error } = await sb.auth.updateUser({ password }); if (error) throw fail(error.message); return Net.load(); },
     async setName(name) { return Net.user = await rpc('set_username', { name }); },
-    async signOut() { clearInterval(Net.beat); if (Net.ch) sb.removeChannel(Net.ch); Net.ch = null; await sb.auth.signOut(); Net.user = null; Net.box = { invites: [], requests: 0 }; },
+    async signOut() { if (Net.push.can()) await Net.push.off().catch(() => { }); clearInterval(Net.beat); if (Net.ch) sb.removeChannel(Net.ch); Net.ch = null; await sb.auth.signOut(); Net.user = null; Net.box = { invites: [], requests: 0 }; },
     watch() {
       clearInterval(Net.beat); if (Net.ch) { sb.removeChannel(Net.ch); Net.ch = null; } if (!Net.user?.name) return;
       const go = async () => { if (document.hidden) return; try { Net.box = await rpc('inbox'); Net.onInbox(Net.box); } catch { } };
       go(); Net.beat = setInterval(go, 25000); Net.refresh = go;
       if (!Net.user.guest) Net.ch = sb.channel('inbox:' + Net.user.id).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'invites', filter: 'to_id=eq.' + Net.user.id }, go).subscribe();
     }
+  };
+  /* Notifications. on() has to be called straight from a tap, because phones only ask for permission then */
+  const bytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), same = (a, b) => a && a.byteLength === b.length && new Uint8Array(a).every((v, i) => v === b[i]);
+  Net.push = {
+    can: () => ready && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+    async sub() { const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; },
+    async on() {
+      const yes = await Notification.requestPermission(); if (yes !== 'granted') throw Error(yes === 'denied' ? 'BLOCKED' : 'Your browser needs you to tap Allow');
+      return Net.push.sync();
+    },
+    async sync() { // makes sure the database knows this phone
+      const key = await rpc('push_key'); if (!key) throw Error('Notifications aren\'t set up on this site\'s database'); const k = bytes(key), r = await navigator.serviceWorker.ready;
+      const c = await caches.open('push-conf'); await c.put('conf', new Response(JSON.stringify({ url: cfg.url.trim().replace(/\/$/, ''), key: cfg.key.trim() })));
+      let s = await r.pushManager.getSubscription(); if (s && !same(s.options.applicationServerKey, k)) { await s.unsubscribe(); s = null; }
+      s ||= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); if (!s.endpoint) throw Error('Your browser didn\'t give an address for notifications. Restart it and try again'); await rpc('push_on', { e: s.endpoint }); return true;
+    },
+    async off() { const s = await Net.push.sub(); if (!s) return; try { await rpc('push_off', { e: s.endpoint }); } finally { await s.unsubscribe(); } },
+    async test() { const s = await Net.push.sub(); if (!s) throw Error('Turn notifications on first'); await rpc('push_test'); for (const w of [1500, 2500, 4000]) { await new Promise(r => setTimeout(r, w)); const q = await rpc('push_check', { e: s.endpoint }); if (q) return q; } return null; }
   };
   class OnlineRoom {
     constructor(r) {

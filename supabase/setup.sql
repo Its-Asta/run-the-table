@@ -760,7 +760,7 @@ begin
   st:=(st-'po')||jsonb_build_object('phase','done','deadline',null,'tally',(st->'tally')||(select jsonb_object_agg(u,coalesce((st->'tally'->>u)::int,0)+1) from jsonb_array_elements_text(coalesce(duo->0->'ids',jsonb_build_array(champ))) u),
     'results',(st->'results')||jsonb_build_object('rows',rws,'ties','[]'::jsonb,'champ',champ,'order',(select jsonb_agg(y->'id' order by o) from jsonb_array_elements(rws) with ordinality u(y,o)))||case when duo is null then '{}'::jsonb else jsonb_build_object('duo',duo) end
       ||case when gp='{}'::jsonb then '{}'::jsonb else jsonb_build_object('gp',gp,'gw',(select coalesce(jsonb_agg(key),'[]') from jsonb_each(gp) where (value->>'p')::int>=5 and (value->>'p')::int=(select max((value->>'p')::int) from jsonb_each(gp)))) end);
-  st:=jsonb_set(st,'{results,bk}',rtt.record(st)); return jsonb_set(st,'{results,riv}',rtt.rivals(st));
+  st:=jsonb_set(st,'{results,bk}',rtt.record(st)); perform rtt.tell_over(st); return jsonb_set(st,'{results,riv}',rtt.rivals(st));
 end $$;
 create or replace function rtt.finish(st jsonb) returns jsonb language plpgsql volatile as $$
 declare tank boolean:=(st->'settings'->>'tank')::boolean; sg int:=case when tank then -1 else 1 end; m text:=st->'settings'->>'mode';
@@ -792,7 +792,7 @@ begin
     'tally',(st->'tally')||jsonb_build_object(champ,coalesce((st->'tally'->>champ)::int,0)+1),
     'results',jsonb_build_object('at',rtt.ms()+1500,'rows',rws,'ties',ties,'champ',champ,
       'order',jsonb_build_array(champ)||(select coalesce(jsonb_agg(x->>'id' order by o),'[]') from jsonb_array_elements(rws) with ordinality q(x,o) where x->>'id'<>champ)));
-  st:=jsonb_set(st,'{results,bk}',rtt.record(st)); return jsonb_set(st,'{results,riv}',rtt.rivals(st));
+  st:=jsonb_set(st,'{results,bk}',rtt.record(st)); perform rtt.tell_over(st); return jsonb_set(st,'{results,riv}',rtt.rivals(st));
 end $$;
 create or replace function rtt.next(st jsonb, done text) returns jsonb language plpgsql volatile as $$
 declare o text[]:=array['start','ban','system','coach','staff']; k text; i int;
@@ -1056,6 +1056,7 @@ declare st jsonb:=rtt.lock(rid); i int; r jsonb; gw jsonb:=coalesce(st->'results
 begin
   perform rtt.host(st); if st->>'phase' not in ('lobby','done') then perform rtt.fail('Already started'); end if;
   st:=rtt.promote(st); if jsonb_array_length(st->'players')<2 then perform rtt.fail('You need at least 2 players'); end if;
+  perform rtt.tell(a,'start',auth.uid(),(rtt.person(auth.uid())->>'name')||' started the game','They''re waiting for you in room '||(st->>'code')||'.','?room='||(st->>'code')) from rtt.away(st) a where a<>auth.uid();
   if coalesce(st->'settings'->>'game','')<>'three' then st:=rtt.pair_up(st); end if;
   if st->'settings'->>'game'='three' then
     st:=(st-'results')||jsonb_build_object('game',(st->>'game')::int+1); return rtt.save(rid,rtt.three_open(st,(select jsonb_agg(p->'id' order by o) from jsonb_array_elements(st->'players') with ordinality z(p,o)),'{"hist":[]}')); end if;
@@ -1396,16 +1397,16 @@ begin
   if exists(select 1 from public.blocks where by_id=u and who=o.id) then perform rtt.fail('You blocked '||o.username||'. Unblock them first.'); end if;
   select * into f from public.friendships where a=least(u,o.id) and b=greatest(u,o.id);
   if f.ok then return 'You and '||o.username||' are already friends'; end if;
-  if f.a is not null and f.asked_by<>u then update public.friendships set ok=true where a=f.a and b=f.b; return 'You and '||o.username||' are now friends'; end if;
+  if f.a is not null and f.asked_by<>u then update public.friendships set ok=true where a=f.a and b=f.b; perform rtt.tell(o.id,'friend',u,(rtt.person(u)->>'name')||' is your friend now','Start a room and invite them.'); return 'You and '||o.username||' are now friends'; end if;
   if (select count(*) from public.friendships where asked_by=u and not ok)>=50 then perform rtt.fail('You have too many requests waiting'); end if;
   if not exists(select 1 from public.blocks where by_id=o.id and who=u) then
-    insert into public.friendships(a,b,asked_by) values(least(u,o.id),greatest(u,o.id),u) on conflict do nothing; end if;
+    insert into public.friendships(a,b,asked_by) values(least(u,o.id),greatest(u,o.id),u) on conflict do nothing; if found then perform rtt.tell(o.id,'request',u,(rtt.person(u)->>'name')||' wants to be your friend','Tap to answer.','?go=friends'); end if; end if;
   return 'Request sent to '||o.username;
 end $$;
 create or replace function public.friend_respond(who uuid, yes boolean) returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=rtt.real_me();
 begin
-  if yes then update public.friendships set ok=true where a=least(u,who) and b=greatest(u,who) and asked_by=who;
+  if yes then update public.friendships set ok=true where a=least(u,who) and b=greatest(u,who) and asked_by=who and not ok; if found then perform rtt.tell(who,'friend',u,(rtt.person(u)->>'name')||' said yes','You''re friends now. Start a room and invite them.'); end if;
   else delete from public.friendships where a=least(u,who) and b=greatest(u,who); end if; return public.friends_list();
 end $$;
 create or replace function public.friend_block(who uuid, block boolean) returns jsonb language plpgsql security definer set search_path='' as $$
@@ -1420,6 +1421,7 @@ begin
   if not rtt.friends(u,who) then perform rtt.fail('You can only invite friends'); end if;
   delete from public.invites where (room=rid and to_id=who) or at<now()-interval '1 day';
   insert into public.invites(room,code,mode,from_id,from_name,to_id) values(rid,st->>'code',coalesce(st->'settings'->>'game',st->'settings'->>'mode'),u,me->>'name',who);
+  perform rtt.tell(who,'invite',u,(me->>'name')||' wants to play',rtt.game_name(st)||', room '||(st->>'code')||'. Tap to join.','?room='||(st->>'code'));
 end $$;
 -- ---------- crews: a group of friends with a table that starts again every month ----------
 -- In every online game with two or more of the crew in it, you get a point for each of them you finish ahead of, and two more if you win a title
@@ -1475,7 +1477,7 @@ declare u uuid:=rtt.real_me();
 begin
   if not rtt.crew_in(cid,u) then perform rtt.fail('You''re not in that crew'); end if; if not rtt.friends(u,who) then perform rtt.fail('You can only ask friends. Send everybody else the link'); end if;
   if (select count(*) from public.crew_members where crew=cid)>=30 then perform rtt.fail('Too many people have been asked already'); end if;
-  insert into public.crew_members(crew,user_id,asked_by) values(cid,who,u) on conflict do nothing; return public.crew_list();
+  insert into public.crew_members(crew,user_id,asked_by) values(cid,who,u) on conflict do nothing; if found then perform rtt.tell(who,'crew',u,(rtt.person(u)->>'name')||' wants you in a crew',(select name from public.crews where id=cid)||'. Tap to answer.','?go=crews'); end if; return public.crew_list();
 end $$;
 create or replace function public.crew_answer(cid uuid, yes boolean) returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=rtt.real_me();
@@ -1497,7 +1499,8 @@ begin
   if not rtt.crew_in(cid,u) then perform rtt.fail('You''re not in that crew'); end if;
   delete from public.invites where at<now()-interval '1 day' or room=rid and to_id in (select user_id from public.crew_members where crew=cid);
   insert into public.invites(room,code,mode,from_id,from_name,to_id) select rid,st->>'code',coalesce(st->'settings'->>'game',st->'settings'->>'mode'),u,me->>'name',q.user_id from public.crew_members q
-    where q.crew=cid and q.ok and q.user_id<>u and not q.user_id=any(rtt.members(st)) and not exists(select 1 from public.blocks b where b.by_id=q.user_id and b.who=u); get diagnostics n=row_count; return n;
+    where q.crew=cid and q.ok and q.user_id<>u and not q.user_id=any(rtt.members(st)) and not exists(select 1 from public.blocks b where b.by_id=q.user_id and b.who=u); get diagnostics n=row_count;
+  perform rtt.tell(q.to_id,'invite',u,(me->>'name')||' is calling the crew',rtt.game_name(st)||', room '||(st->>'code')||'. Tap to join.','?room='||(st->>'code')) from public.invites q where q.room=rid and q.from_id=u and q.at=now(); return n;
 end $$;
 create or replace function public.invite_dismiss(iid bigint) returns void language sql security definer set search_path='' as $$ delete from public.invites where id=iid and to_id=auth.uid() $$;
 create or replace function public.inbox() returns jsonb language plpgsql security definer set search_path='' as $$
@@ -1506,6 +1509,103 @@ begin
   update public.profiles set last_seen=now() where id=u;
   return jsonb_build_object('requests',(select count(*) from public.friendships where u in (a,b) and not ok and asked_by<>u),'crews',(select count(*) from public.crew_members where user_id=u and not ok),
     'invites',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'code',code,'mode',mode,'from',from_name) order by at desc),'[]') from public.invites where to_id=u and at>now()-interval '10 minutes'));
+end $$;
+
+-- ---------- phone notifications ----------
+-- The database sends them itself, so there's no server to run. A push is only an empty knock, signed with a key this database makes for itself the first time.
+-- The phone then asks push_read what the news is. Keep rtt.vapid: a new key would switch notifications off on every phone.
+do $$ begin create extension if not exists pg_net; exception when others then raise notice 'Without pg_net there are no phone notifications'; end $$;
+create table if not exists rtt.vapid (one boolean primary key default true check (one), d numeric not null, pub text not null);
+create table if not exists rtt.vapid_tok (aud text primary key, tok text not null, exp timestamptz not null);
+create table if not exists rtt.subs (ep text primary key, user_id uuid not null references public.profiles(id) on delete cascade, at timestamptz not null default now(), got bigint not null default 0, req bigint);   -- one row per phone or browser. got = the last piece of news it has seen
+create index if not exists subs_user on rtt.subs (user_id);
+create table if not exists rtt.notes (id bigint generated always as identity primary key, user_id uuid not null references public.profiles(id) on delete cascade, kind text not null, who uuid, title text not null, body text not null, url text not null default '', at timestamptz not null default now());
+create index if not exists notes_user on rtt.notes (user_id,id);
+create or replace function rtt.b2n(b bytea) returns numeric language plpgsql immutable as $$ declare n numeric:=0; begin for i in 0..length(b)-1 loop n:=n*256+get_byte(b,i); end loop; return n; end $$;
+create or replace function rtt.n2b(n numeric) returns bytea language plpgsql immutable as $$ declare o bytea:=decode(repeat('00',32),'hex'); r numeric:=n; begin for i in reverse 31..0 loop o:=set_byte(o,i,mod(r,256)::int); r:=div(r,256); end loop; return o; end $$;
+create or replace function rtt.b64u(b bytea) returns text language sql immutable as $$ select rtrim(translate(replace(encode(b,'base64'),chr(10),''),'+/','-_'),'=') $$;
+create or replace function rtt.inv(a numeric, m numeric) returns numeric language plpgsql immutable as $$
+declare r0 numeric:=m; r1 numeric:=mod(mod(a,m)+m,m); t0 numeric:=0; t1 numeric:=1; q numeric; x numeric;
+begin while r1>0 loop q:=div(r0,r1); x:=r0-q*r1; r0:=r1; r1:=x; x:=t0-q*t1; t0:=t1; t1:=x; end loop; return mod(mod(t0,m)+m,m); end $$;
+create or replace function rtt.p256(k numeric) returns numeric[] language plpgsql immutable as $$   -- k times the base point of the P-256 curve, the one every push service asks for
+declare p constant numeric:=115792089210356248762697446949407573530086143415290314195533631308867097853951;
+  gx constant numeric:=48439561293906451759052585252797914202762949526041747995844080717082404635286; gy constant numeric:=36134250956749795798585127919587881956611106672985015071877198253568414405109;
+  x numeric; y numeric; z numeric; b bytea:=rtt.n2b(k); d numeric; g numeric; e numeric; a numeric; h numeric; r numeric; hh numeric; v numeric; x3 numeric; bit int; go boolean:=false;
+begin
+  for i in 0..255 loop bit:=(get_byte(b,i/8)>>(7-i%8))&1;
+    if go then
+      d:=mod(z*z,p); g:=mod(y*y,p); e:=mod(x*g,p); a:=mod(3*(x-d)*(x+d),p); x3:=mod(a*a-8*e,p); z:=mod(2*y*z,p); y:=mod(a*(4*e-x3)-8*g*g,p); x:=x3;
+      if bit=1 then d:=mod(z*z,p); h:=mod(gx*d-x,p); r:=mod(gy*mod(z*d,p)-y,p); hh:=mod(h*h,p); v:=mod(x*hh,p); e:=mod(h*hh,p); x3:=mod(r*r-e-2*v,p); y:=mod(r*(v-x3)-y*e,p); z:=mod(z*h,p); x:=x3; end if;
+    elsif bit=1 then x:=gx; y:=gy; z:=1; go:=true; end if;
+  end loop;
+  d:=rtt.inv(z,p); e:=mod(d*d,p); return array[mod(mod(x*e,p)+p,p),mod(mod(y*mod(e*d,p),p)+p,p)];
+end $$;
+create or replace function rtt.secret() returns numeric language sql volatile as $$ select 1+mod(rtt.b2n(sha256(convert_to(string_agg(gen_random_uuid()::text,''),'UTF8'))),115792089210356248762697446949407573529996955224135760342422259061068512044368) from generate_series(1,4) $$;
+insert into rtt.vapid(d,pub) select k,rtt.b64u('\x04'::bytea||rtt.n2b(q[1])||rtt.n2b(q[2])) from (select k,rtt.p256(k) q from (select rtt.secret() k offset 0) a offset 0) b where not exists(select 1 from rtt.vapid);
+create or replace function rtt.vapid_for(ep text) returns text language plpgsql volatile as $$   -- the signed pass for one push service. It lasts 12 hours, so this hardly ever has to sign
+declare a text:=substring(ep from '^https://[^/]+'); n constant numeric:=115792089210356248762697446949407573529996955224135760342422259061068512044369; v rtt.vapid; t text; z numeric; k numeric; r numeric; s numeric;
+begin
+  select * into v from rtt.vapid; select tok into t from rtt.vapid_tok where aud=a and exp>now()+interval '1 hour';
+  if t is null then
+    t:=rtt.b64u(convert_to('{"typ":"JWT","alg":"ES256"}','UTF8'))||'.'||rtt.b64u(convert_to(json_build_object('aud',a,'exp',extract(epoch from now())::bigint+43200,'sub','https://its-asta.github.io/run-the-table/')::text,'UTF8'));
+    z:=rtt.b2n(sha256(convert_to(t,'UTF8'))); loop k:=rtt.secret(); r:=mod((rtt.p256(k))[1],n); s:=mod(rtt.inv(k,n)*(z+r*v.d),n); exit when r>0 and s>0; end loop;
+    t:=t||'.'||rtt.b64u(rtt.n2b(r)||rtt.n2b(s)); insert into rtt.vapid_tok(aud,tok,exp) values(a,t,now()+interval '12 hours') on conflict(aud) do update set tok=excluded.tok,exp=excluded.exp;
+  end if; return 'vapid t='||t||', k='||v.pub;
+end $$;
+create or replace function rtt.can_push() returns boolean language sql stable as $$ select exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='net' and p.proname='http_post') $$;
+create or replace function rtt.tell(u uuid, k text, frm uuid, ti text, bo text, ur text default '') returns void language plpgsql volatile as $$   -- sends one person a notification on every phone he turned it on for
+declare s rtt.subs; c int;
+begin
+  if u is null or not exists(select 1 from rtt.subs where user_id=u) then return; end if; delete from rtt.notes where at<now()-interval '2 days';
+  if k<>'test' and (exists(select 1 from rtt.notes where user_id=u and kind=k and who is not distinct from frm and at>now()-interval '1 minute') or (select count(*) from rtt.notes where user_id=u and at>now()-interval '1 day')>=40) then return; end if;
+  insert into rtt.notes(user_id,kind,who,title,body,url) values(u,k,frm,ti,bo,ur);
+  for s in select * from rtt.subs where user_id=u loop
+    c:=null; if s.req is not null then select status_code into c from net._http_response where id=s.req; end if; if c in (404,410) then delete from rtt.subs where ep=s.ep; continue; end if;   -- that phone turned it off or is gone
+    update rtt.subs set req=net.http_post(url:=s.ep,body:=null::jsonb,headers:=jsonb_build_object('Authorization',rtt.vapid_for(s.ep),'TTL',case when k in ('invite','start') then '600' else '86400' end,'Urgency','high')) where ep=s.ep;
+  end loop;
+exception when others then raise warning 'notification: %',sqlerrm;   -- never a reason to stop a game
+end $$;
+create or replace function rtt.game_name(st jsonb) returns text language sql immutable as $$ select case coalesce(st->'settings'->>'game',st->'settings'->>'mode') when 'three' then 'Three-point contest' when 'dunk' then 'Dunk contest' when 'col' then 'College' when 'star' then 'All-Stars' else 'NBA' end $$;
+create or replace function rtt.away(st jsonb) returns setof uuid language sql stable as $$   -- people in the room who aren't looking at it right now
+  select p.id from public.rooms r cross join unnest(r.members) m join public.profiles p on p.id=m and not p.guest where r.code=st->>'code' and not exists(select 1 from rtt.room_seen z where z.room=r.id and z.uid=m and z.at>now()-interval '25 seconds') $$;
+create or replace function rtt.tell_over(st jsonb) returns void language plpgsql volatile as $$   -- the game ended while somebody had put his phone away
+declare u uuid; o record; pl int; n int; t text; h text; w text;
+begin
+  select count(*) into n from jsonb_array_elements_text(st->'results'->'order');
+  for u in select rtt.away(st) loop
+    select k into pl from jsonb_array_elements_text(st->'results'->'order') with ordinality x(v,k) where v=u::text; if pl is null then continue; end if;
+    t:=case when pl=1 then 'You finished first out of '||n||'.' else 'You finished '||pl||case when pl%100 in (11,12,13) then 'th' when pl%10=2 then 'nd' when pl%10=3 then 'rd' when pl%10=1 then 'st' else 'th' end||' out of '||n||'.' end;
+    for o in select v.id,p.username,v.k from (select x.v::uuid id,x.k from jsonb_array_elements_text(st->'results'->'order') with ordinality x(v,k)) v join public.profiles p on p.id=v.id and not p.guest where v.id<>u order by v.k loop
+      select q->>'h' into h from jsonb_array_elements(coalesce(st->'riv','[]')) q where (q->>'a')::uuid in (u,o.id) and (q->>'b')::uuid in (u,o.id); if h is null then continue; end if;
+      w:=rtt.rival(u,o.id)->>'h'; if w is distinct from h then t:=t||case when w=u::text then ' You took the belt from ' else ' '||o.username||' took the belt from you' end||case when w=u::text then o.username else '' end||'.'; end if;
+    end loop; perform rtt.tell(u,'over',null,'Your game is over',t,'?room='||(st->>'code'));
+  end loop;
+exception when others then raise warning 'notification: %',sqlerrm;
+end $$;
+create or replace function public.push_key() returns text language sql stable security definer set search_path='' as $$ select pub from rtt.vapid where rtt.can_push() $$;
+create or replace function public.push_on(e text) returns void language plpgsql security definer set search_path='' as $$   -- only the real push services, because the database is going to send something to this address
+declare u uuid:=rtt.real_me(); g bigint:=coalesce((select max(id) from rtt.notes),0);
+begin
+  if e is null or length(e)>1000 or e !~ '^https://(fcm\.googleapis\.com|jmt17\.google\.com|web\.push\.apple\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)/[^\s]+$' then perform rtt.fail('This browser can''t get notifications'); end if;
+  insert into rtt.subs(ep,user_id,got) values(e,u,g) on conflict(ep) do update set got=case when rtt.subs.user_id=u then rtt.subs.got else g end,user_id=u,at=now();
+  delete from rtt.subs where user_id=u and ep not in (select ep from rtt.subs where user_id=u order by at desc limit 6);
+end $$;
+create or replace function public.push_off(e text) returns void language sql security definer set search_path='' as $$ delete from rtt.subs where ep=e $$;
+create or replace function public.push_test() returns void language plpgsql security definer set search_path='' as $$
+declare u uuid:=rtt.real_me();
+begin
+  if (select count(*) from rtt.notes where user_id=u and kind='test' and at>now()-interval '1 hour')>=8 then perform rtt.fail('That''s enough tests for now'); end if;
+  perform rtt.tell(u,'test',null,'It works','You''ll get a ping like this when a friend wants to play.');
+end $$;
+create or replace function public.push_check(e text) returns jsonb language plpgsql security definer set search_path='' as $$   -- what the phone's push service said about the last one
+declare u uuid:=rtt.real_me(); j jsonb;
+begin select jsonb_build_object('code',r.status_code,'err',left(coalesce(r.error_msg,r.content,''),160)) into j from rtt.subs s join net._http_response r on r.id=s.req where s.ep=e and s.user_id=u; return j; end $$;
+create or replace function public.push_read(e text) returns jsonb language plpgsql security definer set search_path='' as $$   -- called by the phone itself when it hears the knock. Its address is long and secret, so that's the only thing it has to know
+declare s rtt.subs; j jsonb;
+begin
+  select * into s from rtt.subs where ep=e for update; if s.ep is null then return '[]'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'title',title,'body',body,'url',url) order by id),'[]') into j from (select * from rtt.notes where user_id=s.user_id and id>s.got order by id desc limit 3) q;
+  update rtt.subs set got=greatest(s.got,(select max(id) from rtt.notes where user_id=s.user_id)) where ep=e; return j;
 end $$;
 
 -- ---------- stats ----------
@@ -1641,9 +1741,9 @@ create or replace function public.ping() returns text language sql security defi
 -- ---------- permissions ----------
 do $$ declare f record; begin
   for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','mission_done','shop_buy','shop_wear','room_tick','set_team','trophies_get','book_add','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
+    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','push_key','push_on','push_off','push_test','push_check','push_read','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','mission_done','shop_buy','shop_wear','room_tick','set_team','trophies_get','book_add','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
     execute format('revoke all on function %s from public, anon',f.sig); execute format('grant execute on function %s to authenticated',f.sig);
-    if f.proname in ('username_check','ping') then execute format('grant execute on function %s to anon',f.sig); end if;
+    if f.proname in ('username_check','ping','push_read') then execute format('grant execute on function %s to anon',f.sig); end if;
   end loop; end $$;
 revoke all on schema rtt from public;
 do $$ begin alter publication supabase_realtime add table public.rooms; exception when others then null; end $$;

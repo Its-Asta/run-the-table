@@ -297,6 +297,12 @@ Five drafts a week, the same for everyone, one try at each, NBA mode, no respins
 
 A crew is a group of up to 20 people, on the Friends screen. You can be in 5. Ask friends from inside the game, or send anybody the link. In every online game with two or more of the crew in it, you get a point for each of them you finish ahead of, and 2 more if you win a title. Only games after you joined count, and leaving removes your points. The table starts again on the 1st of every month (UTC). Whoever was on top is the champion, and with at least 3 people playing he also gets 100 Buckets and a badge. In a room, "Invite everybody" calls the whole crew at once. The tables are `crews`, `crew_members` and `rtt.crew_champs`, and the points are worked out from `results` in `rtt.crew_table()`.
 
+## Notifications
+
+People with an account can turn on notifications under Friends or in their account. They get one when a friend or crew invites them to a room, when a game starts or ends while their phone is away (with any belt that changed hands), and for friend requests and crew invites.
+
+There's no server and nothing to set up. `setup.sql` switches on Supabase's `pg_net` extension and makes a signing key inside the database (`rtt.vapid`, which the website can't read). `rtt.tell()` sends an empty push through it, and `sw.js` then asks `push_read()` what the news is. Don't delete `rtt.vapid`: a new key switches notifications off on every phone until the game is opened again. On an iPhone they only work after adding the game to the Home Screen. "Send me a test" shows what Google's or Apple's push service answered.
+
 ## The belt
 
 Every pair of people with accounts plays for a belt. Whoever finishes ahead of the other in a game takes it, and keeps it until that changes. The game shows it in the lobby, before a playoff game against each other, on the results screen, in the friends list and on your profile, with the all-time record and how many in a row. It's worked out from the results the database already keeps, so games from before this update count too. Guests don't have belts. On a shared phone belts go by name and stay on that phone. The three-point contest on its own doesn't count.
