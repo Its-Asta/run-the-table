@@ -422,6 +422,24 @@
      After 20 games everybody gets one choice: something safe that's always worth SAFE rating points, or a gamble. The gamble pays off 62% of the time if
      the team is built for it (test), 42% if not. Which moment somebody gets comes from the season's own number, like the assistants' advice.
      Same tests and numbers as rtt.moment_odds() in setup.sql. x = the five and a function that picks the NBA or the college number. */
+  /* ---------- dunk contest ----------
+     Everybody dunks once a round, one after the other. s.dk = { z: its own number, r: round, in: who dunks, in what order, k: whose turn it is, u: that person, st: 'go' while he picks and jumps, 'judge' while the others
+     watch and give a score, 'show' while the scores are up, t: 1 or 2 (you get a second try if you miss), d: his dunk, d0: the miss before it, v: {id: 6 to 10}, s: how it was scored, hist: every dunk so far }.
+     A dunk is { k: which one, a: how early or late he took off, b: how well he swiped, c: how well he timed the slam, m: did it go in }. Five judges or more give 6 to 10 each: at least two of them belong to the house,
+     and the total is their average times five, so it's always out of 50. Same rules as rtt.dunk_*() in setup.sql. */
+  const DUNKS = [['Two-hand slam', .1, 'U'], ['Tomahawk', .3, 'L'], ['Reverse', .42, 'RL'], ['Windmill', .56, 'DLU'], ['360', .64, 'RR'], ['Free-throw line', .74, 'UR', 1], ['Between the legs', .82, 'DRU'], ['360 windmill', .92, 'RDU'], ['360 between the legs', 1, 'RDLU']].map(([n, d, s, far]) => ({ n, d, s, ...(far ? { far } : {}) }));   // d = how hard, s = the swipes, far = he takes off from the free-throw line
+  const DK = { go: 50000, replay: 5600, vote: 10000, show: 4600, offs: 2, miss: 30 };
+  function dunkWorth(dk, u, d, t) { // what a dunk is worth to a judge, 6 to 10. Doing one you did before costs a point, and one that somebody else did costs a bit
+    const q = .3 * (1 - Math.abs(d.a)) + .4 * d.b + .3 * (1 - Math.abs(d.c)), D = DUNKS[d.k].d, had = dk.hist.filter(h => h.m && h.k === d.k); return 6 + 4 * (.34 * q + .66 * D * (.5 + .5 * q)) - (had.some(h => h.u === u) ? 1 : had.length ? .3 : 0) - (t > 1 ? .5 : 0);
+  }
+  function dunkScore(dk, u, d, t, v) { // { s: out of 50, c: [[who, 6 to 10]] }. The house has no name
+    if (!d?.m) return { s: DK.miss, c: [] }; const l = Object.entries(v), n = l.reduce((a, [k]) => a + (k === 'all' ? 3 : 1), 0), w = dunkWorth(dk, u, d, t), c = [...l.flatMap(([k, x]) => Array(k === 'all' ? 3 : 1).fill([k, x])), ...Array.from({ length: Math.max(2, 5 - n) }, (_, j) => ['', Math.max(6, Math.min(10, Math.round(w + (mix(`${dk.z}.${dk.r}.${u}.${j}`) - .5) * 1.2)))])]; return { s: Math.round(5 * c.reduce((a, x) => a + x[1], 0) / c.length), c };
+  }
+  const dunkSum = (hist, u, off) => hist.reduce((a, h) => a + (h.u === u && !!h.off === !!off ? h.s : 0), 0);
+  function botDunk(sk, used) { // sk = how good he is, 0 to 1
+    const l = DUNKS.map((x, k) => [x, k]).filter(([x, k]) => !used.includes(k) && x.d < sk + .32), [x, k] = l.length ? l[Math.floor(l.length * Math.random() ** (1.9 - sk))] || l.at(-1) : [DUNKS[0], 0], ok = Math.random() < 1 - x.d * (.8 - .42 * sk), rn = s => Math.max(-1, Math.min(1, (Math.random() + Math.random() - 1) * s)); return { k, a: r2(rn(1.25 - .6 * sk)), b: r2(Math.min(1, .55 + .45 * sk * Math.random() + .2 * Math.random())), c: ok ? r2(rn(1.25 - .6 * sk)) : 1, m: ok ? 1 : 0, ...(ok ? {} : Math.random() < .5 && x.s.length > 1 ? { end: 'air', f: .55 } : { end: 'rim' }) };
+  }
+  const r2 = x => Math.round(x * 100) / 100;
   const SAFE = .5, UPSIDE = 1.7, DOWNSIDE = -1.1, FITS = .62, NOFIT = .42;
   const MOMENTS = [
     { t: '{star} wants more shots', d: 'He says he can carry this team if you let him.', a: 'Keep sharing the ball', b: 'Let him cook', y: 'nobody else on your team scores like he does', n: 'you have other scorers who\'d stop getting the ball', test: x => x.p[0] - x.p[1] >= x.c(3.5, 2.5) },
@@ -441,7 +459,7 @@
   /* Buckets: what a finished game is worth. Online games are paid by the database with the same numbers, solo ones are worth less and capped at 100 a day */
   const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50, three: 25, solo3: 15, cup: 60, cup2: 20 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15, three: 5, solo3: 3, cup: 20, cup2: 5, gt: 5, gt10: 50 } }, PAYCAP = { on: 600, solo: 100, daily: 20, three: 90 };   // three = the contest in a draft, solo3 = the contest as a game of its own
   function pay(s, id, kind) { // [[what for, how many]]
-    const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (s.gt && s.gt.n) return [[`${s.gt.n} ${s.gt.n === 1 ? 'win' : 'wins'} in the gauntlet`, s.gt.n * w.gt], ...(s.gt.n === GT.n ? [['Beating all ten', w.gt10]] : [])]; if (!row || R.rows.length < 2) return out; if (R.th) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
+    const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (s.gt && s.gt.n) return [[`${s.gt.n} ${s.gt.n === 1 ? 'win' : 'wins'} in the gauntlet`, s.gt.n * w.gt], ...(s.gt.n === GT.n ? [['Beating all ten', w.gt10]] : [])]; if (!row || R.rows.length < 2) return out; if (R.th || R.dk) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
     if (!R.lg) return R.champ === id ? [['Winning the room', w.win]] : out; if (R.lg.cup) { if (row.r > 2) out.push(row.r === 4 ? ['Winning the tournament', w.cup] : ['Reaching the final', w.cup2]); } else { if (row.r === 4) out.push(['Winning the title', w.title]); if (row.r) out.push(['Making the playoffs', w.po]); }
     if (R.duo?.[0].ids.includes(id)) out.push(['Winning the 2 v 2', w.win]); const t = R.gp?.[id]; if (t?.n) out.push([`${t.n} right ${t.n === 1 ? 'prediction' : 'predictions'}`, t.n * w.tip]); if (R.gw?.includes(id)) out.push(['Best predictions', w.best]); if (R.lg.th?.w === id) out.push(['The three-point contest', w.three]); return out;
   }
@@ -507,7 +525,7 @@
     p(uid) { return this.s.players.find(x => x.id === uid); }
     log(k, uid, a, b) { this.s.log = [...this.s.log.slice(-19), { n: (this.s.log.at(-1)?.n || 0) + 1, k, u: uid, a, b }]; }
     async start() {
-      const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; s.au = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); }
+      const s = this.s, gw = s.results?.gw || []; s.game++; s.bans = []; s.results = null; s.log = []; s.po = null; s.th = null; s.ms = null; s.au = null; s.dk = null; if (s.settings.game === 'three') { this.openThree(s.players.map(p => p.id), { hist: [] }); return this.emit(); } if (s.settings.game === 'dunk') { s.phase = 'dunk'; s.dk = { z: rand(1e6), r: 0, in: s.players.map(p => [Math.random(), p.id]).sort((a, b) => a[0] - b[0]).map(x => x[1]), k: 0, hist: [] }; this.dunkTurn(); return this.emit(); }
       if (duoOn(s.settings)) { while (s.players.length < 4 || s.players.length % 2) { const k = s.players.filter(p => p.bot).length; s.players.push({ id: 'bot' + (k + 20), name: BOTS.find(n => !s.players.some(p => p.name === n)), bot: true }); } const pr = pairUp(s.players); s.players.forEach((p, i) => p.pr = pr[i]); } else s.players.forEach(p => delete p.pr);
       s.players.forEach(p => Object.assign(p, { roster: {}, six: null, picks: [], spin: null, rt: s.settings.respins, re: s.settings.respins, steal: s.settings.steal, ban: undefined, sys: undefined, coach: undefined, cs: null, rc: s.settings.respins, staff: undefined, as: null, ra: s.settings.respins, r0: undefined, fm: undefined, hot: undefined, six0: undefined, mo: undefined, xr: gw.includes(p.id) && s.settings.respins >= 0 ? 1 : 0 }));
       this.next('start'); this.emit();
@@ -739,6 +757,26 @@
       if (s.settings.game !== 'three') { const l = [...th.in].sort((a, b) => byRound(th.ok)(a, b) || Math.random() - .5), lg = s.results.lg = { ...s.results.lg, th: { ok: th.ok, man: th.man, w: th.ok[l[0]].p ? l[0] : null } }; s.th = null; return this.secondHalf(THREE.show); }
       const o = threeStep(th, s.settings); if (o.next) return this.openThree(o.next.in, o.next); const champ = o.rows[0].id; s.phase = 'done'; s.th = null; s.results = { at: this.now(), th: o.hist, rows: o.rows, order: o.rows.map(x => x.id), champ, ties: [] }; if (o.rows[0].p) s.tally = { ...s.tally, [champ]: (s.tally[champ] || 0) + 1 };
     }
+    /* dunk contest */
+    dunkTurn() { const s = this.s, dk = s.dk = { ...s.dk, st: 'go', t: 1, d: null, d0: null, v: {}, s: null, at: this.now() }; dk.u = dk.in[dk.k]; s.deadline = null; if (this.pass) { const p = this.p(dk.u); this.me = p.bot ? null : p.id; } this.plans = {}; }
+    async dunk(act, v, uid = this.me) { // try = v is the dunk, null = he never went. vote = v is 6 to 10. next = on to the next one
+      const s = this.s, dk = s.dk; if (s.phase !== 'dunk') return; if (act === 'try' && dk.st === 'go' && uid === dk.u) { if (v && !v.m && dk.t === 1) s.dk = { ...dk, t: 2, d0: v, at: this.now() }; else { s.dk = { ...dk, d: v, at: this.now() }; if (v?.m && this.pass && s.players.filter(p => !p.bot).length > 1 && !this.p(uid).bot) { s.dk.st = 'judge'; s.deadline = null; } else this.dunkDone(); } }
+      else if (act === 'vote' && dk.st === 'judge' && v >= 6 && v <= 10) { s.dk = { ...dk, v: { all: v } }; this.dunkDone(); } else if (act === 'next' && dk.st === 'show') this.dunkNext(); else return; this.emit();
+    }
+    dunkDone() { // the scores go up
+      const s = this.s, dk = s.dk, x = dunkScore(dk, dk.u, dk.d, dk.t, dk.v), e = { u: dk.u, r: dk.r, k: dk.d ? dk.d.k : -1, m: dk.d?.m || 0, s: x.s, t: dk.t, ...(dk.off ? { off: 1 } : {}) }; s.dk = { ...dk, st: 'show', s: x, hist: [...dk.hist, e], at: this.now() }; s.deadline = this.p(dk.u)?.bot ? this.now() + DK.replay + DK.show + 1500 : null;   // people move on when they want to
+    }
+    dunkNext() {
+      const s = this.s, dk = s.dk, h = dk.hist; if (dk.k + 1 < dk.in.length) { s.dk = { ...dk, k: dk.k + 1 }; return this.dunkTurn(); } const tot = u => dunkSum(h, u), all = s.players.map(p => p.id);
+      if (!dk.off && dk.r + 1 < s.settings.rounds) { s.dk = { ...dk, r: dk.r + 1, k: 0, in: [...dk.in].sort((a, b) => tot(a) - tot(b)) }; return this.dunkTurn(); }   // whoever is last goes first
+      const last = dk.off ? h.slice(-dk.in.length) : null, top = dk.off ? Math.max(...last.map(x => x.s)) : Math.max(...all.map(tot)), tied = dk.off ? last.filter(x => x.s === top).map(x => x.u) : dk.in.filter(u => tot(u) === top);
+      if (tied.length > 1 && (dk.off || 0) < DK.offs) { s.dk = { ...dk, r: dk.r + 1, k: 0, in: tied, off: (dk.off || 0) + 1 }; return this.dunkTurn(); }
+      const best = u => Math.max(...h.filter(x => x.u === u).map(x => x.s)), offs = u => h.filter(x => x.off && x.u === u).map(x => x.s), cmp = (a, b) => { const x = offs(a), y = offs(b); for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? -1) !== (y[i] ?? -1)) return (y[i] ?? -1) - (x[i] ?? -1); return 0; }, order = all.sort((a, b) => tot(b) - tot(a) || cmp(a, b) || best(b) - best(a) || (a < b ? -1 : 1));
+      s.phase = 'done'; s.dk = null; s.deadline = null; s.results = { at: this.now(), dk: h, rows: order.map(id => ({ id, p: tot(id), b: best(id), k: h.filter(x => x.u === id).sort((a, b) => b.s - a.s)[0].k })), order, champ: order[0], ties: [] }; s.tally = { ...s.tally, [order[0]]: (s.tally[order[0]] || 0) + 1 };
+    }
+    dunkTick(now) { // the bots go by themselves
+      const s = this.s, dk = s.dk, p = this.p(dk.u); if (dk.st === 'show') { if (s.deadline && now > s.deadline) { this.dunkNext(); this.emit(); } return; } if (dk.st !== 'go' || !p?.bot) return; const pl = this.plans[p.id] ||= { at: now + 1800 }; if (now < pl.at) return; p.dsk ||= .35 + Math.random() * .6; const d = botDunk(p.dsk, dk.hist.filter(h => h.u === p.id).map(h => h.k)); pl.at = now + DK.replay + 900; this.dunk('try', d, p.id);
+    }
     secondHalf(wait = 0) { // find out who was hurt and who gets hot, then play the other 41 games
       const s = this.s, set = s.settings, lg = s.results.lg = { ...s.results.lg }, at = this.now() + 900 + wait, win = lg.th?.w;
       if (lg.tr || win || lg.pl.some(t => t.six0)) {
@@ -812,7 +850,7 @@
     tick() {
       const s = this.s, now = this.now();
       if (s.phase === 'po') { if (s.deadline && now > s.deadline) { const late = this.alive().filter(i => this.owes(i) && !this.guesses(i)); s.po = { ...s.po, ride: { ...s.po.ride, ...Object.fromEntries(late.map(i => [i, 1])) } }; this.playNext(); this.emit(); } return; }   // whoever runs out of time lets the staff call the series
-      if (s.phase === 'bid') return this.bidTick(now);
+      if (s.phase === 'bid') return this.bidTick(now); if (s.phase === 'dunk') return this.dunkTick(now);
       if (s.phase === 'three') { const th = s.th; if (!this.pass && th.go && th.ok[this.me] && now > th.go + th.secs * 1000 + 1900) { this.threeOver(); this.emit(); } return; }
       if (s.phase === 'moment') { if (s.deadline && now > s.deadline) { s.ms = { ...s.ms, ok: { ...Object.fromEntries(s.players.map(p => [p.id, 0])), ...s.ms.ok } }; this.momentDone(); return this.emit(); } for (const p of s.players) if (p.bot && this.s.phase === 'moment' && !(p.id in this.s.ms.ok)) this.moment(moment(s.results.lg, s.results.lg.pl.findIndex(q => q.id === p.id), s.settings.mode === 'col').fit === Math.random() < .8 ? 1 : 0, p.id); return; }
       if (s.phase === 'trade') { if (s.deadline && now > s.deadline) { s.tr = { ...s.tr, ask: [], done: Object.fromEntries(s.players.map(p => [p.id, 1])) }; this.tradeDone(); this.emit(); return; } for (const p of s.players) if (p.bot && this.s.phase === 'trade' && !this.s.tr.done[p.id]) this.botTrade(p, now); return; }
@@ -888,7 +926,7 @@
     async take() { const s = this.s; if (!s.nx) return; this.me = s.nx; if (s.phase === 'po') this.live = s.game; this.clock(); this.emit(); }
     need(uid) { if (uid === this.me && !this.up) throw Error('Pass the phone first'); return super.need(uid); }
     tick() {
-      if (this.s.phase === 'bid') return super.tick(); const s = this.s, p = this.p(this.me); if (s.deadline && this.now() > s.deadline && (this.up || s.phase !== 'po')) { s.deadline = null; if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.guesses(p.id) ? this.guess([], p.id) : this.move(null, true, p.id) : s.phase === 'trade' ? (s.tr = { ...s.tr, ask: s.tr.ask.filter(q => q.t !== p.id) }, this.trade('done', {}, p.id)) : s.phase === 'moment' ? this.moment(0, p.id) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
+      if (this.s.phase === 'bid' || this.s.phase === 'dunk') return super.tick(); const s = this.s, p = this.p(this.me); if (s.deadline && this.now() > s.deadline && (this.up || s.phase !== 'po')) { s.deadline = null; if (p && this.up && this.waiting(p)) { s.phase === 'po' ? this.guesses(p.id) ? this.guess([], p.id) : this.move(null, true, p.id) : s.phase === 'trade' ? (s.tr = { ...s.tr, ask: s.tr.ask.filter(q => q.t !== p.id) }, this.trade('done', {}, p.id)) : s.phase === 'moment' ? this.moment(0, p.id) : s.phase === 'ban' ? this.ban(null, p.id) : s.phase === 'draft' ? this.auto(p.id) : this.autoPlan(p); return; } }
       super.tick();
     }
   }
@@ -897,7 +935,7 @@
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : d.s.gt ? new GauntletRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
     if (d.s.dyn?.me) { const y = d.s.dyn, q = d.s.sum?.me; makeMe(q ? { ...y.me, k: train(y.me.k, q.f, y.men[ME].a, q) } : y.me); }
-    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
+    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three' && r.s.phase !== 'dunk') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
   /* ---------- dynasty mode ----------
@@ -1079,5 +1117,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, ME, SKILLS, KINDS, MENHT, makeMe, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, ME, SKILLS, KINDS, MENHT, makeMe, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();

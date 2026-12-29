@@ -114,6 +114,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `js/engine.js` | Game rules, solo mode, pass and play, and bots |
 | `js/ui.js` | All the screens |
 | `js/hoop.js` | The hoop on the home screen, the last shot and the three-point contest |
+| `js/dunk.js` | The dunk contest: the player, the court and the swipes |
 | `js/extra.js` | Awards, playoff box scores, live endings and the report after a game |
 | `js/online.js` | Accounts, friends and live rooms |
 | `js/looks.js` | Balls, outfits, jerseys, floors and celebrations from the shop |
@@ -269,6 +270,19 @@ It's part of a season, and it's also a game of its own from the home screen: a r
 - A winner gets 15 Buckets with friends, up to 90 a day, and 3 against bots or on a shared phone.
 
 Online, everyone shoots at the same time and sees the others' scores live. The shots happen on the phones, so the database takes their word for the score, as long as the numbers are possible. That's also why it pays little.
+
+## Dunk contest
+
+Under **Contests** on the home screen: a room with friends, pass and play, or against bots.
+
+- Pick one of nine dunks. Tap to take off in the green zone, swipe the arrows in the air, and tap as the ring closes on the rim.
+- Everybody else judges with a card from 6 to 10. There are always at least two neutral judges, so two friends can't just trade tens. The average counts, out of 50.
+- Harder and cleaner dunks are worth more to the neutral judges. A dunk you already did, or that somebody else did, is worth less.
+- A miss gives you one more try. Two misses are worth 30.
+- 1, 2 or 3 dunks each. The lowest score dunks first in the next round. Level at the top means a dunk-off.
+- The results screen makes a poster of your best dunk to share.
+
+Online, the others see a replay of the dunk you really did, and the database adds up the cards. Buckets work as in the three-point contest.
 
 ## Run it back
 

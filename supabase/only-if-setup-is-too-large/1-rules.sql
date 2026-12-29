@@ -538,6 +538,56 @@ begin
   elsif st->'th'->'rdy'<>'{}'::jsonb and not exists(select 1 from unnest(wait) u where not st->'th'->'rdy' ? u) then return rtt.three_go(st); end if; return st;
 end $$;
 
+-- ---------- dunk contest. Everybody dunks once a round and the others give 6 to 10. The rules are explained in js/engine.js, and the dunks are in the same order there ----------
+create or replace function rtt.dunk_hard(k int) returns float language sql immutable as $$ select (array[.1,.3,.42,.56,.64,.74,.82,.92,1])[k+1]::float $$;
+create or replace function rtt.dunk_worth(dk jsonb, u text, d jsonb, t int) returns float language sql immutable as $$   -- what it's worth to a judge. Doing one you did before costs a point, and one that somebody else did costs a bit
+  select 6+4*(0.34*q+0.66*hard*(0.5+0.5*q))-case when own then 1 when had then 0.3 else 0 end-case when t>1 then 0.5 else 0 end from (select 0.3*(1-abs((d->>'a')::float))+0.4*(d->>'b')::float+0.3*(1-abs((d->>'c')::float)) q,rtt.dunk_hard((d->>'k')::int) hard,
+    (select coalesce(bool_or(h->>'u'=u),false) from jsonb_array_elements(dk->'hist') h where h->>'m'='1' and h->>'k'=d->>'k') own,exists(select 1 from jsonb_array_elements(dk->'hist') h where h->>'m'='1' and h->>'k'=d->>'k') had) z $$;
+create or replace function rtt.dunk_sum(hist jsonb, u text) returns int language sql immutable as $$ select coalesce(sum((h->>'s')::int),0)::int from jsonb_array_elements(hist) h where h->>'u'=u and not h ? 'off' $$;
+create or replace function rtt.dunk_turn(st jsonb) returns jsonb language sql volatile as $$   -- the next man up. He has 50 seconds
+  select jsonb_set(st,'{dk}',(st->'dk')||jsonb_build_object('st','go','t',1,'d',null,'d0',null,'v','{}'::jsonb,'s',null,'at',rtt.ms(),'u',st->'dk'->'in'->(st->'dk'->>'k')::int))||jsonb_build_object('phase','dunk','deadline',rtt.ms()+50000) $$;
+create or replace function rtt.dunk_open(st jsonb) returns jsonb language sql volatile as $$
+  select rtt.dunk_turn(st||jsonb_build_object('dk',jsonb_build_object('z',floor(random()*1000000)::int,'r',0,'k',0,'hist','[]'::jsonb,'in',(select jsonb_agg(p->'id' order by random()) from jsonb_array_elements(st->'players') p)))) $$;
+create or replace function rtt.dunk_done(st jsonb) returns jsonb language plpgsql volatile as $$   -- the scores go up
+declare dk jsonb:=st->'dk'; d jsonb:=dk->'d'; ok boolean:=coalesce(jsonb_typeof(dk->'d')='object' and dk->'d'->>'m'='1',false); u text:=dk->>'u'; t int:=(dk->>'t')::int; c jsonb:='[]'; n int; w float; s int:=30;
+begin
+  if ok then
+    select coalesce(jsonb_agg(jsonb_build_array(key,value) order by key),'[]'),count(*) into c,n from jsonb_each(dk->'v'); w:=rtt.dunk_worth(dk,u,d,t);
+    for j in 0..greatest(2,5-n)-1 loop c:=c||jsonb_build_array(jsonb_build_array('',greatest(6,least(10,floor(w+(rtt.mix((dk->>'z')||'.'||(dk->>'r')||'.'||u||'.'||j)-0.5)*1.2+0.5)::int)))); end loop;
+    select round(5*sum((x->>1)::numeric)/count(*))::int into s from jsonb_array_elements(c) x;
+  end if;
+  dk:=dk||jsonb_build_object('st','show','s',jsonb_build_object('s',s,'c',c),'at',rtt.ms(),'hist',(dk->'hist')||jsonb_build_array(jsonb_build_object('u',u,'r',dk->'r','k',case when jsonb_typeof(d)='object' then (d->>'k')::int else -1 end,'m',case when ok then 1 else 0 end,'s',s,'t',t)||case when dk ? 'off' then '{"off":1}'::jsonb else '{}'::jsonb end));
+  return jsonb_set(st,'{dk}',dk)||jsonb_build_object('deadline',rtt.ms()+4600+case when ok or jsonb_typeof(d) is distinct from 'object' then 0 else 5600 end);   -- a second miss goes straight here, so the others still have to see it
+end $$;
+create or replace function rtt.dunk_end(st jsonb) returns jsonb language plpgsql volatile as $$
+declare h jsonb:=st->'dk'->'hist'; rws jsonb; champ text; bk jsonb:='{}';
+begin
+  with a as (select distinct x->>'u' id from jsonb_array_elements(h) x), b as (select id,rtt.dunk_sum(h,id) p,(select max((x->>'s')::int) from jsonb_array_elements(h) x where x->>'u'=id) b,
+      (select (x->>'k')::int from jsonb_array_elements(h) with ordinality y(x,o) where x->>'u'=id order by (x->>'s')::int desc,o limit 1) k,array(select (x->>'s')::int from jsonb_array_elements(h) with ordinality y(x,o) where x->>'u'=id and x ? 'off' order by o) offs,rtt.idx(st,id) is not null here from a)
+  select jsonb_agg(jsonb_build_object('id',id,'p',p,'b',b,'k',k) order by here desc,p desc,offs desc,b desc,id collate "C") into rws from b;
+  champ:=rws->0->>'id'; if jsonb_array_length(rws)>1 and exists(select 1 from public.profiles where id=champ::uuid and not guest) then bk:=jsonb_build_object(champ,rtt.pay(champ::uuid,'dunk',15,90)); end if;
+  return (st-'dk')||jsonb_build_object('phase','done','deadline',null,'tally',(st->'tally')||case when champ is null then '{}'::jsonb else jsonb_build_object(champ,coalesce((st->'tally'->>champ)::int,0)+1) end,
+    'results',jsonb_build_object('at',rtt.ms(),'dk',h,'rows',coalesce(rws,'[]'),'ties','[]'::jsonb,'champ',champ,'order',(select coalesce(jsonb_agg(y->'id' order by o),'[]') from jsonb_array_elements(rws) with ordinality z(y,o)),'bk',bk));
+end $$;
+create or replace function rtt.dunk_next(st jsonb) returns jsonb language plpgsql volatile as $$   -- the next turn, the next round, a dunk-off or the end. People who left are skipped
+declare dk jsonb:=st->'dk'; h jsonb:=st->'dk'->'hist'; k int:=(dk->>'k')::int+1; n int:=jsonb_array_length(dk->'in'); off int:=coalesce((dk->>'off')::int,0); l text[]; tied text[]; top int;
+begin
+  while k<n and rtt.idx(st,dk->'in'->>k) is null loop k:=k+1; end loop; l:=array(select u from jsonb_array_elements_text(dk->'in') with ordinality z(u,o) where rtt.idx(st,u) is not null order by o);
+  if k<n and jsonb_array_length(st->'players')>1 then return rtt.dunk_turn(jsonb_set(st,'{dk,k}',to_jsonb(k))); end if; if jsonb_array_length(st->'players')<2 or cardinality(l)=0 then return rtt.dunk_end(st); end if;
+  if off=0 and (dk->>'r')::int+1<(st->'settings'->>'rounds')::int then return rtt.dunk_turn(jsonb_set(st,'{dk}',dk||jsonb_build_object('r',(dk->>'r')::int+1,'k',0,'in',(select jsonb_agg(u order by rtt.dunk_sum(h,u),o) from unnest(l) with ordinality z(u,o))))); end if;   -- whoever is last goes first
+  if off>0 then select max((x->>'s')::int) into top from (select x,o from jsonb_array_elements(h) with ordinality z(x,o) order by o desc limit n) q where x->>'u'=any(l); tied:=array(select u from unnest(l) with ordinality z(u,o) where (select (x->>'s')::int from jsonb_array_elements(h) with ordinality y(x,p) where x->>'u'=u order by p desc limit 1)=top order by o);
+  else select max(rtt.dunk_sum(h,p->>'id')) into top from jsonb_array_elements(st->'players') p; tied:=array(select u from unnest(l) with ordinality z(u,o) where rtt.dunk_sum(h,u)=top order by o); end if;
+  if cardinality(tied)>1 and off<2 then return rtt.dunk_turn(jsonb_set(st,'{dk}',dk||jsonb_build_object('r',(dk->>'r')::int+1,'k',0,'in',to_jsonb(tied),'off',off+1))); end if; return rtt.dunk_end(st);
+end $$;
+create or replace function rtt.dunk_late(st jsonb) returns jsonb language sql volatile as $$   -- time's up
+  select case st->'dk'->>'st' when 'show' then rtt.dunk_next(st) when 'judge' then rtt.dunk_done(st) else rtt.dunk_done(jsonb_set(st,'{dk,d}','null')) end $$;
+create or replace function rtt.dunk_check(st jsonb) returns jsonb language plpgsql volatile as $$   -- somebody voted, left or came back
+declare dk jsonb:=st->'dk'; here int:=rtt.idx(st,dk->>'u');
+begin
+  if jsonb_array_length(st->'players')<2 then return rtt.dunk_end(st); end if; if here is null and dk->>'st'='go' then return rtt.dunk_next(st); end if;
+  if dk->>'st'='judge' and not exists(select 1 from jsonb_array_elements(st->'players') p where p->>'id'<>dk->>'u' and not coalesce((p->>'away')::boolean,false) and not dk->'v' ? (p->>'id')) then return rtt.dunk_done(st); end if; return st;
+end $$;
+
 -- ---------- assistant coaches. Same as hear(), lean() and staffMove() in js/engine.js, which also explains how it works ----------
 create or replace function rtt.mix(t text) returns float language plpgsql immutable as $$
 declare x bigint:=rtt.hash(t); begin x:=(x*x+12345)%1000003; x:=(x*x+678901)%1000003; return x::float/1000003; end $$;
@@ -856,6 +906,7 @@ begin
   elsif st->>'phase'='trade' then -- offers from people who left are gone
     return rtt.trade_done(jsonb_set(st,'{tr,ask}',(select coalesce(jsonb_agg(a order by o),'[]') from jsonb_array_elements(st->'tr'->'ask') with ordinality z(a,o) where rtt.idx(st,a->>'f') is not null and rtt.idx(st,a->>'t') is not null)));
   elsif st->>'phase'='moment' then return rtt.moment_done(st);
+  elsif st->>'phase'='dunk' then return rtt.dunk_check(st);
   elsif st->>'phase'='three' then return rtt.three_check(st);
   elsif st->>'phase'='po' and st->'po' ? 'st' then return rtt.po_step(st,false);
   elsif st->>'phase'='po' and cardinality(rtt.owes(st))=0 then
@@ -970,6 +1021,7 @@ create or replace function rtt.clean(x jsonb) returns jsonb language plpgsql imm
 declare m text:=coalesce(x->>'mode','nba'); t int:=coalesce((x->>'timer')::int,30); r int:=coalesce((x->>'respins')::int,1); er jsonb; lk text:=coalesce(x->>'luck','real');
 begin
   if x->>'game'='three' then r:=coalesce((x->>'rounds')::int,3); return jsonb_build_object('game','three','mode','nba','timer',30,'eras','[]'::jsonb,'rounds',case when r in (1,3,5) then r else 3 end,'cut',coalesce((x->>'cut')::boolean,false),'sway',coalesce((x->>'sway')::boolean,true)); end if;   -- a three-point contest is a room of its own
+  if x->>'game'='dunk' then r:=coalesce((x->>'rounds')::int,2); return jsonb_build_object('game','dunk','mode','nba','timer',30,'eras','[]'::jsonb,'rounds',case when r in (1,2,3) then r else 2 end); end if;
   if lk not in ('real','low','none') then lk:='real'; end if;
   if m not in ('nba','star','col') then m:='nba'; end if; if t not in (0,15,20,30,60) then t:=30; end if; if r not in (-1,0,1) then r:=1; end if;
   select coalesce(jsonb_agg(distinct e),'[]') into er from jsonb_array_elements_text(case when jsonb_typeof(x->'eras')='array' then x->'eras' else '[]' end) e
@@ -1058,7 +1110,8 @@ begin
   perform rtt.host(st); if st->>'phase' not in ('lobby','done') then perform rtt.fail('Already started'); end if;
   st:=rtt.promote(st); if jsonb_array_length(st->'players')<2 then perform rtt.fail('You need at least 2 players'); end if;
   perform rtt.tell(a,'start',auth.uid(),(rtt.person(auth.uid())->>'name')||' started the game','They''re waiting for you in room '||(st->>'code')||'.','?room='||(st->>'code')) from rtt.away(st) a where a<>auth.uid();
-  if coalesce(st->'settings'->>'game','')<>'three' then st:=rtt.pair_up(st); end if;
+  if coalesce(st->'settings'->>'game','') not in ('three','dunk') then st:=rtt.pair_up(st); end if;
+  if st->'settings'->>'game'='dunk' then return rtt.save(rid,rtt.dunk_open((st-'results')||jsonb_build_object('game',(st->>'game')::int+1))); end if;
   if st->'settings'->>'game'='three' then
     st:=(st-'results')||jsonb_build_object('game',(st->>'game')::int+1); return rtt.save(rid,rtt.three_open(st,(select jsonb_agg(p->'id' order by o) from jsonb_array_elements(st->'players') with ordinality z(p,o)),'{"hist":[]}')); end if;
   r:=st->'settings'->'respins';
@@ -1271,6 +1324,19 @@ begin
   else return jsonb_build_object('state',st,'now',rtt.ms()); end if;
   return rtt.save(rid,rtt.advance(st));
 end $$;
+create or replace function public.room_dunk(rid uuid, r int, k int, act text, d jsonb default null, v int default null) returns jsonb language plpgsql security definer set search_path='' as $$   -- try = my dunk, vote = my score for somebody else's
+declare st jsonb:=rtt.lock(rid); u text:=auth.uid()::text; dk jsonb:=st->'dk'; ok boolean;
+begin
+  if st->>'phase'<>'dunk' or r is distinct from (dk->>'r')::int or k is distinct from (dk->>'k')::int or rtt.idx(st,u) is null then return jsonb_build_object('state',st,'now',rtt.ms()); end if;
+  if act='try' and dk->>'st'='go' and dk->>'u'=u then
+    ok:=d->>'m'='1'; if jsonb_typeof(d) is distinct from 'object' or (d->>'k') !~ '^[0-8]$' or exists(select 1 from unnest(array['a','b','c']) q where jsonb_typeof(d->q) is distinct from 'number') or abs((d->>'a')::float)>1 or abs((d->>'c')::float)>1 or (d->>'b')::float not between 0 and 1 or rtt.ms()-(dk->>'at')::bigint<1500 then perform rtt.fail('That dunk doesn''t add up'); end if;
+    d:=jsonb_build_object('k',(d->>'k')::int,'a',(d->>'a')::float,'b',(d->>'b')::float,'c',(d->>'c')::float,'m',case when ok then 1 else 0 end)||case when ok then '{}'::jsonb else jsonb_build_object('end',case when d->>'end'='air' then 'air' else 'rim' end)||case when jsonb_typeof(d->'f')='number' then jsonb_build_object('f',greatest(0.1,least(0.9,(d->>'f')::float))) else '{}'::jsonb end end;
+    if not ok and dk->>'t'='1' then st:=jsonb_set(st,'{dk}',dk||jsonb_build_object('t',2,'d0',d,'at',rtt.ms()))||jsonb_build_object('deadline',rtt.ms()+50000);
+    else st:=jsonb_set(st,'{dk}',dk||jsonb_build_object('d',d,'at',rtt.ms(),'st','judge'))||jsonb_build_object('deadline',rtt.ms()+15600); if not ok then st:=rtt.dunk_done(st); end if; end if;
+  elsif act='vote' and dk->>'st'='judge' and dk->>'u'<>u and v between 6 and 10 then st:=jsonb_set(st,array['dk','v',u],to_jsonb(v));
+  else return jsonb_build_object('state',st,'now',rtt.ms()); end if;
+  return rtt.save(rid,rtt.advance(st));
+end $$;
 create or replace function public.room_skip(rid uuid, who uuid) returns jsonb language plpgsql security definer set search_path='' as $$
 declare st jsonb:=rtt.lock(rid); i int:=rtt.idx(st,who::text);
 begin
@@ -1300,8 +1366,8 @@ begin
     if jsonb_typeof(st->'deadline')='number' and rtt.ms()>(st->>'deadline')::bigint+700 then
       r:=(st->>'round')::int;
       for i in 0..jsonb_array_length(st->'players')-1 loop
-        if st->>'phase'='ban' then if not st->'players'->i ? 'ban' then st:=rtt.setp(st,i,'ban','0'); end if; elsif st->>'phase' in ('system','coach','staff') then st:=rtt.auto_plan(st,i); elsif st->>'phase'='trade' then st:=rtt.no_trade(st,i); elsif st->>'phase'='po' then st:=rtt.let_ride(st,i); elsif st->>'phase'='moment' then st:=rtt.play_safe(st,st->'players'->i->>'id'); elsif st->>'phase' not in ('three','bid') then st:=rtt.auto(st,i); end if; end loop;
-      st:=case when st->>'phase'='bid' then rtt.au_sell(st) when st->>'phase'='three' then case when jsonb_typeof(st->'th'->'go')='number' then rtt.three_over(st) else rtt.three_go(st) end when st->>'phase'='po' and st->'po' ? 'st' then rtt.po_step(st,true) when st->>'phase'='po' then rtt.po_next(st) else rtt.advance(st) end;
+        if st->>'phase'='ban' then if not st->'players'->i ? 'ban' then st:=rtt.setp(st,i,'ban','0'); end if; elsif st->>'phase' in ('system','coach','staff') then st:=rtt.auto_plan(st,i); elsif st->>'phase'='trade' then st:=rtt.no_trade(st,i); elsif st->>'phase'='po' then st:=rtt.let_ride(st,i); elsif st->>'phase'='moment' then st:=rtt.play_safe(st,st->'players'->i->>'id'); elsif st->>'phase' not in ('three','bid','dunk') then st:=rtt.auto(st,i); end if; end loop;
+      st:=case when st->>'phase'='bid' then rtt.au_sell(st) when st->>'phase'='dunk' then rtt.dunk_late(st) when st->>'phase'='three' then case when jsonb_typeof(st->'th'->'go')='number' then rtt.three_over(st) else rtt.three_go(st) end when st->>'phase'='po' and st->'po' ? 'st' then rtt.po_step(st,true) when st->>'phase'='po' then rtt.po_next(st) else rtt.advance(st) end;
     end if;
     return rtt.save(rid,st);
   end if;
@@ -1742,7 +1808,7 @@ create or replace function public.ping() returns text language sql security defi
 -- ---------- permissions ----------
 do $$ declare f record; begin
   for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','push_key','push_on','push_off','push_test','push_check','push_read','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_three','room_moment','wallet_solo','mission_done','shop_buy','shop_wear','room_tick','set_team','trophies_get','book_add','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
+    and p.proname in ('crew_list','crew_make','crew_join','crew_ask','crew_answer','crew_leave','crew_call','push_key','push_on','push_off','push_test','push_check','push_read','room_create','room_join','room_leave','room_kick','room_settings','room_lobby','room_start','room_ban','room_system','room_coach_spin','room_hire','room_staff_spin','room_staff','room_trade','room_bid','room_pair','room_spin','room_respin','room_pick','room_arrange','room_steal','room_skip','room_move','room_guess','room_play','room_dunk','room_three','room_moment','wallet_solo','mission_done','shop_buy','shop_wear','room_tick','set_team','trophies_get','book_add','username_check','set_username','set_guest','me','friends_list','friend_request','friend_respond','friend_block','room_invite','invite_dismiss','inbox','stats_get','daily_board','daily_submit','weekly_board','weekly_submit','ping') loop
     execute format('revoke all on function %s from public, anon',f.sig); execute format('grant execute on function %s to authenticated',f.sig);
     if f.proname in ('username_check','ping','push_read') then execute format('grant execute on function %s to anon',f.sig); end if;
   end loop; end $$;
