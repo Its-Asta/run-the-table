@@ -275,7 +275,7 @@ Online, everyone shoots at the same time and sees the others' scores live. The s
 
 Under **Contests** on the home screen: a room with friends, pass and play, or against bots.
 
-- Pick one of nine dunks. Tap to take off in the green zone, swipe the arrows in the air, and tap as the ring closes on the rim.
+- Pick one of nine dunks. He runs by himself: tap when he gets to the patch and it turns green, swipe the arrows in the air, and tap again when the ring on the rim turns green. The picture tells you what to do.
 - Everybody else judges with a card from 6 to 10. There are always at least two neutral judges, so two friends can't just trade tens. The average counts, out of 50.
 - Harder and cleaner dunks are worth more to the neutral judges. A dunk you already did, or that somebody else did, is worth less.
 - An early tap isn't a miss: he goes as soon as he gets to the patch, for fewer points.

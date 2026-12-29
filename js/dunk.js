@@ -129,6 +129,12 @@
     x.globalAlpha = .92; x.fillStyle = '#070b1fd9'; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.fill(); x.globalAlpha = 1; x.strokeStyle = col; x.lineWidth = r * .11; x.beginPath(); x.arc(cx, cy, r * 1.12, -Math.PI / 2, -Math.PI / 2 + TAU * left); x.stroke(); if (!w) return;
     x.save(); x.translate(cx, cy); x.rotate(Math.atan2(WAY[w][1], WAY[w][0])); x.fillStyle = col; x.beginPath(); x.moveTo(r * .62, 0); x.lineTo(r * .02, -r * .56); x.lineTo(r * .02, -r * .2); x.lineTo(-r * .58, -r * .2); x.lineTo(-r * .58, r * .2); x.lineTo(r * .02, r * .2); x.lineTo(r * .02, r * .56); x.closePath(); x.fill(); x.restore();
   }
+  /* words on the picture, kept inside it. x, y = the middle, s = how tall */
+  function words(x, W, t, cx, cy, s, col, a = 1) {
+    x.globalAlpha = a; x.font = `${Math.round(s)}px Sofia, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; const h = x.measureText(t).width / 2 + s * .25; cx = h * 2 > W ? W / 2 : clamp(cx, h, W - h);
+    x.strokeStyle = '#070b1f'; x.lineWidth = s * .17; x.lineJoin = 'round'; x.strokeText(t, cx, cy); x.fillStyle = col; x.fillText(t, cx, cy); x.globalAlpha = 1; x.textBaseline = 'alphabetic';
+  }
+  const SWIPE = { U: 'Swipe up', D: 'Swipe down', L: 'Swipe left', R: 'Swipe right' }, YEL = '#ffc93f', GRN = '#4fdc94', RED = '#ff8a7a';
   /* One dunker's turn on the screen. box = where it goes, o = {who, floor, skin, snd(name)}. idle() while he waits, live(k, done) to play it, watch(d, done) to see it again */
   function stage(box, o) {
     const cv = document.createElement('canvas'); box.append(cv); const sc = scene(cv, o.floor), w = dress(o.who); let raf = 0, cam = null, mode = 0, pic0 = null, gap = 1 / 60, off = () => { }; const boom = () => { if (!o.boom || !pic0) return; const r = cv.getBoundingClientRect(), [a, b] = pic0.px([0, RIM]); o.boom(r.left + a, r.top + b); }; const snd = o.snd || (() => { }), S = o.skin || plain;
@@ -138,13 +144,13 @@
     return {
       cv, stop() { mode++; cancelAnimationFrame(raf); off(); },
       idle() { let t = Math.random(), first = true; loop(dt => { const was = t; t += dt; if (Math.floor(was * 1.25 + .5) !== Math.floor(t * 1.25 + .5)) snd('dribble', .3); shot(waiting(t), {}, null, first); first = false; }); },
-      /* 1: tap when his feet are in the zone. 2: swipe the way the arrows point. 3: tap as the ring closes on the rim. done(d, what went wrong)
+      /* 1: tap when his feet are in the zone. 2: swipe the way the arrows point. 3: tap as the ring closes on the rim. done(d, what went wrong: jump, way, slow or slam)
          A phone is always a bit behind: the picture you see is two or three frames old, and a touch takes time to arrive. So a tap counts from the moment the finger
          landed, on the picture it was aimed at. o.late = what this phone needs on top of that, in seconds, and o.learn(how late a tap was) keeps it up to date */
       live(k, done) {
         const D = DUNKS[k], z = zone(k), slot = SLOT(k), T1 = flight(k), speed = PACE, x1 = FROM(k), d = { k, a: 0, b: 1, c: 0, m: 1 }, hits = [], past = [], WIN = .3 - .06 * D.d, late = clamp(o.late || 0, 0, .16), WAIT = .16 + late;
         let t = 0, T0 = null, go = 0, early = false, fr = 1 / 60, pop = null, failed = '', t1 = null, slam = null, down = null, end = false, steps = 0;
-        const fail = (why, end_) => { if (failed || slam != null) return; failed = why; d.m = 0; d.end = end_; pop = { s: why, at: t, bad: 1 }; snd('miss'); }, air = () => t - T0, at = i => .42 + i * slot, xAt = q => x1 + speed * q, how = v => Math.abs(v) < .28 ? 'Perfect' : v < 0 ? 'A bit early' : 'A bit late';
+        const fail = (why, end_, c) => { if (failed || slam != null) return; failed = c; d.m = 0; d.end = end_; pop = { s: why, at: t, bad: 1 }; snd('miss'); }, air = () => t - T0, at = i => .42 + i * slot, xAt = q => x1 + speed * q, how = v => Math.abs(v) < .28 ? 'Perfect' : v < 0 ? 'A bit early' : 'A bit late';
         const when = e => { // the time in the dunk when the finger landed
           const n = performance.now(), q = e.timeStamp > n - 900 && e.timeStamp <= n + 5 ? e.timeStamp : n, slow = /touch|pen/.test(e.pointerType) ? .03 + fr * 2 : .008 + fr * 1.5; let i = past.length - 1; while (i > 0 && past[i][0] > q) i--;
           const [a, b] = past[i] || [q, t], c = past[i + 1]; return (c ? mix(b, c[1], clamp((q - a) / (c[0] - a), 0, 1)) : b + clamp(q - a, 0, 50) / 1000) - slow - late;
@@ -153,29 +159,30 @@
         const tap = q => {
           if (failed || end) return; if (T0 == null) {
             if (t < .35) return; const a = (xAt(q) - z.x) / z.w; if (a < -1) { if (!early) { early = true; pop = { s: 'Early', at: t }; } return; }   // he goes as soon as he gets there, for fewer points
-            jump(a); if (a > 1) { d.c = 1; return fail('Too late', 'rim'); } pop = { s: how(a), at: t }; o.learn && o.learn(a * z.w / speed); return;
+            jump(a); if (a > 1) { d.c = 1; return fail('Too late', 'rim', 'jump'); } pop = { s: how(a), at: t }; o.learn && o.learn(a * z.w / speed); return;
           }
-          if (slam == null && hits.length === D.s.length && air() > T1 - .75) { const c = (q - T0 - T1) / WIN; d.c = clamp(c, -1, 1); if (c > 1) return fail('Too late', 'rim'); slam = t; pop = { s: c < -1 ? 'Early' : how(c), at: t }; if (c > -1) o.learn && o.learn(c * WIN); }
+          if (slam == null && hits.length === D.s.length && air() > T1 - .75) { const c = (q - T0 - T1) / WIN; d.c = clamp(c, -1, 1); if (c > 1) return fail('Too late', 'rim', 'slam'); slam = t; pop = { s: c < -1 ? 'Early' : how(c), at: t }; if (c > -1) o.learn && o.learn(c * WIN); }
         };
         const swipe = (vx, vy, q) => { // a thumb never goes quite straight, so a slanted one is fine
           if (failed || end || T0 == null) return; const i = hits.length; if (i >= D.s.length) { if (vy > Math.abs(vx)) tap(q); return; } if (air() < at(i)) return; const [wx, wy] = WAY[D.s[i]];
-          if (vx * wx + vy * wy < .75 * (Math.abs(vx * wy) + Math.abs(vy * wx))) { d.f = clamp(air() / T1, .1, .9); return fail('Wrong way', 'air'); } hits[i] = 1 - .75 * clamp((q - T0 - at(i)) / slot - .3, 0, .7) / .7; snd('hit', i); pop = { s: hits[i] > .9 ? 'Nice' : 'OK', at: t };
+          if (vx * wx + vy * wy < .75 * (Math.abs(vx * wy) + Math.abs(vy * wx))) { d.f = clamp(air() / T1, .1, .9); return fail('Wrong way', 'air', 'way'); } hits[i] = 1 - .75 * clamp((q - T0 - at(i)) / slot - .3, 0, .7) / .7; snd('hit', i); pop = { s: hits[i] > .9 ? 'Nice' : 'OK', at: t };
         };
         const pd = e => { e.preventDefault(); down = [e.clientX, e.clientY]; if (T0 == null || hits.length === D.s.length) tap(when(e)); }, pm = e => { if (!down) return; const a = e.clientX - down[0], b = e.clientY - down[1]; if (Math.hypot(a, b) < 22) return; down = null; swipe(a, b, when(e)); }, pu = () => { down = null; }, kd = e => { const q = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R' }[e.key]; if (q) { e.preventDefault(); swipe(...WAY[q], when(e)); } else if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); tap(when(e)); } };
         let first = true, was = 0; loop((dt, n) => {
           t += dt; past.push([n, t]); if (past.length > 60) past.shift(); if (was) fr = mix(fr, clamp((n - was) / 1000, .008, .06), .1); was = n; const x0 = xAt(t);
           if (T0 == null && early && x0 >= z.x - z.w) jump(-1);
-          if (T0 == null && x0 > z.x + z.w + speed * WAIT) { jump(1); d.c = 1; fail('Too late', 'rim'); }
-          if (T0 != null && !failed && slam == null) { const i = hits.length; if (i < D.s.length && air() > at(i) + slot + WAIT) { d.f = clamp(air() / T1, .1, .9); fail('Too slow', 'air'); } else if (air() > T1 + WIN + WAIT) { d.c = 1; fail('Too late', 'rim'); } }
+          if (T0 == null && x0 > z.x + z.w + speed * WAIT) { jump(1); d.c = 1; fail('Too late', 'rim', 'jump'); }
+          if (T0 != null && !failed && slam == null) { const i = hits.length; if (i < D.s.length && air() > at(i) + slot + WAIT) { d.f = clamp(air() / T1, .1, .9); fail('Too slow', 'air', 'slow'); } else if (air() > T1 + WIN + WAIT) { d.c = 1; fail('Too late', 'rim', 'slam'); } }
           // he waits at the rim for a late slam, so the picture runs behind the clock by that much
           const hold = T0 != null && !failed && slam == null ? Math.max(0, air() - T1) : slam != null ? Math.max(0, slam - T0 - T1) : 0, run0 = T0 ?? 1e9, A = { ...d, a: go, m: failed ? 0 : 1 }, q = T0 == null ? moment({ ...A, a: 3 }, t) : moment(A, Math.min(t - hold, slam == null && !failed ? run0 + T1 - .001 : 1e9)), v = q.v ?? -1;
           if (T0 == null) { const n = Math.floor(x0 / .9); if (n !== steps) { steps = n; snd('step'); } }
           if (v >= 0 && t1 == null) { t1 = t; snd(d.m ? 'slam' : d.end === 'rim' ? 'clank' : 'fall', D.d); if (d.m) boom(); }
           const fx = v >= 0 ? after(q, d.m, v) : {}, zoneOn = T0 == null || air() < .25; const pic = shot(q, fx, { under: x => { if (!zoneOn) return; const near = T0 == null && Math.abs(x0 - z.x) < z.w; x.fillStyle = near ? '#4fdc94' : '#ffc93f'; x.globalAlpha = near ? .95 : .62; x.beginPath(); x.moveTo(z.x - z.w, -.02); x.lineTo(z.x + z.w, -.02); x.lineTo(z.x + z.w * 1.1, -.34); x.lineTo(z.x - z.w * 1.1, -.34); x.fill(); x.globalAlpha = 1; x.fillStyle = '#fff'; x.fillRect(z.x - .03, -.34, .06, .32); } }, first); first = false;
           onTop((x, W, H) => {
-            const r = Math.min(W, H) * .125, n = hits.length, i = failed || T0 == null ? -1 : n < D.s.length && air() >= at(n) ? n : n && air() < at(n) ? n - 1 : -1; if (i >= 0) { const l = clamp(1 - (air() - at(i)) / slot, 0, 1); arrow(x, D.s[i], W / 2, H * .8, r, l, hits[i] != null ? '#4fdc94' : l < .35 ? '#ff8a7a' : '#ffc93f'); }
-            if (T0 != null && !failed && slam == null && n === D.s.length && air() > T1 - .75) { const l = clamp((T1 - air()) / .6, 0, 1), ok = Math.abs(air() - T1) < WIN, [px, py] = [pic.sx(0), pic.gy - RIM * pic.u]; x.strokeStyle = ok ? '#4fdc94' : '#ffc93f'; x.lineWidth = r * .1; x.beginPath(); x.arc(px, py, r * (.42 + 1.5 * l), 0, TAU); x.stroke(); x.globalAlpha = .4; x.beginPath(); x.arc(px, py, r * .42, 0, TAU); x.stroke(); x.globalAlpha = 1; }
-            if (pop && t - pop.at < .75) { const a = (t - pop.at) / .75; x.globalAlpha = 1 - a * a; x.font = `${Math.round(H * .075)}px Sofia, sans-serif`; x.textAlign = 'center'; x.fillStyle = pop.bad ? '#ff8a7a' : pop.s === 'Perfect' || pop.s === 'Nice' ? '#4fdc94' : '#ffe9b0'; x.strokeStyle = '#070b1f'; x.lineWidth = H * .012; x.lineJoin = 'round'; const y = H * (.2 - .03 * a); x.strokeText(pop.s, W / 2, y); x.fillText(pop.s, W / 2, y); x.globalAlpha = 1; }
+            const r = Math.min(W, H) * .14, big = Math.min(H * .085, W * .115), beat = 1 + .06 * Math.sin(performance.now() / 70), n = hits.length, i = failed || T0 == null ? -1 : n < D.s.length && air() >= at(n) ? n : n && air() < at(n) ? n - 1 : -1; if (i >= 0) { const l = clamp(1 - (air() - at(i)) / slot, 0, 1); arrow(x, D.s[i], W / 2, H * .73, r, l, hits[i] != null ? GRN : l < .35 ? RED : YEL); if (hits[i] == null) words(x, W, SWIPE[D.s[i]], W / 2, H * .92, big, '#fff'); }
+            if (T0 == null && !early) { const px = pic.sx(z.x), near = Math.abs(x0 - z.x) < z.w, y = Math.min(H - big * .7, pic.gy + .34 * pic.u + big * .8); if (px - z.w * pic.u > W) words(x, W, 'Get ready', W / 2, y, big * .8, '#fff', .85); else if (x0 < z.x + z.w) words(x, W, near ? 'Tap!' : 'Tap to jump', px, y, near ? big * 1.35 * beat : big, near ? GRN : YEL); }
+            if (T0 != null && !failed && slam == null && n === D.s.length && air() > T1 - .75) { const l = clamp((T1 - air()) / .6, 0, 1), ok = Math.abs(air() - T1) < WIN, [px, py] = [pic.sx(0), pic.gy - RIM * pic.u]; words(x, W, ok ? 'Tap!' : 'Tap to slam', W / 2, H * .92, ok ? big * 1.35 * beat : big, ok ? GRN : YEL); x.strokeStyle = ok ? GRN : YEL; x.lineWidth = r * .1; x.beginPath(); x.arc(px, py, r * (.42 + 1.5 * l), 0, TAU); x.stroke(); x.globalAlpha = .4; x.beginPath(); x.arc(px, py, r * .42, 0, TAU); x.stroke(); x.globalAlpha = 1; }
+            if (pop && t - pop.at < .75) { const a = (t - pop.at) / .75; words(x, W, pop.s, W / 2, H * (.13 - .03 * a), H * .075, pop.bad ? RED : /Perf|Nice/.test(pop.s) ? GRN : '#ffe9b0', 1 - a * a); }
           });
           if (t1 != null && !end && t - t1 > (d.m ? 1.9 : 1.6)) { end = true; heavy = heavy || fr > .028; d.b = d.m ? hits.reduce((a, h) => a + h, 0) / D.s.length : 0; const n = v => Math.round(v * 1000) / 1000; done({ k, a: n(d.a), b: n(d.b), c: n(d.c), m: d.m, ...(d.m ? {} : { end: d.end, ...(d.f ? { f: n(d.f) } : {}) }) }, failed); }
         });
