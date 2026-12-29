@@ -33,5 +33,10 @@ window.RTT_LEGENDS = [
   ["'21 Bucks", 'MIL', 2020, '46-26', "Jrue Holiday|Pat Connaughton|Khris Middleton|Giannis Antetokounmpo|Brook Lopez|Bobby Portis"],
   ["'23 Nuggets", 'DEN', 2020, '53-29', "Jamal Murray|Kentavious Caldwell-Pope|Michael Porter Jr.|Aaron Gordon|Nikola Jokić|Bruce Brown"],
   ["'24 Celtics", 'BOS', 2020, '64-18', "Jrue Holiday|Derrick White|Jaylen Brown|Jayson Tatum|Kristaps Porziņģis|Al Horford"],
-  ["'25 Thunder", 'OKC', 2020, '68-14', "Shai Gilgeous-Alexander|Luguentz Dort|Jalen Williams|Chet Holmgren|Isaiah Hartenstein|Cason Wallace"]
+  ["'25 Thunder", 'OKC', 2020, '68-14', "Shai Gilgeous-Alexander|Luguentz Dort|Jalen Williams|Chet Holmgren|Isaiah Hartenstein|Cason Wallace"],
+  ["'16 Warriors", 'GSW', 2010, '73-9', "Stephen Curry|Klay Thompson|Harrison Barnes|Draymond Green|Andrew Bogut|Andre Iguodala"]
 ];
+/* The ones everybody knows. They come up about twice as often as the others */
+window.RTT_BIG = ["'67 76ers", "'72 Lakers", "'86 Celtics", "'87 Lakers", "'89 Pistons", "'01 Lakers", "'08 Celtics", "'13 Heat", "'14 Spurs", "'16 Cavaliers", "'16 Warriors", "'17 Warriors"];
+/* The secret game after all ten: the 1992 United States Olympic team. Name, record, coach, and the players with the team and decade their card comes from */
+window.RTT_DREAM = ["'92 Dream Team", '8-0', 'Chuck Daly', "Magic Johnson LAL 1990|Michael Jordan CHI 1990|Larry Bird BOS 1990|Charles Barkley PHX 1990|David Robinson SAS 1990|Karl Malone UTA 1990"];

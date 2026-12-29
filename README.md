@@ -330,7 +330,9 @@ On the dynasty screen you can create a player: name, number, position, type and 
 
 ## The gauntlet
 
-On the Solo screen: draft a team, then beat ten legendary teams in a row, one game each. After every win you can take one of their players. One loss ends the run. `data/legends.js` has 33 real teams with their record and lineup. Nine random ones come in order of their record, and the 72-win '96 Bulls are always last. How good the team on each rung is comes from `GT.rate` in `js/engine.js`: somebody who always makes the best choice beats all ten about one run in four, and somebody who doesn't think about it wins two or three games. It runs in the browser, saves by itself and pays a few Buckets.
+On the Solo screen: draft a team, then beat ten legendary teams in a row, one game each. After every win you can take one of their players. One loss ends the run. `data/legends.js` has 34 real teams with their record and lineup. Nine random ones come in order of their record, and the '96 Bulls are always last. The twelve most famous teams come up about twice as often as the others, and a run never has two versions of the same team. How good the team on each rung is comes from `GT.rate` in `js/engine.js`: somebody who always makes the best choice beats all ten about one run in four, and somebody who doesn't think about it wins two or three games. It runs in the browser, saves by itself and pays a few Buckets.
+
+Whoever beats all ten unlocks a secret eleventh game against the 1992 Dream Team (`RTT_DREAM` in `data/legends.js`). You can also stop at 10-0. Losing it doesn't take the ten wins away.
 
 ## Weekly challenge
 
