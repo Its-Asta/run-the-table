@@ -300,13 +300,13 @@ Pick **Tournament** under Style. Everybody drafts, there's no season, and the pe
 
 On the Solo screen. One team for up to 10 seasons (or a whole career with your own player), against three rival GMs who draft a new team every year and twelve real squads. It's for one person, it needs no database, it works offline, and it's saved on the device after every move (one dynasty at a time, plus a list of the best finished ones).
 
-- **Ages.** Every man gets an age between 20 and 34 when he joins. Each summer his rating moves: usually up until 28, down after that, and faster past 32. A change of 5 points moves the team rating by 1. From 35 on, a man can retire.
+- **Ages.** Every man gets an age between 20 and 34 when he joins. Each summer his rating moves: up until 28, down after that, and faster past 32. Everybody has a hidden ceiling, up to 99. The younger he is, the more room he has, but most don't get far. Before you sign a man under 27, scouts give a range of six ratings, and it gets smaller the longer he's with you. A change of 5 points moves the team rating by 1. From 35 on, a man can retire.
 - **Contracts and the cap.** Salaries follow the rating. The players from the first draft are cheap (60% of their price), which is why the first few years are the easiest to pay for. When a contract is up, he asks for his price today, a little less for each year he's been with you. Long deals cost more for young men and less for men over 30. Everything has to fit under $165M. Releasing somebody costs half his salary for a year.
 - **Signing.** Empty spots are filled by spinning, with one team and one era respin a summer. Every man shows his age, price and contract length.
 - **System, coach and assistants.** You can change system every summer, look at four new coaches once, and look at six new assistants once. You can keep both of your assistants, or swap one or both.
 - **The owner.** He starts with 2 out of 4 balls of patience. Winning the title gives two, losing the final one, and reaching the semifinals one if he has fewer than 2. Missing the playoffs costs one, or two with fewer than 30 wins. At zero you're fired, but never after the first season.
 
-In 45 simulated dynasties, somebody who used trades, moments and last shots well won about 4 titles in 10 seasons, and somebody who mostly clicked through won about 1. All of it is in `DynastyRoom` in `js/engine.js`, with the main numbers in `DYN` and `GROW`.
+In 60 simulated dynasties, somebody who used trades, moments and last shots well won about 3 titles in 10 seasons, and somebody who mostly clicked through won less than 1. All of it is in `DynastyRoom` in `js/engine.js`, with the main numbers in `DYN` and `GROW`.
 
 ### Your own player
 

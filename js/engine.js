@@ -940,7 +940,7 @@
 
   /* ---------- dynasty mode ----------
      One team, up to 10 seasons, alone against three rival GMs and twelve real squads. Every man has an age, a contract and a rating that moves each summer.
-     s.dyn = { z: its own number, y: the season, men: {id: {a: age, c: years left, m: pay in millions, t: seasons with you, d: rating change since he came}}, trust: 0 to 4, hist: one line a season }
+     s.dyn = { z: its own number, y: the season, men: {id: {a: age, c: years left, m: pay in millions, t: seasons with you, d: rating change since he came, p: his ceiling}}, trust: 0 to 4, hist: one line a season }
      With your own player it goes on until he retires: from 37 you choose every summer, and 40 is his last season. If the owner fires you, another team signs you both and you start again with him (d.sack).
      In the summer s.sum = { ch: {id: what you decided}, was: {id: how much he changed this summer}, out: who retired, co: the coaches on offer, as: the assistants on offer (c) and the two you had (own) } */
   /* Your own player. He starts out as a 19-year-old rookie and gets better at five things. His stats come from those, and his rating from his stats, with the
@@ -978,7 +978,10 @@
   const DYN = { years: 10, cap: 165, min: 3, trust: 2, top: 4, bots: 3, may: 37, old: 40 };   // may = from this age your own player can retire, old = his last season
   const yearsOf = d => d.me ? DYN.old - 18 : DYN.years;   // with your own player it lasts his whole career
   const market = o => Math.round(Math.max(DYN.min, Math.min(55, 3 + 49 * Math.max(0, (o - 74) / 22) ** 1.7)));   // what a man with this rating costs a season
-  const GROW = [[22, 2.2, 1.8], [25, 1.4, 1.6], [28, .4, 1.4], [31, -.6, 1.5], [34, -2, 1.8], [99, -3.5, 2]];   // up to this age: how much he usually changes in a summer, and how much that varies
+  /* Everybody else has a ceiling too (m.p). The younger he is, the more room he has, but most of them don't get far and only a few become stars. He gets closer to it every summer until 28.
+     Scouts give a range before you sign him, and the longer he's with you, the smaller it gets. */
+  const ROOM = a => Math.max(0, 29 - a) * .62, ceil = (now, a, u) => r1(Math.min(99, now + ROOM(a) * -Math.log(1 - .93 * u) * 1.05)), CLOSER = a => a < 23 ? .3 : a < 26 ? .34 : .42;
+  const GROW = [[31, -.6, 1.5], [34, -2, 1.8], [99, -3.5, 2]];   // from 29 on, up to this age: how much he usually changes in a summer, and how much that varies
   const bell = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
   class DynastyRoom extends LocalRoom {
     constructor(me, settings, man) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true, bench: false }, DYN.bots); this.man = man; }   // man = your own player, if you bring him
@@ -990,7 +993,10 @@
     async work(f) { const s = this.s; if (s.phase !== 'summer' || !s.sum.me || !SKILLS[f]) return; s.sum = { ...s.sum, me: { ...s.sum.me, f } }; this.workOut(); this.emit(); }
     workOut() { const s = this.s, d = s.dyn, q = makeMe({ ...d.me, k: this.grown() }); s.sum.was = { ...s.sum.was, [ME]: r1(q.ovr - s.sum.me.o) }; d.men = { ...d.men, [ME]: { ...d.men[ME], m: Math.max(DYN.min, Math.round(market(q.ovr) * .5)) } }; }   // he plays for his own team, so he costs half of what he's worth
     terms(id, y = this.s.dyn.y) { // his age and what he'd sign for. The same all year, so it's what you see before you pick him
-      const k = this.s.dyn.z + '.' + y + '.' + id, a = 20 + Math.floor(15 * mix(k + 'a') ** 1.15), v = .85 + .3 * mix(k + 'm'), q = mix(k + 'c'); return { a, c: a > 32 ? 1 + (q > .5) : q < .15 ? 1 : q < .45 ? 2 : q < .75 ? 3 : 4, m: Math.max(DYN.min, Math.round(market(P[id].ovr) * (y === 1 ? .6 : v))) };
+      const k = this.s.dyn.z + '.' + y + '.' + id, a = 20 + Math.floor(15 * mix(k + 'a') ** 1.15), v = .85 + .3 * mix(k + 'm'), q = mix(k + 'c'); return { a, c: a > 32 ? 1 + (q > .5) : q < .15 ? 1 : q < .45 ? 2 : q < .75 ? 3 : 4, p: ceil(P[id].ovr, a, mix(k + 'p')), m: Math.max(DYN.min, Math.round(market(P[id].ovr) * (y === 1 ? .6 : v))) };
+    }
+    scouts(id, m = this.s.dyn.men[id]) { // [low, high]: how good they think he can get, or null once he's 27
+      m ||= { ...this.terms(id), t: 0, d: 0 }; if (id === ME || m.a > 26 || m.p == null) return null; const now = Math.round(P[id].ovr + m.d); return range(m.p, mix(this.s.dyn.z + '.s' + id), m.t ? m.t > 1 ? 1 : 3 : 5, Math.min(now, 94), 99);
     }
     now_(id) { return r1(P[id].ovr + (this.s.dyn.men[id]?.d || 0)); }   // his rating today
     sign(id) { this.s.dyn.men = { ...this.s.dyn.men, [id]: { ...this.terms(id), t: 0, d: 0 } }; }
@@ -1012,7 +1018,7 @@
       const s = this.s, d = s.dyn = { ...s.dyn }, p = this.p(this.me); if (s.phase !== 'done' || d.over) return; const was = {}, out = [], men = {}, sack = d.sack; if (sack) { delete d.sack; d.trust = DYN.trust; p.roster = { [SLOTS.find(x => p.roster[x] === ME)]: ME }; d.men = { [ME]: d.men[ME] }; if (team) { p.tn = team.n; p.tc = team.c; } }
       for (const id of Object.values(p.roster)) {
         if (id === ME) { men[ME] = { ...d.men[ME], a: d.men[ME].a + 1, t: d.men[ME].t + 1 }; continue; }
-        const m = { ...(d.men[id] || { ...this.terms(id), t: 0, d: 0 }) }, [, mean, sd] = GROW.find(g => m.a <= g[0]), old = this.now_(id), v = r1(Math.max(62, Math.min(99, old + mean + sd * bell()))); was[id] = r1(v - old); m.d = r1(v - P[id].ovr); m.a++; m.t++; m.c--; men[id] = m; if (m.a > 38 || m.a > 34 && Math.random() < .22) out.push(+id);
+        const m = { ...(d.men[id] || { ...this.terms(id), t: 0, d: 0 }) }, old = this.now_(id); m.p ??= ceil(old, m.a, mix(d.z + '.p' + id)); const [, mean, sd] = GROW.find(g => m.a <= g[0]), v = r1(Math.max(62, Math.min(m.p, m.a < 29 ? old + (m.p - old) * CLOSER(m.a) + .9 * bell() : old + mean + sd * bell()))); was[id] = r1(v - old); m.d = r1(v - P[id].ovr); m.a++; m.t++; m.c--; men[id] = m; if (m.a > 38 || m.a > 34 && Math.random() < .22) out.push(+id);
       }
       if (d.me && !d.me.pot) d.me = { ...d.me, pot: rollPot(), sc: Math.random() };   // careers from before potential
       d.men = men; d.dead = 0; s.sum = { ch: Object.fromEntries(Object.keys(men).map(i => [i, men[i].c > 0 ? 'k' : 0])), was, out, co: null, moved: 0, ...(sack ? { sack: 1 } : {}), ...(men[ME] ? { me: { f: KINDS[d.me.kind].k.indexOf(Math.max(...KINDS[d.me.kind].k)), o: P[ME].ovr, r: d.hist.at(-1)?.r || 0, l: SKILLS.map(bell) } } : {}) }; s.phase = 'summer'; s.deadline = null; if (men[ME]) this.workOut(); this.emit();
