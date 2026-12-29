@@ -34,11 +34,11 @@
   const low = j => Math.min(j.lR[1][1], j.lL[1][1], j.lR[2][1], j.lL[2][1]);   // his lowest foot, so he can stand on the floor
 
   /* ---------- the numbers behind a dunk ---------- */
-  const zone = k => DUNKS[k].far ? { x: -4.55, w: .62 } : { x: -2.35 - .1 * DUNKS[k].d, w: .76 - .2 * DUNKS[k].d }, RUN = 1.75, FROM = -10.4, SLOT = k => .74 - .2 * DUNKS[k].d;   // where he should take off, and how long he has for every swipe
+  const zone = k => DUNKS[k].far ? { x: -4.55, w: .62 } : { x: -2.35 - .1 * DUNKS[k].d, w: .76 - .2 * DUNKS[k].d }, RUN = 2.8, PACE = 3.5, FROM = k => zone(k).x - PACE * RUN, SLOT = k => 1.02 - .42 * DUNKS[k].d;   // where he should take off, how long the run-up is (seconds, and meters a second), and how long there is for every swipe: a second on the easiest dunk, 0.6 on the hardest
   const flight = k => .5 + DUNKS[k].s.length * SLOT(k) + .5, LAST = { hang: .55, down: .42, end: 1.5 };
   /* the whole dunk at time t. d = { k: which one, a: how early or late he took off (-1 to 1), c: how well he timed the slam, m: did it go in, end: where it went wrong if it didn't: 'jump', 'air' or 'rim' } */
-  function moment(d, t, from = FROM) {
-    const z = zone(d.k), tx = z.x + d.a * z.w, speed = (z.x - FROM) / RUN, T0 = (tx - from) / speed, T1 = flight(d.k), endP = d.end === 'air' ? d.f ?? .62 : 1, s = inAir(d.k, 1), js = joints(s), h = hand(js, s.ball), hx = -.04 - turn(h[0], s.spin), hy = RIM + .13 - h[1];
+  function moment(d, t, from = FROM(d.k)) {
+    const z = zone(d.k), tx = z.x + d.a * z.w, speed = PACE, T0 = (tx - from) / speed, T1 = flight(d.k), endP = d.end === 'air' ? d.f ?? .62 : 1, s = inAir(d.k, 1), js = joints(s), h = hand(js, s.ball), hx = -.04 - turn(h[0], s.spin), hy = RIM + .13 - h[1];
     if (t < T0) { // the run. He dribbles, and picks the ball up for the last two steps
       const x = from + speed * t, left = tx - x, f = -left * 2.15, q = running(f), g = clamp(1 - (left - .5) / 1.5, 0, 1), pose = g > 0 ? { ...blend(q, { ...q, aR: GATHER.aR, aL: GATHER.aL, lean: 12 }, ease(g)), up: q.up } : q, j = joints(pose), y = -low(j) + q.up;
       let ball; if (g > .15) { const b = hand(j, 'b'); ball = [x + b[0], y + b[1]]; } else { const b = (left * .62) % 1, u = Math.abs(b * 2 - 1); ball = [x + .42, .13 + .82 * (1 - (1 - u) ** 2)]; } return { st: 'run', x, y, pose, j, ball, left };
@@ -57,7 +57,7 @@
     const q0 = d.end === 'air' ? inAir(d.k, endP) : s, [x1, y1] = at(1), r = clamp(v / .42, 0, 1), q = r < 1 ? blend(q0, { ...CROUCH, spin: q0.spin }, ease(r)) : blend({ ...CROUCH, spin: q0.spin }, { ...SAD, spin: q0.spin }, ease(clamp((v - .42) / .5, 0, 1))), j = joints(q); let ball;   // off the rim, or it slipped
     if (d.end === 'air') { const [ex, ey] = at(endP), e = hand(joints(q0), q0.ball), w = (1 - endP) * T1 + v; ball = [ex + turn(e[0], q0.spin) + 1.3 * w, Math.max(.13, ey + e[1] + 1.2 * w - 4.9 * w * w)]; } else { const side = d.c > 0 || d.a > 0 ? 1 : -1; ball = [-.12 - side * 1.7 * v, Math.max(.13, RIM + .2 + 3 * v - 4.9 * v * v)]; } return { st: 'miss', x: x1 + r * .1, y: r < 1 ? mix(y1, -low(j), r * r) : -low(j), pose: q, j, ball, v };
   }
-  const length = d => { const z = zone(d.k); return (z.x + d.a * z.w - FROM) / ((z.x - FROM) / RUN) + flight(d.k) + LAST.hang + LAST.down + LAST.end; }, slamAt = d => { const z = zone(d.k); return (z.x + d.a * z.w - FROM) / ((z.x - FROM) / RUN) + flight(d.k); };
+  const slamAt = d => RUN + d.a * zone(d.k).w / PACE + flight(d.k), length = d => slamAt(d) + LAST.hang + LAST.down + LAST.end;
 
   /* ---------- drawing ---------- */
   const SKIN = ['#5a3524', '#7a4a30', '#96603f', '#b57b52', '#d8a47a', '#efc6a0'], shade = (h, f) => '#' + [1, 3, 5].map(i => clamp(Math.round(parseInt(h.slice(i, i + 2), 16) * f), 0, 255).toString(16).padStart(2, '0')).join('');
@@ -142,9 +142,9 @@
          A phone is always a bit behind: the picture you see is two or three frames old, and a touch takes time to arrive. So a tap counts from the moment the finger
          landed, on the picture it was aimed at. o.late = what this phone needs on top of that, in seconds, and o.learn(how late a tap was) keeps it up to date */
       live(k, done) {
-        const D = DUNKS[k], z = zone(k), slot = SLOT(k), T1 = flight(k), speed = (z.x - FROM) / RUN, d = { k, a: 0, b: 1, c: 0, m: 1 }, hits = [], past = [], WIN = .3 - .06 * D.d, late = clamp(o.late || 0, 0, .16), WAIT = .16 + late;
+        const D = DUNKS[k], z = zone(k), slot = SLOT(k), T1 = flight(k), speed = PACE, x1 = FROM(k), d = { k, a: 0, b: 1, c: 0, m: 1 }, hits = [], past = [], WIN = .3 - .06 * D.d, late = clamp(o.late || 0, 0, .16), WAIT = .16 + late;
         let t = 0, T0 = null, go = 0, early = false, fr = 1 / 60, pop = null, failed = '', t1 = null, slam = null, down = null, end = false, steps = 0;
-        const fail = (why, end_) => { if (failed || slam != null) return; failed = why; d.m = 0; d.end = end_; pop = { s: why, at: t, bad: 1 }; snd('miss'); }, air = () => t - T0, at = i => .42 + i * slot, xAt = q => FROM + speed * q, how = v => Math.abs(v) < .28 ? 'Perfect' : v < 0 ? 'A bit early' : 'A bit late';
+        const fail = (why, end_) => { if (failed || slam != null) return; failed = why; d.m = 0; d.end = end_; pop = { s: why, at: t, bad: 1 }; snd('miss'); }, air = () => t - T0, at = i => .42 + i * slot, xAt = q => x1 + speed * q, how = v => Math.abs(v) < .28 ? 'Perfect' : v < 0 ? 'A bit early' : 'A bit late';
         const when = e => { // the time in the dunk when the finger landed
           const n = performance.now(), q = e.timeStamp > n - 900 && e.timeStamp <= n + 5 ? e.timeStamp : n, slow = /touch|pen/.test(e.pointerType) ? .03 + fr * 2 : .008 + fr * 1.5; let i = past.length - 1; while (i > 0 && past[i][0] > q) i--;
           const [a, b] = past[i] || [q, t], c = past[i + 1]; return (c ? mix(b, c[1], clamp((q - a) / (c[0] - a), 0, 1)) : b + clamp(q - a, 0, 50) / 1000) - slow - late;
@@ -198,5 +198,5 @@
     fit(name, 960, 150, '#px Sofia'); x.fillText(name, W / 2, 985); x.fillStyle = '#ffc93f'; fit(DUNKS[k].n, 900, 84, '#px Sofia'); x.fillText(DUNKS[k].n, W / 2, 1072); x.shadowOffsetY = 0; x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(W / 2 - 125, 1100, 250, 130, 14); x.fill(); x.fillStyle = '#ff5a41'; x.shadowColor = '#ff5a41'; x.shadowBlur = 26; x.font = '100px LED'; x.fillText(score, W / 2, 1212); x.shadowBlur = 0;
     x.fillStyle = '#f5f7ff'; fit(sub, 900, 34, '700 #px Barlow'); x.fillText(sub, W / 2, 1280); x.fillStyle = '#ffc93f'; x.font = '700 26px Barlow'; x.fillText('Run The Table  |  ' + foot, W / 2, 1326); return new Promise(r => c.toBlob(r, 'image/png'));
   }
-  window.Dunk = { stage, poster, DUNKS, moment, length, slamAt, flight, zone, scene, camera, dress, joints, inAir, SLOT, RUN, FROM, plain, LAST, RIM };
+  window.Dunk = { stage, poster, DUNKS, moment, length, slamAt, flight, zone, scene, camera, dress, joints, inAir, SLOT, RUN, PACE, FROM, plain, LAST, RIM };
 })();
