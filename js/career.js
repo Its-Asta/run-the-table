@@ -122,7 +122,13 @@
   function legacy(d) { // everything that's left of him when it's over. d = the dynasty
     const log = d.me.log, t = d.hist.filter(h => h.r === 4).length, mvp = count(log, 'MVP'), fm = count(log, 'Finals MVP'), top = Math.max(...log.map(x => x.o)), at = k => { const c = chase(log, k); return c.place || 99; }, pl = { pts: at('pts'), reb: at('reb'), ast: at('ast') };
     const w = p => p === 1 ? 6 : p <= 5 ? 4.5 : p <= 10 ? 3.5 : p <= 25 ? 2.2 : p <= 50 ? 1.2 : 0, sc = mvp * 2.6 + fm * 1.4 + t * 1.3 + w(pl.pts) + .7 * w(pl.reb) + .7 * w(pl.ast) + Math.max(0, top - 91) * .5 + (d.st?.f || 0) / 50;
-    const v = sc >= 42 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { n: d.me.n, no: d.me.no, y: log.length, t, mvp, fm, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
+    const v = sc >= 42 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { z: d.z, n: d.me.n, no: d.me.no, at: d.me.at, kind: d.me.kind, ht: d.me.ht, k: d.best?.k || d.me.k, gen: d.me.dad?.gen || 1, y: log.length, t, mvp, fm, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
   }
-  window.Career = { STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
+  /* His son: he starts with some of what his father was good at (up = points on each skill), and the better the father, the better the odds of a high ceiling (lift). gen = 2 for the son, 3 for the grandson */
+  const SUFFIX = { 2: ' Jr.', 3: ' III', 4: ' IV', 5: ' V', 6: ' VI' };
+  function heir(l) { // l = the father, from legacy(), with his skills k
+    const by = l.k.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]), plus = l.v > 2 ? 1 : 0, up = l.k.map((_, i) => plus + (by[0] === i ? 6 : by[1] === i ? 4 : 1)), gen = (l.gen || 1) + 1, base = l.n.replace(/ (Jr\.|III|IV|V|VI)$/, ''), n = base + (SUFFIX[gen] || '');
+    return { n: n.length > 18 ? base : n, no: l.no, at: l.at, kind: l.kind, ht: l.ht, dad: { n: l.n, v: l.v, up, lift: [.04, .08, .13, .2, .28][l.v], gen } };
+  }
+  window.Career = { heir, STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
 })();
