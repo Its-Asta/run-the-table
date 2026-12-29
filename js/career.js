@@ -1,0 +1,109 @@
+/* The life of your own player in dynasty mode: the choices he gets, what they do, and how he'll be remembered. The rules of the mode itself are in js/engine.js. */
+(function () {
+  const pick = l => l[Math.floor(Math.random() * l.length)], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), last = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
+
+  /* ---------- the story ----------
+     A choice every summer, and often one at the trade deadline and one before the playoffs. at = when it can come up, if = whether it makes sense now.
+     Every option has a label l and an outcome w, or two of them: w if it works (p = how likely) and x if it doesn't. An outcome is [what happens, effects]:
+     f fame (0 to 100), b the locker room (0 to 100), t points on the team's rating until the season is over, h points on his own rating until then, g better training this summer, o the owner's patience.
+     c = { n: his name, a: age, o: rating, y: season, r: how far the team went, w: wins, title, mvp, mate: the best teammate, kid: the youngest one, co: the coach, riv: the rival, f: fame, b: locker room, dad } */
+  const STORY = [
+    // summer
+    { k: 'shoe', at: 'sum', if: c => c.f > 14, q: c => `Two shoe companies want you. The big one offers more money. The small one says you can design your own.`, o: [
+      { l: 'Take the big brand', w: ['Your face is on a billboard in every city. Kids know your shoes before they know your name.', { f: 10 }] },
+      { l: 'Design your own shoe', p: .55, w: ['It sells out in one morning. People queue overnight for the next one.', { f: 18 }], x: ['The sole comes off in a summer game. On camera. Twice.', { f: -5 }] },
+      { l: 'No shoes, just the gym', w: ['No photo shoots and no meetings. Just you and a rack of balls at 6 in the morning.', { g: 2 }] }] },
+    { k: 'camp', at: 'sum', q: () => 'A retired champion runs private workouts every summer, and he just called you. It\'s the same week as the team\'s trip.', o: [
+      { l: 'Work out with the champion', w: ['He makes you shoot until you can\'t lift your arms. Then he makes you do it again.', { g: 3, b: -5 }] },
+      { l: 'Go on the team trip', w: ['Three days on a boat. By the end, everybody knows everybody\'s worst story.', { b: 12 }] }] },
+    { k: 'rap', at: 'sum', if: c => c.f > 20, q: () => 'A producer heard you rapping in a warm-up video. He wants to put out a song.', o: [
+      { l: 'Drop the single', p: .4, w: ['It\'s actually good. The arena plays it before every home game.', { f: 16, b: 3 }], x: ['The team plays it on the bus every morning. To laugh at you.', { f: 5, b: 2 }] },
+      { l: 'Stick to basketball', w: ['Probably for the best. Your coach looks relieved.', { b: 3 }] }] },
+    { k: 'court', at: 'sum', q: () => 'The court you grew up on is falling apart. No nets, one rim, and a hole in the middle.', o: [
+      { l: 'Pay to rebuild it', w: ['New floor, new rims, lights that work. They painted your number at half court.', { f: 10, b: 4 }] },
+      { l: 'Go back and play there all summer', w: ['Every teenager in the area wanted to beat you. One of them nearly did.', { f: 5, g: 1.5 }] }] },
+    { k: 'country', at: 'sum', if: c => c.a < 36 && c.o > 84, q: () => 'Your country wants you for the summer tournament. That\'s six weeks without a break.', o: [
+      { l: 'Play for your country', p: .6, w: ['You bring the gold home. There\'s a crowd waiting at the airport at 4 in the morning.', { f: 16, t: -.3 }], x: ['You lose the final by a point and come back tired.', { f: 6, t: -.6 }] },
+      { l: 'Rest and train', w: ['The newspapers aren\'t happy, but your legs are.', { f: -5, g: 2 }] }] },
+    { k: 'ball', at: 'sum', if: c => c.a > 21, q: c => `${c.co} wants to run more plays through ${c.mate} next season.`, o: [
+      { l: 'Good for the team', w: [c => `${c.mate} finds you every time they double him. The locker room noticed what you did.`, { b: 12, t: .4, f: -3 }] },
+      { l: 'It\'s my team', p: .5, w: ['The coach thinks about it for a week. Then he hands you the playbook.', { f: 8, t: .5 }], x: ['Somebody told the press. Now it\'s a story, and not a good one.', { b: -12, f: 2 }] }] },
+    { k: 'film', at: 'sum', if: c => c.f > 30, q: () => 'A film crew wants to follow you for a whole season. Everywhere. Even the team bus.', o: [
+      { l: 'Let them in', w: ['Millions watch it. Your teammates are tired of the microphones.', { f: 14, b: -7 }] },
+      { l: 'Not this year', w: ['What happens on the bus stays on the bus.', { b: 5 }] }] },
+    { k: 'game', at: 'sum', if: c => c.o < 90, q: c => `The new video game is out. They rated you ${Math.max(61, Math.round(c.o) - 9)}.`, o: [
+      { l: 'Complain online', w: ['Your post gets more likes than the game does. They raise you by one point.', { f: 8 }] },
+      { l: 'Print it and hang it in the gym', w: ['You look at that number before every workout.', { g: 2.5 }] }] },
+    { k: 'lostfinal', at: 'sum', if: c => c.r === 3, one: 1, q: () => 'You keep seeing the last play of the final. You haven\'t slept well since.', o: [
+      { l: 'Watch the whole game again', w: ['It hurts for two hours. Then you see it: you were a step late, every time. Not next year.', { g: 3 }] },
+      { l: 'Take the team away for a week', w: ['Nobody mentions the final. By Friday everybody\'s laughing again.', { b: 13 }] }] },
+    { k: 'parade', at: 'sum', if: c => c.title, one: 1, q: c => `A million people came to the parade, and somebody hands you the microphone.`, o: [
+      { l: 'Promise them another one', p: .6, w: ['The whole street sings your name.', { f: 14, b: 3 }], x: ['Now everybody expects it. Including the owner.', { f: 10, t: -.3 }] },
+      { l: 'Give it to your teammates', w: [c => `${c.mate} cries. ${c.kid} dances. It goes on for an hour.`, { b: 14, f: 3 }] }] },
+    { k: 'boo', at: 'sum', if: c => c.r === 0 && c.y > 1, one: 1, q: () => 'No playoffs, and the fans booed you off the court in the last home game.', o: [
+      { l: 'Write them a letter', w: ['Two sentences: "You deserved better. You\'ll get it." They print it on a shirt.', { f: 7, g: 1 }] },
+      { l: 'Tell them to try it themselves', p: .35, w: ['Somehow they love it. The next home game sells out.', { f: 12 }], x: ['They don\'t love it.', { f: -10, o: -1 }] }] },
+    { k: 'knees', at: 'sum', if: c => c.a > 32, q: () => 'Your knees tell you when it\'s about to rain. A doctor has a plan: no sugar, no late nights, ice baths every day.', o: [
+      { l: 'Do everything he says', w: ['You feel 25 again. A hungry, bored 25.', { g: 4, b: -3 }] },
+      { l: 'I\'ve earned my cake', w: ['The young ones come to your house every Sunday now. You\'ve become the best cook in the league.', { b: 12 }] }] },
+    { k: 'mentor', at: 'sum', if: c => c.a > 29, q: c => `${c.kid} asks if he can train with you this summer. He asks a lot of questions.`, o: [
+      { l: 'Teach him everything', w: [c => `He copies your footwork, your diet and your haircut. ${c.kid} is better for it, and so is the team.`, { b: 9, t: .7 }] },
+      { l: 'Work alone', w: ['You get more done. The gym is very quiet.', { g: 3, b: -5 }] }] },
+    { k: 'dadnum', at: 'sum', if: c => c.dad, one: 1, q: c => `Your father's jersey hangs in the rafters. People ask about ${c.dad} more than they ask about you.`, o: [
+      { l: 'Ask him to train you', w: ['He\'s slower now, but he still knows exactly where you\'re going before you do.', { g: 4 }] },
+      { l: 'Make your own name', p: .6, w: ['You change your number in the warm-ups. The crowd gets it.', { f: 12, b: 4 }], x: ['Everybody writes that you don\'t get along. Your mother calls.', { f: 6, b: -5 }] }] },
+    // at the trade deadline
+    { k: 'rumour', at: 'mid', q: c => `Your name is in the trade rumours. Your phone hasn't stopped all morning.`, o: [
+      { l: 'Post "I\'m not going anywhere"', w: ['The fans make a banner out of it.', { f: 5, b: 6 }] },
+      { l: 'Ask the owner to his face', p: .6, w: ['He laughs. "Trade you? They\'d burn the arena down."', { b: 5, t: .5 }], x: ['He doesn\'t like the question.', { o: -1 }] },
+      { l: 'Say nothing', p: .5, w: ['By Friday they\'re talking about somebody else.', {}], x: ['It follows you around for weeks.', { b: -7, t: -.3 }] }] },
+    { k: 'bench', at: 'mid', if: c => c.a < 34, q: c => `${c.co} sat you down for the whole fourth quarter last night. You lost.`, o: [
+      { l: 'Talk to him alone', w: ['He explains, you explain. You start every fourth quarter from then on.', { b: 7, t: .3 }] },
+      { l: 'Talk to the reporters', w: ['It\'s on every front page. The coach reads it at breakfast.', { f: 9, b: -13 }] },
+      { l: 'Answer on the court', p: .55, w: ['You score 41 the next night and look at the bench after every basket.', { f: 10, t: .5 }], x: ['You try too hard, miss eleven in a row, and sit down again.', { b: -5, t: -.4 }] }] },
+    { k: 'slump', at: 'mid', q: c => `${c.mate} has missed his last 19 threes. He's stopped looking at the basket.`, o: [
+      { l: 'Stay late and rebound for him', w: ['At midnight he hits twelve in a row. Neither of you tells anybody.', { b: 11, t: .3 }] },
+      { l: 'Tell him to wake up', p: .5, w: ['He\'s furious, and he takes it out on everybody else in the league.', { t: .9 }], x: ['He\'s furious. With you.', { b: -10, t: -.4 }] }] },
+    { k: 'ankle', at: 'mid', q: () => 'You rolled your ankle in practice. The doctor wants two weeks. The next opponent is on national TV.', o: [
+      { l: 'Take the two weeks', w: ['You watch in a suit. The ankle heals.', { t: -.3 }] },
+      { l: 'Tape it and play', p: .5, w: ['30 points on one leg. They\'ll talk about that one.', { f: 13 }], x: ['It never gets better this season.', { h: -4, f: 4 }] }] },
+    { k: 'allstar', at: 'mid', if: c => c.o > 87, q: () => 'You\'re an All-Star. Three days, a hundred parties and one game.', o: [
+      { l: 'Go for the MVP of the game', p: .6, w: ['You throw one off the board to yourself and win it. The replay runs for a week.', { f: 14 }], x: ['You airball a dunk. Yes, a dunk.', { f: 5 }] },
+      { l: 'Rest your legs', w: ['You sleep for eleven hours. Twice.', { t: .5, f: -2 }] }] },
+    { k: 'kidcar', at: 'mid', if: c => c.a > 23, q: c => `${c.kid} keeps parking in your spot.`, o: [
+      { l: 'Fill his car with popcorn', p: .75, w: ['He finds popcorn in it until June. So does everybody he gives a lift to.', { b: 9, f: 6 }], x: ['It was the coach\'s car.', { b: 5, o: -1 }] },
+      { l: 'Give him the spot', w: ['He never forgets it. He\'d run through a wall for you now.', { b: 7 }] }] },
+    { k: 'night', at: 'mid', if: c => c.a < 31, q: () => 'Your friends from home are in town for one night. There\'s a game tomorrow.', o: [
+      { l: 'One dinner, one hour', p: .5, w: ['Home by ten. You play like you slept for a week.', { t: .3 }], x: ['It was not one hour.', { t: -.4, f: 4 }] },
+      { l: 'Next time', w: ['They get it. They leave you a voice message at 3 in the morning. It\'s mostly singing.', { b: 2 }] }] },
+    { k: 'better', at: 'mid', if: c => c.riv, q: c => `A reporter asks who's better: you or ${c.riv}.`, o: [
+      { l: '"Me. Next question."', w: [c => `${c.riv} answers the same way an hour later.`, { f: 11 }] },
+      { l: '"Ask me in June."', w: ['It ends up on T-shirts. Your teammates all buy one.', { f: 6, b: 6 }] },
+      { l: '"Him, for now."', w: ['Nobody expected that. You go straight back to the gym.', { t: .5 }] }] },
+    // before the playoffs
+    { k: 'shoulder', at: 'po', q: () => 'Your shoulder pops out in the warm-up. Game 1 is in an hour.', o: [
+      { l: 'Put it back and play', p: .55, w: ['You can\'t lift your left arm, and it doesn\'t matter. The crowd stands for you in the fourth quarter.', { f: 14, t: .8, b: 6 }], x: ['It goes again in the second quarter. You play on anyway, at half speed.', { h: -5, f: 6 }] },
+      { l: 'Play fewer minutes', w: ['Ice, tape and short shifts. You get through it.', { h: -1.5 }] }] },
+    { k: 'soft', at: 'po', q: () => 'The best player on the other team said on TV that you\'re soft.', o: [
+      { l: 'Go right at him', p: .55, w: ['First play of the game, you dunk on him. The rest is easy.', { f: 10, t: .9 }], x: ['Two quick fouls. He smiles at you all night.', { t: -.6 }] },
+      { l: 'Laugh about it', w: ['The team relaxes. So do you.', { b: 5, t: .2 }] }] },
+    { k: 'speech', at: 'po', q: () => 'It\'s quiet in the locker room before Game 1. Everybody\'s looking at you.', o: [
+      { l: 'Say something', p: .6, w: ['You don\'t remember what you said. They ran out so fast that somebody broke the door.', { t: 1, b: 5 }], x: ['You mix up two metaphors and somebody giggles.', { t: -.2, b: 3 }] },
+      { l: 'Play the old videos', w: ['Everybody\'s first game as a kid, one after the other. Nobody says a word.', { t: .4, b: 7 }] }] },
+    { k: 'mum', at: 'po', q: () => 'Your mother flew in for the playoffs. She hates flying. She also wants to have dinner the night before Game 1.', o: [
+      { l: 'Have dinner with her', w: ['She tells you to pass more. She\'s right.', { t: .6 }] },
+      { l: 'Watch film with the coaches', w: ['You know every play they run. She leaves you a plate in the fridge.', { t: .5, b: 3 }] }] },
+    { k: 'lastshot', at: 'po', if: c => c.a > 20, q: c => `${c.co} draws up the last play for a close game. It's for ${c.mate}, not for you.`, o: [
+      { l: 'Set the screen for him', w: ['It\'s a good play. Everybody sees who made it work.', { b: 10, t: .3 }] },
+      { l: '"Give me the ball"', p: .5, w: ['He rubs out the name and writes yours.', { f: 8, t: .7 }], x: ['The marker stays where it is. So does the silence.', { b: -8 }] }] }
+  ];
+  const txt = (x, c) => typeof x === 'function' ? x(c) : x, find = k => STORY.find(e => e.k === k);
+  const names = (e, k) => [e.q, ...e.o.flatMap(o => [o.w[0], o.x?.[0]])].some(f => String(f).includes('c.' + k));   // does it talk about this man?
+  function next(at, c, seen) { // the next choice: something that fits now, and that hasn't come up for as long as possible
+    const l = STORY.filter(e => e.at === at && (!e.if || e.if(c)) && ['mate', 'kid'].every(k => c[k] || !names(e, k)) && !(seen[e.k] && c.y - seen[e.k] < (e.one ? 6 : 5))); if (!l.length) return null; const now = l.filter(e => e.one); return (now.length && Math.random() < .75 ? pick(now) : pick(l)).k;
+  }
+  function decide(k, i, c) { // what comes out of option i: { ok, t: what happens, e: effects }
+    const o = find(k).o[i]; if (!o) return null; const ok = o.p == null || Math.random() < o.p, [t, e] = ok ? o.w : o.x; return { ok, t: txt(t, c), e };
+  }
+  window.Career = { STORY, last, txt, find, next, decide, clamp, pick };
+})();
