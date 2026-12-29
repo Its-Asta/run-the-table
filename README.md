@@ -324,6 +324,8 @@ On the dynasty screen you can create a player: name, number, position, type and 
 
 **The all-time lists.** After every season his career totals are put next to the real NBA leaders in points, rebounds and assists, and his MVPs next to everybody with two or more. The numbers are in `data/greats.js` and are from 24 December 2026. When he retires, `legacy()` in `js/career.js` adds up his titles, MVPs, places on the lists, best rating and fame, and decides how he's remembered: from a good career, to a retired number, to the Hall of Fame. There's a picture of it to share.
 
+**Beat my player.** From his last screen, or from the dynasty screen later, you can send a retired player to a friend as a link. The link holds him and his best team. The friend drafts a team and plays them in a best of three, without an account. How strong his team is depends on his best rating and his titles, so it's a fair fight. The code is `packStar()`, `unpackStar()` and `StarRoom` in `js/engine.js`, and everything in the link is checked before it's used.
+
 **His son.** A retired player can have a son, and he can have one too. The son starts with extra points in what his father was best at, and with slightly better odds of a high ceiling (`heir()` in `js/career.js`). The last twelve retired players stay on the dynasty screen.
 
 ## The gauntlet

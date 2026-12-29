@@ -459,7 +459,7 @@
   /* Buckets: what a finished game is worth. Online games are paid by the database with the same numbers, solo ones are worth less and capped at 100 a day */
   const PAY = { on: { title: 100, po: 30, tip: 10, best: 25, win: 50, three: 25, solo3: 15, cup: 60, cup2: 20 }, solo: { title: 40, po: 10, tip: 3, best: 10, win: 15, three: 5, solo3: 3, cup: 20, cup2: 5, gt: 5, gt10: 50 } }, PAYCAP = { on: 600, solo: 100, daily: 20, three: 90 };   // three = the contest in a draft, solo3 = the contest as a game of its own
   function pay(s, id, kind) { // [[what for, how many]]
-    const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (s.gt && s.gt.n) return [[`${s.gt.n} ${s.gt.n === 1 ? 'win' : 'wins'} in the gauntlet`, s.gt.n * w.gt], ...(s.gt.n === GT.n ? [['Beating all ten', w.gt10]] : [])]; if (!row || R.rows.length < 2) return out; if (R.th || R.dk) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
+    const R = s.results, w = PAY[kind], row = R.rows.find(x => x.id === id), out = []; if (s.gt?.star) return out; if (s.gt && s.gt.n) return [[`${s.gt.n} ${s.gt.n === 1 ? 'win' : 'wins'} in the gauntlet`, s.gt.n * w.gt], ...(s.gt.n === GT.n ? [['Beating all ten', w.gt10]] : [])]; if (!row || R.rows.length < 2) return out; if (R.th || R.dk) return R.champ === id && row.p ? [['Winning the contest', w.solo3]] : out;
     if (!R.lg) return R.champ === id ? [['Winning the room', w.win]] : out; if (R.lg.cup) { if (row.r > 2) out.push(row.r === 4 ? ['Winning the tournament', w.cup] : ['Reaching the final', w.cup2]); } else { if (row.r === 4) out.push(['Winning the title', w.title]); if (row.r) out.push(['Making the playoffs', w.po]); }
     if (R.duo?.[0].ids.includes(id)) out.push(['Winning the 2 v 2', w.win]); const t = R.gp?.[id]; if (t?.n) out.push([`${t.n} right ${t.n === 1 ? 'prediction' : 'predictions'}`, t.n * w.tip]); if (R.gw?.includes(id)) out.push(['Best predictions', w.best]); if (R.lg.th?.w === id) out.push(['The three-point contest', w.three]); return out;
   }
@@ -949,7 +949,7 @@
   /* Your own player. He starts out as a 19-year-old rookie and gets better at five things. His stats come from those, and his rating from his stats, with the
      same formula as everybody else (tools/build_data.py). d.me = { n: name, at: position 0 to 4, kind, ht: inches, no: jersey number, k: his five skills, log: one line a season }.
      He's only in the player list on this phone, under the number ME, so he can't show up in any other game. */
-  const ME = 90001, RIV = 90002, SKILLS = ['Shooting', 'Inside', 'Passing', 'Rebounding', 'Defense'], KINDS = [
+  const ME = 90001, RIV = 90002, STAR = 90003, SKILLS = ['Shooting', 'Inside', 'Passing', 'Rebounding', 'Defense'], KINDS = [
     { n: 'Shooter', d: 'Threes all day', k: [70, 48, 48, 42, 46] }, { n: 'Slasher', d: 'Gets to the rim', k: [48, 72, 48, 47, 48] }, { n: 'Playmaker', d: 'Runs the offense', k: [54, 54, 75, 41, 47] },
     { n: 'Big man', d: 'Points and boards inside', k: [30, 70, 32, 70, 50] }, { n: 'Stopper', d: 'Locks people up', k: [52, 50, 46, 52, 75] }];
   const MENPOS = [3, 6, 12, 24, 24], MENHT = [[70, 79], [73, 80], [76, 82], [78, 84], [80, 88]], ability = c => { // skills to numbers
@@ -1159,6 +1159,33 @@
     async system(k, uid) { if (this.s.phase !== 'gate') return super.system(k, uid); if (SYSTEMS[k]) { this.p(this.me).sys = k; this.emit(); } }   // you can change systems between games
   }
 
+  /* "Beat my player": a retired star and his best team, packed into a link. Whoever opens it drafts a team of their own and plays them in a best of three. Nothing is sent to the database.
+     Everything in the link is checked, because anybody can write one. */
+  const NAME = /^[\p{L}\p{N} '.-]{2,18}$/u;
+  function packStar(l) { // l = one of your retired players
+    const b = l.best; if (!b) return null; const five = SLOTS.map(x => b.ro[x] === ME ? 0 : b.ro[x] || -1); if (five.filter(i => i > 0).length !== 4 || !five.includes(0)) return null;
+    const s = JSON.stringify([1, l.n, String(l.no), l.at, l.kind, l.ht, b.k, l.pot || 93, five, SLOTS.map(x => r1(b.dy[b.ro[x]] || 0)), b.sys, b.co, [l.t, l.mvp, l.y, l.v, Math.round(l.top)], [b.w, b.l, b.r === 4 ? 1 : 0]]);
+    return btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function unpackStar(code) { // null if anything about it is off
+    try {
+      if (String(code).length > 700) return null; const [v, n, no, at, kind, ht, k, pot, five, dy, sys, co, tot, rec] = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(code).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))), int = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
+      if (v !== 1 || !NAME.test(n) || !/^\d{1,2}$/.test(no) || !KINDS[kind] || !int(at, 0, 4) || !int(ht, ...MENHT[at]) || k.length !== 5 || !k.every(x => int(x, 20, 99)) || !int(pot, 93, 99) || five.length !== 5 || dy.length !== 5 || !dy.every(x => Number.isFinite(x) && Math.abs(x) < 40) || !SYSTEMS[sys] || COACH[co]?.mode !== 'nba' || tot.length !== 5 || !tot.every((x, i) => int(x, 0, [40, 40, 40, 4, 99][i])) || rec.length !== 3 || !int(rec[0], 0, 82) || rec[0] + rec[1] !== 82) return null;
+      const ro = {}, w = {}; if (five.filter(i => i === 0).length !== 1) return null; const man = { n, no, at, kind, ht, k, pot }; makeMan(man, STAR, 'ST', 'A legend', '#b8860b'); five.forEach((i, s) => { if (i && P[i]?.mode !== 'nba') throw 0; const id = i || STAR; ro[SLOTS[s]] = id; w[id] = dy[s]; }); if (!legal(ro) || new Set(Object.values(ro).map(i => P[i].person)).size !== 5) return null;
+      return { man, ro, dy: w, sys, co, t: tot[0], mvp: tot[1], y: tot[2], v: tot[3], top: tot[4], w: rec[0], l: rec[1], ring: rec[2] };
+    } catch { return null; }
+  }
+  class StarRoom extends GauntletRoom {
+    constructor(me, settings, star) { super(me, settings); this.s.settings.bo = 3; this.star = star; }
+    async start() { const c = this.star; makeMan(c.man, STAR, 'ST', 'A legend', '#b8860b'); this.s.gt = { l: [0], n: 0, loot: 0, got: [], star: { n: c.man.n, no: c.man.no, v: c.v } }; return LocalRoom.prototype.start.call(this); }
+    legend() { // his team. How hard it is depends on how good he was, not on how many years he had to build it
+      const c = this.star, t = { t: 'ST', e: '2020', gn: c.man.n + "'s team", rec: `${c.w}-${c.l}`, roster: c.ro, dy: c.dy, coach: c.co, sys: c.sys }; t.real = r1(98.5 + Math.max(0, c.top - 90) * .35 + Math.min(10, c.t) * .15 + (c.ring ? .5 : 0) - rateOf(t, 'nba')); return t;
+    }
+    endLeague(at) {
+      const s = this.s, lg = s.results.lg, ok = won(lg.po[6]) === 0; lg.fin = at; s.gt = { ...s.gt, n: +ok }; s.po = null; s.deadline = null; s.phase = 'done'; s.results = { ...s.results, rows: [{ id: this.me, w: +ok, l: +!ok, s: lg.s[0], seed: 1, r: ok ? 4 : 0 }], ties: [], champ: this.me, order: [this.me] };
+    }
+  }
+
   /* Daily challenge: same five spins for everyone, no timer, no respins */
   class DailyRoom extends LocalRoom {
     constructor(me, day, saved, submit, wk) { // wk = {week, n} for a draft of the weekly challenge
@@ -1211,5 +1238,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, yearsOf, ME, RIV, SKILLS, KINDS, MENHT, makeMe, scoutMe, GauntletRoom, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, yearsOf, ME, RIV, SKILLS, KINDS, MENHT, makeMe, scoutMe, GauntletRoom, StarRoom, STAR, packStar, unpackStar, GT, LEGENDS, legendAt, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
