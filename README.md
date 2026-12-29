@@ -280,7 +280,7 @@ Under **Contests** on the home screen: a room with friends, pass and play, or ag
 - Harder and cleaner dunks are worth more to the neutral judges. A dunk you already did, or that somebody else did, is worth less.
 - An early tap isn't a miss: he goes as soon as he gets to the patch, for fewer points.
 - A miss gives you one more try. Two misses are worth 30.
-- The first time, there's a practice dunk that stops at every step until you do it right. It doesn't count.
+- The first time, there's a practice dunk that stops at every step until you do it right. After that, **Practice** has every dunk at full speed and tells you what was early, late or slow. It never counts.
 - 1, 2 or 3 dunks each. The lowest score dunks first in the next round. Level at the top means a dunk-off.
 - The results screen makes a poster of your best dunk to share.
 
