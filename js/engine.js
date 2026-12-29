@@ -377,7 +377,7 @@
     const rd = staffOn(set), g = lg.pl.length; lg.po = lg.po.map((m, k) => {
       if (k < FIRST[r] || over(m)) return m; if (!m.x) return { ...m, g: wholeSeries(lg, m.a, m.b, set) };
       const n = m.g.length, col = set.mode === 'col', nt = i => hurt(lg, i, r, n) || (i in mv ? Math.floor(mv[i] / 1000) : 0), na = nt(m.a), nb = nt(m.b), five = i => stepIn(inLg(lg, i), i === m.a ? na : nb).roster, grd = (i, j) => !lg.gd ? 0 : i in mv ? Math.floor(mv[i] / 100) % 10 : i < g && !lg.pl[i].bot || set.luck === 'none' || Math.random() < .5 ? bestGuard(five(i), five(j), col) : 0, call = (i, j) => i in mv ? mv[i] % 100 : i < g && !lg.pl[i].bot ? staffMove(lg, i, j, set, r, n, true) : set.luck === 'none' || Math.random() < .5 ? staffMove(lg, i, j, set, r, n, false, ...(i === m.a ? [na, nb] : [nb, na])) : 0;
-      const ma = call(m.a, m.b), mb = call(m.b, m.a), ga = grd(m.a, m.b), gb = grd(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set, ga, gb, na, nb) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT;
+      const ma = call(m.a, m.b), mb = call(m.b, m.a), ga = grd(m.a, m.b), gb = grd(m.b, m.a), oa = rd ? draw(gameLean(lg, m.a, m.b, r, n)) : -1, ob = rd ? draw(gameLean(lg, m.b, m.a, r, n)) : -1, ta = c?.to[m.a] ? 1 : 0, tb = c?.to[m.b] ? 1 : 0, x = seriesOdds(lg, m.a, m.b, ma, mb, set, ga, gb, na, nb) + (rd ? gain(ma, oa) - gain(mb, ob) : 0) + (ta - tb) * TIMEOUT + (lg.bk?.find(b => b.k === k && b.n === n)?.v || 0) * (m.a ? -1 : 1);   // bk = a fast break your own player finished before that
       const p = set.luck === 'none' ? +(x >= 0) : beat(x * (set.luck === 'low' ? 1.5 : 1), 0), u = Math.random(), w = u < p, row = [ma, mb, oa, ob, ...(clutchOn(set) ? [(c?.live(m.a) || c?.live(m.b) ? 1 : 0) + 2 * ta + 4 * tb] : lg.gd ? [0] : []), ...(lg.gd ? [ga, gb] : []), ...(lg.nt ? [na, nb] : [])];
       if (c && Math.abs(u - p) < CLOSE * Math.min(p, 1 - p)) { const A = c.own(m.a), B = c.own(m.b), who = A && B ? (w ? m.b : m.a) : A ? m.a : B ? m.b : -1; if (who >= 0 && c.can(who)) { c.pend.push([who, k]); return { ...m, x: [...m.x, row] }; } }   // two people playing each other: whoever is behind gets the shot
       return { ...m, g: m.g + (w ? '1' : '0'), x: [...m.x, row] };
@@ -1054,7 +1054,7 @@
           else if (ph === 'moment') { for (const id of [me, ...bots]) await this.moment(id === me ? 0 : rand(2), id); }
           else if (ph === 'trade') { this.s.tr = { ...s.tr, ask: [] }; for (const id of [me, ...bots]) if (this.s.phase === 'trade') await this.trade('done', {}, id); }
           else if (ph === 'three') { const th = s.th; if (!th.ok[me]) th.bot = { ...th.bot, [me]: botThree(.36 + .22 * touch(P[th.man[me]], false), th.secs, th.racks) }; this.threeOver(); }
-          else if (ph === 'po') { if (s.po.st === 'live') await this.play('ok'); else if (s.po.st) await this.play('shot', null); else if (this.guesses(me)) await this.guess(null); else { if (this.owes(me)) await this.move(null, true); if (this.s.phase === 'po' && !this.s.po.st && !this.waits()) this.playNext(); } }
+          else if (ph === 'po') { if (s.po.st === 'live') await this.play('ok'); else if (s.po.st === 'brk') await this.play('dunk', null); else if (s.po.st) await this.play('shot', null); else if (this.guesses(me)) await this.guess(null); else { if (this.owes(me)) await this.move(null, true); if (this.s.phase === 'po' && !this.s.po.st && !this.waits()) this.playNext(); } }
         }
         const s = this.s, lg = s.results?.lg; if (lg) { const t = this.now() - 1; lg.fin = t; lg.rt = lg.rt.map(() => 0); if (lg.at2) lg.at2 = t; s.results = { ...s.results, simmed: 1 }; }
       } finally { this.hush = false; } this.emit();
@@ -1063,6 +1063,17 @@
       const me = this.me, p = () => this.p(me), sys = p().sys, val = i => this.now_(i) * 1 + .8 * +P[i].fit[sys] + Math.max(0, 26 - this.terms(i).a) * .3; if (!p().spin) await this.spin();
       for (let k = 0; k < 9; k++) { const c = comboOf('nba', p().spin.t, p().spin.e), l = this.open(me, c).sort((a, b) => val(b) - val(a)); if (!l.length) { await this.respin('free'); continue; } if (P[l[0]].ovr < 84 && (p().rt || p().re) && k < 2) { try { await this.respin(p().rt ? 'team' : 'era'); continue; } catch { } } return this.pick(l[0], place(p(), l[0], false).l, me, true); }
       this.auto(me);
+    }
+    /* The fast break: once a series at most, your own player steals the ball and you finish it with the dunk contest's controls. The harder the dunk and the cleaner it is, the more it's worth,
+       a layup is always good for a little, and a miss costs you. s.po.bk = { k: the series, n: the game }, lg.bk = all of them with what they were worth */
+    playNext() {
+      const s = this.s, lg = s.results.lg, k = lg.po.findIndex((m, j) => j >= FIRST[s.po.r] && !over(m) && (m.a === 0 || m.b === 0)), m = lg.po[k]; if (!this.hush && s.dyn.me && m && clutchOn(s.settings) && !s.po.brk && !s.po.ride[this.me] && !lg.bk?.some(b => b.k === k)) {
+        const n = m.g.length, q = hurt(lg, 0, s.po.r, n) || Math.floor((s.po.mv[this.me] || 0) / 1000); if (Object.values(stepIn(inLg(lg, 0), q).roster).includes(ME) && Math.random() < (big(m) ? .6 : .3)) { s.po = { ...s.po, st: 'brk', bk: { k, n } }; s.deadline = null; return; }
+      } super.playNext();
+    }
+    async play(act, v, uid = this.me) { // v = the dunk he did, or nothing for a layup
+      const s = this.s; if (s.po?.st !== 'brk') return super.play(act, v, uid); if (act !== 'dunk') return; const lg = s.results.lg, x = v ? v.m ? r1(100 * (.1 + .1 * DUNKS[v.k].d + .16 * DUNKS[v.k].d * (.5 * v.b + .25 * (1 - Math.abs(v.a)) + .25 * (1 - Math.abs(v.c))) + .04)) / 100 : -.12 : .08;
+      s.results = { ...s.results, lg: { ...lg, bk: [...(lg.bk || []), { ...s.po.bk, v: x, ...(v ? { d: v.k, m: v.m } : {}) }] } }; if (v?.m && s.dyn.st) s.dyn = { ...s.dyn, st: { ...s.dyn.st, f: Math.min(100, s.dyn.st.f + 1 + Math.round(4 * DUNKS[v.k].d)) } }; s.po = { ...s.po, st: undefined, bk: undefined, brk: 1 }; super.playNext(); this.emit();
     }
     /* the story: what's going on in his life. at = sum, mid (the trade deadline) or po (before the playoffs) */
     ctx() {
