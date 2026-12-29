@@ -308,6 +308,8 @@ On the Solo screen. One team for up to 10 seasons (or a whole career with your o
 
 In 60 simulated dynasties, somebody who used trades, moments and last shots well won about 3 titles in 10 seasons, and somebody who mostly clicked through won less than 1. All of it is in `DynastyRoom` in `js/engine.js`, with the main numbers in `DYN` and `GROW`.
 
+**Fast forward.** In the summer, **Sim it** fills the open spots and plays a whole season in one tap. The two arrows at the top do the same for the rest of a season you've already started. The assistants make the calls, without trades or gambles, so you win less often than when you play it yourself.
+
 ### Your own player
 
 On the dynasty screen you can create a player: name, number, position, type and height. He joins as your first pick, a 19-year-old rookie. Every summer you choose which of his five skills he trains, and deep playoff runs make him better too. He also has a hidden potential from 93 to 99: 93 or 94 one time in five, 98 or 99 one time in five, and 95 to 97 the rest. Scouts give a range that gets smaller as he grows, and he only gets there if his skills do. He's at his best from about 27 to 32. From 37 you can retire him any summer, and 40 is his last season. If the owner fires you, a new team signs you both: you keep him and your coaches, and start again with four open spots. His skills turn into points, rebounds and so on, and his rating comes from those with the same formula as everybody else's. The rules are above `DYN` in `js/engine.js`. He only exists on that phone.

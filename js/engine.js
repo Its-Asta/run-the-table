@@ -1021,7 +1021,30 @@
         const m = { ...(d.men[id] || { ...this.terms(id), t: 0, d: 0 }) }, old = this.now_(id); m.p ??= ceil(old, m.a, mix(d.z + '.p' + id)); const [, mean, sd] = GROW.find(g => m.a <= g[0]), v = r1(Math.max(62, Math.min(m.p, m.a < 29 ? old + (m.p - old) * CLOSER(m.a) + .9 * bell() : old + mean + sd * bell()))); was[id] = r1(v - old); m.d = r1(v - P[id].ovr); m.a++; m.t++; m.c--; men[id] = m; if (m.a > 38 || m.a > 34 && Math.random() < .22) out.push(+id);
       }
       if (d.me && !d.me.pot) d.me = { ...d.me, pot: rollPot(), sc: Math.random() };   // careers from before potential
-      d.men = men; d.dead = 0; s.sum = { ch: Object.fromEntries(Object.keys(men).map(i => [i, men[i].c > 0 ? 'k' : 0])), was, out, co: null, moved: 0, ...(sack ? { sack: 1 } : {}), ...(men[ME] ? { me: { f: KINDS[d.me.kind].k.indexOf(Math.max(...KINDS[d.me.kind].k)), o: P[ME].ovr, r: d.hist.at(-1)?.r || 0, l: SKILLS.map(bell) } } : {}) }; s.phase = 'summer'; s.deadline = null; if (men[ME]) this.workOut(); this.emit();
+      d.men = men; d.dead = 0; s.sum = { ch: Object.fromEntries(Object.keys(men).map(i => [i, men[i].c > 0 ? 'k' : 0])), was, out, co: null, moved: 0, ...(sack ? { sack: 1 } : {}), ...(men[ME] ? { me: { f: (l => { const m = l.indexOf(Math.max(...l)), k = d.me.k; return k[m] < 92 ? m : k.map((v, i) => [v > 95 ? -1 : l[i] - v / 3, i]).sort((a, b) => b[0] - a[0])[0][1]; })(KINDS[d.me.kind].k), o: P[ME].ovr, r: d.hist.at(-1)?.r || 0, l: SKILLS.map(bell) } } : {}) }; s.phase = 'summer'; s.deadline = null; if (men[ME]) this.workOut(); this.emit();
+    }
+    emit() { if (this.hush) this.s = { ...this.s, v: this.s.v + 1 }; else super.emit(); }
+    /* Fast forward: the rest of this season in one go. The assistants make every call, so it goes about as well as for somebody who clicks through it.
+       In the summer it first fills the open spots and starts the next season. */
+    async sim() {
+      if (this.hush || this.s.phase === 'done') return; const me = this.me, bots = this.s.players.filter(p => p.bot).map(p => p.id); this.hush = true;
+      try {
+        if (this.s.phase === 'summer') await this.nextSeason();
+        for (let k = 0; k < 600 && this.s.phase !== 'done'; k++) {
+          const s = this.s, ph = s.phase; if (['system', 'coach', 'staff'].includes(ph)) { for (const id of [me, ...bots]) if (this.s.phase === ph) await this.autoPlan(this.p(id)); }
+          else if (ph === 'draft') { const r = s.round; for (const id of [me, ...bots]) if (this.s.phase === 'draft' && this.s.round === r && have(this.p(id)) < r) id === me ? await this.scoutPick() : this.auto(id); }
+          else if (ph === 'moment') { for (const id of [me, ...bots]) await this.moment(id === me ? 0 : rand(2), id); }
+          else if (ph === 'trade') { this.s.tr = { ...s.tr, ask: [] }; for (const id of [me, ...bots]) if (this.s.phase === 'trade') await this.trade('done', {}, id); }
+          else if (ph === 'three') { const th = s.th; if (!th.ok[me]) th.bot = { ...th.bot, [me]: botThree(.36 + .22 * touch(P[th.man[me]], false), th.secs, th.racks) }; this.threeOver(); }
+          else if (ph === 'po') { if (s.po.st === 'live') await this.play('ok'); else if (s.po.st) await this.play('shot', null); else if (this.guesses(me)) await this.guess(null); else { if (this.owes(me)) await this.move(null, true); if (this.s.phase === 'po' && !this.s.po.st && !this.waits()) this.playNext(); } }
+        }
+        const s = this.s, lg = s.results?.lg; if (lg) { const t = this.now() - 1; lg.fin = t; lg.rt = lg.rt.map(() => 0); if (lg.at2) lg.at2 = t; s.results = { ...s.results, simmed: 1 }; }
+      } finally { this.hush = false; } this.emit();
+    }
+    async scoutPick() { // the assistants sign somebody: the best man they can afford who fits
+      const me = this.me, p = () => this.p(me), sys = p().sys, val = i => this.now_(i) * 1 + .8 * +P[i].fit[sys] + Math.max(0, 26 - this.terms(i).a) * .3; if (!p().spin) await this.spin();
+      for (let k = 0; k < 9; k++) { const c = comboOf('nba', p().spin.t, p().spin.e), l = this.open(me, c).sort((a, b) => val(b) - val(a)); if (!l.length) { await this.respin('free'); continue; } if (P[l[0]].ovr < 84 && (p().rt || p().re) && k < 2) { try { await this.respin(p().rt ? 'team' : 'era'); continue; } catch { } } return this.pick(l[0], place(p(), l[0], false).l, me, true); }
+      this.auto(me);
     }
     asks(id, n) { // what he wants a season to sign again for n years. Staying with you is worth something to him, old men pay for safety and young ones know they're getting better
       const m = this.s.dyn.men[id]; return Math.max(DYN.min, Math.round(market(this.now_(id)) * (1 - .05 * Math.min(3, m.t)) * (1 + (n - 1) * (m.a < 26 ? .04 : m.a > 30 ? -.06 : 0))));
