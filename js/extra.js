@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, nightOf, stepIn, guardOf, fitsSlot, place, benchOn, aucOn, going, AUC, rateOf, playSeason, openRound, reached, rank } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, solve, comboOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, nightOf, stepIn, guardOf, fitsSlot, place, benchOn, aucOn, going, AUC, rateOf, playSeason, openRound, reached, rank } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -111,7 +111,7 @@
   }
   function moveName(lg, o, v, t = teamAt(lg, o)) { return v === 1 ? `Doubling ${short(five(t).sort((a, b) => b.pts - a.pts || a.id - b.id)[0].name)}` : v === 2 ? 'Slowing it down' : v === 3 ? 'Pushing the pace' : v > 9 ? `Switching to ${SYSTEMS[v - 10].n}` : 'Playing it straight'; }   // o = the team it was used on
   /* ---------- run it back ----------
-     The same league again with one thing changed. ch = { old, neu } for another player, { sys } for another system, { co } for another coach. If somebody else ended up with the man you take, they get yours instead. There are no trades, and nobody
+     The same league again with one thing changed. ch = { old, neu } for another player, { sys } for another system, { co } for another coach, { best } for the best six he could have had. If somebody else ended up with the man you take, they get yours instead. There are no trades, and nobody
      makes calls in the playoffs, so it's only about the players. Nothing here is saved or counted. */
   const rbOn = (s, id) => s.phase === 'done' && !s.dyn && !aucOn(s.settings) && !s.daily && !s.beat && !s.results.th && !!s.players.find(p => p.id === id)?.picks?.some(k => !k.stolen);
   const rbHas = (t, person) => [...SLOTS.filter(x => P[t.roster[x]]?.person === person), ...(t.six && P[t.six].person === person ? ['six'] : [])][0];
@@ -120,7 +120,7 @@
   }
   const rbCoaches = (s, id) => { const p = s.players.find(p => p.id === id); return (p?.cs?.c || []).filter(c => c !== p.coach && !p.staff?.includes(c) && (s.settings.dupes || !s.players.some(q => q !== p && (q.coach === c || q.staff?.includes(c))))); };   // the others he could have hired
   function rbTeams(s, id, ch) { // every team as it was drafted, with the change made. Returns { all, i: mine, to: who got the other man } or null
-    const lg = s.results.lg, set = s.settings, all = (lg ? [...lg.pl, ...lg.ai] : s.players).map(before), i = all.findIndex(p => p.id === id); if (i < 0) return null; if (!ch) return { all, i, to: -1 }; const me = all[i], { old, neu } = ch;
+    const lg = s.results.lg, set = s.settings, all = (lg ? [...lg.pl, ...lg.ai] : s.players).map(before), i = all.findIndex(p => p.id === id); if (i < 0) return null; if (!ch) return { all, i, to: -1 }; const me = all[i], { old, neu } = ch; if (ch.best) return rbBest(s, id)?.T || null;
     if (ch.sys != null) { if (!SYSTEMS[ch.sys] || me.sys == null || ch.sys === me.sys) return null; all[i] = { ...me, sys: ch.sys }; return { all, i, to: -1 }; } if (ch.co) { if (!rbCoaches(s, id).includes(ch.co)) return null; all[i] = { ...me, coach: ch.co }; return { all, i, to: -1 }; }
     const at = [...SLOTS, 'six'].find(x => (x === 'six' ? me.six : me.roster[x]) === old); if (!at) return null; const rest = { ...me, roster: { ...me.roster } }; if (at === 'six') rest.six = null; else delete rest.roster[at];
     if (rbHas(rest, P[neu].person)) return null; const mine = rbPut(me, at, neu); if (!mine) return null; all[i] = mine;
@@ -129,6 +129,27 @@
   function rbMen(s, id, old) { // who else was there when he spun that team? Nobody who was banned, gone already, or can't be fitted in
     const p = s.players.find(p => p.id === id), k = p.picks.find(k => k.id === old), gone = new Set(s.bans || []); if (!s.settings.dupes) s.players.forEach(q => { if (q !== p) q.picks.forEach(z => { if (z.r <= k.r) gone.add(P[z.id].person); }); }); p.picks.forEach(z => { if (z.r < k.r) gone.add(P[z.id].person); });
     return P[old].combo.ids.filter(x => x !== old && !gone.has(P[x].person) && rbTeams(s, id, { old, neu: x })).sort((a, b) => P[b].pts - P[a].pts);
+  }
+  let bestOf = null;
+  function rbBest(s, id) { // the perfect draft: the best man of every team he picked from, as long as they all fit together. Same system, same coach. Returns { l: [{ r: round, old, neu }], hit: how many he got right, T }
+    const key = s.results.at + '.' + s.game + '.' + id; if (bestOf?.key === key) return bestOf.v; const B = rbTeams(s, id), p = s.players.find(p => p.id === id); if (!B || !rbOn(s, id) || s.dyn) return null; const me = B.all[B.i], set = s.settings, sg = set.tank ? -1 : 1, men = [...SLOTS.map(x => me.roster[x]), ...(me.six ? [me.six] : [])], rounds = p.picks.filter(k => !k.stolen && men.includes(k.id)).sort((a, b) => a.r - b.r), fixed = men.filter(i => !rounds.some(k => k.id === i)), no = new Set(), memo = new Map();
+    const worth = i => sg * (P[i].ovr + (me.sys == null ? 0 : .8 * P[i].fit[me.sys]));
+    const lay = ids => { // the best way to line these men up, or null if they can't play together
+      const all = [...ids, ...fixed], k = [...all].sort((a, b) => a - b).join(); if (memo.has(k)) return memo.get(k); let top = null; if (new Set(all.map(i => P[i].person)).size === all.length) {
+        const put = six => { const ro = solve({}, all.filter(i => i !== six), me.roster); if (!ro) return; const t = { ...me, roster: ro, ...(six ? { six } : {}) }, v = sg * rateOf(t, set.mode); if (!top || v > top.v + 1e-9) top = { v, t }; };
+        if (me.six) { const l = [...all].sort((a, b) => P[a].ovr - P[b].ovr); l.slice(0, 3).forEach(put); if (!top) l.slice(3).forEach(put); } else put(null); if (men.every(i => all.includes(i))) { const v = sg * rateOf(me, set.mode); if (!top || v >= top.v) top = { v, t: me }; } } memo.set(k, top); return top;
+    };
+    for (let z = 0; z < 8; z++) {
+      const opt = rounds.map(k => { const gone = new Set([...(s.bans || []), ...fixed.map(i => P[i].person)]); if (!set.dupes) s.players.forEach(q => { if (q !== p) q.picks.forEach(u => { if (u.r <= k.r) gone.add(P[u.id].person); }); }); const l = P[k.id].combo.ids.filter(i => i !== k.id && !no.has(i) && !gone.has(P[i].person)).sort((a, b) => worth(b) - worth(a)).slice(0, 9); return [k.id, ...l]; });
+      let top = null; for (const from of [rounds.map(k => k.id), opt.map(l => [...l].sort((a, b) => worth(b) - worth(a))[0])]) { // climb from two places: one man at a time, then two at a time
+        let ids = from, v = lay(ids)?.v ?? -1e9; const go = (n, l) => { const x = [...ids]; l.forEach(([k, i]) => x[k] = i); const w = lay(x); if (w && w.v > v + 1e-9) { v = w.v; ids = x; return true; } return false; };
+        for (let more = true; more;) { more = false; opt.forEach((l, k) => l.forEach(i => { if (i !== ids[k]) more = go(1, [[k, i]]) || more; })); if (!more) opt.forEach((l, a) => opt.forEach((m, b) => { if (b > a) l.forEach(i => m.forEach(j => { if (i !== ids[a] && j !== ids[b]) more = go(2, [[a, i], [b, j]]) || more; })); })); }
+        if (v > (top?.v ?? -1e9)) top = { v, ids };
+      }
+      if (!top) return null; const t = lay(top.ids).t, all = [...B.all]; all[B.i] = t; let spare = rounds.map(k => k.id).filter(i => !top.ids.some(h => P[h].person === P[i].person)).sort((a, b) => P[b].ovr - P[a].ovr), stuck = 0;   // whoever loses a man gets one of the ones he let go
+      if (!set.dupes) for (const i of top.ids) { const j = all.findIndex((q, h) => h !== B.i && rbHas(q, P[i].person)); if (j < 0) continue; const at = rbHas(all[j], P[i].person), y = spare.find(y => rbPut(all[j], at, y)); if (y == null) { stuck = i; break; } all[j] = rbPut(all[j], at, y); spare = spare.filter(a => a !== y); }
+      if (stuck) { no.add(stuck); continue; } const l = rounds.map((k, h) => ({ r: k.r, old: k.id, neu: top.ids[h] })), v = { l, hit: l.filter(a => a.old === a.neu).length, T: { all, i: B.i, to: -1 } }; bestOf = { key, v }; return v;
+    } return null;
   }
   function rbSim(s, T) { // one more season with these teams. Call the function it returns as often as you like
     const lg = s.results.lg, set = s.settings, sh = coachShift(set), rate = T.all.map(t => rateOf(t, set.mode)), n = lg ? lg.pl.length : 0;
@@ -140,5 +161,5 @@
     const f = rbSim(s, T); let w = 0, t = 0; for (let k = 0; k < n; k++) { const x = f(); w += x.w; t += x.r === 4 || x.top ? 1 : 0; } return { w: w / n, t: t / n };
   }
 
-  window.Extra = { rbOn, rbTeams, rbMen, rbCoaches, rbSim, rbOften, ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
+  window.Extra = { rbOn, rbTeams, rbMen, rbCoaches, rbBest, rbSim, rbOften, ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
 })();
