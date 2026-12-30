@@ -91,7 +91,7 @@
       const l = p.picks.filter(k => !k.bin).map(k => ({ k, q: P[k.id], w: Math.round(going(k.id)) })).sort((a, b) => b.w - b.k.v - a.w + a.k.v), a = l[0], z = l.at(-1), cash = AUC.cash - p.picks.reduce((t, k) => t + (k.v || 0), 0), bin = p.picks.filter(k => k.bin).map(k => P[k.id].name);
       if (a && a.w - a.k.v > 5) good.push({ v: 3, t: `${short(a.q.name)} for $${a.k.v}`, d: `Your best buy. A man like ${a.q.name} usually goes for about $${a.w}.` }); if (z && z.k.v - z.w > 6) bad.push({ v: 3, t: `$${z.k.v} for ${short(z.q.name)}`, d: `That was a lot. A man like ${z.q.name} usually goes for about $${z.w}.` });
       if (cash > 9) tips.push({ t: `You had $${cash} left`, d: 'Money is worth nothing after the auction. Bid a little higher next time.' }); if (bin.length) bad.push({ v: 2 + bin.length, t: 'The bargain bin', d: `The auction ended before your team was full, so you got ${bin.length > 1 ? bin.slice(0, -1).join(', ') + ' and ' + bin.at(-1) : bin[0]}.` });
-    } else if (live && !s.daily && !(s.dyn?.y > 1)) {
+    } else if (live && !s.daily && !((s.dyn || s.fd)?.y > 1)) {
       const others = new Map(); s.players.forEach(q => { if (q.id !== id && q.id !== 'rival') q.picks.forEach(k => others.set(P[k.id].person, Math.min(k.r, others.get(P[k.id].person) || 9))); }); let miss = null, hit = null;
       p.picks.forEach((k, n) => { if (k.stolen || k.auto) return; const q = P[k.id], slot = SLOTS.find(x => dp.roster[x] === k.id), rest = { ...dp.roster }; if (!slot) return; delete rest[slot]; const own = new Set([...Object.values(rest), ...(p.six ? [p.six] : [])].map(x => P[x].person)); let top = null;
         for (const x of q.combo.ids) { const a = P[x]; if (x === k.id || own.has(a.person) || (s.bans || []).includes(a.person) || !set.dupes && others.has(a.person) && others.get(a.person) <= k.r) continue; const ro = a.mask >> SLOTS.indexOf(slot) & 1 ? { ...rest, [slot]: x } : seat(rest, x); if (!ro) continue; const v = rate({ ...dp, roster: ro }).s * sg; if (!top || v > top.v) top = { v, a, ro }; }
@@ -114,12 +114,13 @@
      The same league again with one thing changed. ch = { old, neu } for another player, { sys } for another system, { co } for another coach, { best } for the best six he could have had,
      { keep } in dynasty mode for a man you let go last summer: he takes the place of whoever you signed instead. If somebody else ended up with the man you take, they get yours instead. There are no trades, and nobody
      makes calls in the playoffs, so it's only about the players. Nothing here is saved or counted. */
-  const rbOn = (s, id) => s.phase === 'done' && !aucOn(s.settings) && !s.daily && !s.beat && !s.results.th && !!(s.players.find(p => p.id === id)?.picks?.some(k => !k.stolen) || s.dyn && s.dyn.y > 1 && s.host === id);
+  const dynOf = (s, id) => s.dyn || (s.fd ? { z: s.fd.z, y: s.fd.y, men: s.fd.men, dead: s.fd.dead?.[id] || 0, gone: s.fd.gone?.[id] || [], four: s.fd.four?.[id] || [] } : null);   // his dynasty, alone or with friends
+  const rbOn = (s, id) => s.phase === 'done' && !aucOn(s.settings) && !s.daily && !s.beat && !s.results.th && !!(s.players.find(p => p.id === id)?.picks?.some(k => !k.stolen) || s.dyn && s.dyn.y > 1 && s.host === id || s.fd?.y > 1 && s.fd.gone?.[id]?.length);
   const rbHas = (t, person) => [...SLOTS.filter(x => P[t.roster[x]]?.person === person), ...(t.six && P[t.six].person === person ? ['six'] : [])][0];
   function rbPut(t, at, id) { // team t with this man in place of whoever is at that spot, or null if he can't play there
     if (at === 'six') return { ...t, six: id }; const rest = { ...t.roster }; delete rest[at]; const ro = fitsSlot(id, at) ? { ...rest, [at]: id } : seat(rest, id); return ro && { ...t, roster: ro };
   }
-  const rbCoaches = (s, id) => { const p = s.players.find(p => p.id === id); return ((s.dyn?.y > 1 ? s.dyn.four : p?.cs?.c) || []).filter(c => c !== p.coach && !p.staff?.includes(c) && (s.settings.dupes || !s.players.some(q => q !== p && q.id !== 'rival' && (q.coach === c || q.staff?.includes(c))))); };   // the others he could have hired
+  const rbCoaches = (s, id) => { const p = s.players.find(p => p.id === id); return ((dynOf(s, id)?.y > 1 ? dynOf(s, id).four : p?.cs?.c) || []).filter(c => c !== p.coach && !p.staff?.includes(c) && (s.settings.dupes || !s.players.some(q => q !== p && q.id !== 'rival' && (q.coach === c || q.staff?.includes(c))))); };   // the others he could have hired
   function rbTeams(s, id, ch) { // every team as it was drafted, with the change made. Returns { all, i: mine, to: who got the other man } or null
     const lg = s.results.lg, set = s.settings, all = (lg ? [...lg.pl, ...lg.ai] : s.players).map(before), i = all.findIndex(p => p.id === id); if (i < 0) return null; if (!ch) return { all, i, to: -1 }; const me = all[i], { old, neu } = ch; if (ch.best) return rbBest(s, id)?.T || null; if (ch.keep) return rbKeep(s, id, all, i, ch.keep);
     if (ch.sys != null) { if (!SYSTEMS[ch.sys] || me.sys == null || ch.sys === me.sys) return null; all[i] = { ...me, sys: ch.sys }; return { all, i, to: -1 }; } if (ch.co) { if (!rbCoaches(s, id).includes(ch.co)) return null; all[i] = { ...me, coach: ch.co }; return { all, i, to: -1 }; }
@@ -129,19 +130,19 @@
   }
   function rbMen(s, id, old) { // who else was there when he spun that team? Nobody who was banned, gone already, or can't be fitted in
     const p = s.players.find(p => p.id === id), k = p.picks.find(k => k.id === old), gone = new Set(s.bans || []); if (!s.settings.dupes) s.players.forEach(q => { if (q !== p) q.picks.forEach(z => { if (z.r <= k.r) gone.add(P[z.id].person); }); }); p.picks.forEach(z => { if (z.r < k.r) gone.add(P[z.id].person); });
-    if (s.dyn?.y > 1) s.players.forEach(q => { if (q !== p) q.picks.forEach(z => gone.add(P[z.id].person)); }); const left = s.dyn ? rbRoom(s, id) + (s.dyn.men[old] || termsOf(s.dyn, old)).m : 999;   // in a dynasty the rivals sign first, and he has to fit under the cap
-    return P[old].combo.ids.filter(x => x !== old && !gone.has(P[x].person) && (!s.dyn || termsOf(s.dyn, x).m <= left) && rbTeams(s, id, { old, neu: x })).sort((a, b) => P[b].pts - P[a].pts);
+    if (dynOf(s, id)?.y > 1) s.players.forEach(q => { if (q !== p) q.picks.forEach(z => gone.add(P[z.id].person)); }); const D = dynOf(s, id), left = D ? rbRoom(s, id) + (D.men[old] || termsOf(D, old)).m : 999;   // in a dynasty the rivals sign first, and he has to fit under the cap
+    return P[old].combo.ids.filter(x => x !== old && !gone.has(P[x].person) && (!D || termsOf(D, x).m <= left) && rbTeams(s, id, { old, neu: x })).sort((a, b) => P[b].pts - P[a].pts);
   }
   function rbKeep(s, id, all, i, man) { // out = who makes room for him: the newcomer he'd have been better than
-    const g = s.dyn?.gone?.find(x => x.id === man), me = all[i], p = s.players.find(p => p.id === id); if (!g || rbHas(me, P[man].person)) return null; const in_ = SLOTS.filter(x => me.roster[x] !== ME), new_ = in_.filter(x => p.picks.some(k => k.id === me.roster[x])); let top = null;
+    const g = dynOf(s, id)?.gone?.find(x => x.id === man), me = all[i], p = s.players.find(p => p.id === id); if (!g || rbHas(me, P[man].person)) return null; const in_ = SLOTS.filter(x => me.roster[x] !== ME), new_ = in_.filter(x => p.picks.some(k => k.id === me.roster[x])); let top = null;
     for (const x of new_.length ? new_ : in_) { const q = rbPut({ ...me, dy: { ...me.dy, [man]: g.d } }, x, man), v = q && rateOf(q, s.settings.mode); if (q && (!top || v > top.v)) top = { v, q, out: me.roster[x] }; } if (!top) return null; all[i] = top.q;
     const to = all.findIndex((t, j) => j !== i && rbHas(t, P[man].person)); if (to >= 0) { const t = rbPut(all[to], rbHas(all[to], P[man].person), top.out); if (!t) return null; all[to] = t; } return { all, i, to, out: top.out };
   }
-  const rbRoom = (s, id) => { const d = s.dyn, me = before(s.players.find(p => p.id === id)); return d.y < 2 ? 999 : DYN.cap - (d.dead || 0) - Object.values(me.roster).reduce((a, i) => a + (d.men[i] || termsOf(d, i)).m, 0); };   // what was left under the cap that year
-  const rbPaid = (s, id, man, out) => { const d = s.dyn, g = d.gone.find(x => x.id === man); return rbRoom(s, id) + (d.men[out] || termsOf(d, out)).m + (g.r ? Math.round(g.m / 2) : 0) >= g.m; };   // could he have paid the man he let go? Releasing him cost half his salary
+  const rbRoom = (s, id) => { const d = dynOf(s, id), me = before(s.players.find(p => p.id === id)); return d.y < 2 ? 999 : DYN.cap - (d.dead || 0) - Object.values(me.roster).reduce((a, i) => a + (d.men[i] || termsOf(d, i)).m, 0); };   // what was left under the cap that year
+  const rbPaid = (s, id, man, out) => { const d = dynOf(s, id), g = d.gone.find(x => x.id === man); return rbRoom(s, id) + (d.men[out] || termsOf(d, out)).m + (g.r ? Math.round(g.m / 2) : 0) >= g.m; };   // could he have paid the man he let go? Releasing him cost half his salary
   let bestOf = null;
   function rbBest(s, id) { // the perfect draft: the best man of every team he picked from, as long as they all fit together. Same system, same coach. Returns { l: [{ r: round, old, neu }], hit: how many he got right, T }
-    const key = s.results.at + '.' + s.game + '.' + id; if (bestOf?.key === key) return bestOf.v; const B = rbTeams(s, id), p = s.players.find(p => p.id === id); if (!B || !rbOn(s, id) || s.dyn) return null; const me = B.all[B.i], set = s.settings, sg = set.tank ? -1 : 1, men = [...SLOTS.map(x => me.roster[x]), ...(me.six ? [me.six] : [])], rounds = p.picks.filter(k => !k.stolen && men.includes(k.id)).sort((a, b) => a.r - b.r), fixed = men.filter(i => !rounds.some(k => k.id === i)), no = new Set(), memo = new Map();
+    const key = s.results.at + '.' + s.game + '.' + id; if (bestOf?.key === key) return bestOf.v; const B = rbTeams(s, id), p = s.players.find(p => p.id === id); if (!B || !rbOn(s, id) || s.dyn || s.fd) return null; const me = B.all[B.i], set = s.settings, sg = set.tank ? -1 : 1, men = [...SLOTS.map(x => me.roster[x]), ...(me.six ? [me.six] : [])], rounds = p.picks.filter(k => !k.stolen && men.includes(k.id)).sort((a, b) => a.r - b.r), fixed = men.filter(i => !rounds.some(k => k.id === i)), no = new Set(), memo = new Map();
     const worth = i => sg * (P[i].ovr + (me.sys == null ? 0 : .8 * P[i].fit[me.sys]));
     const lay = ids => { // the best way to line these men up, or null if they can't play together
       const all = [...ids, ...fixed], k = [...all].sort((a, b) => a - b).join(); if (memo.has(k)) return memo.get(k); let top = null; if (new Set(all.map(i => P[i].person)).size === all.length) {
@@ -170,5 +171,5 @@
     const f = rbSim(s, T); let w = 0, t = 0; for (let k = 0; k < n; k++) { const x = f(); w += x.w; t += x.r === 4 || x.top ? 1 : 0; } return { w: w / n, t: t / n };
   }
 
-  window.Extra = { rbPaid, rbOn, rbTeams, rbMen, rbCoaches, rbBest, rbSim, rbOften, ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
+  window.Extra = { dynOf, rbPaid, rbOn, rbTeams, rbMen, rbCoaches, rbBest, rbSim, rbOften, ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
 })();

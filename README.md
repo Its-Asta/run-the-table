@@ -300,7 +300,7 @@ Pick **Tournament** under Style. Everybody drafts, there's no season, and the pe
 
 ## Dynasty mode
 
-On the Solo screen. One team for up to 10 seasons (or a whole career with your own player), against three rival GMs who draft a new team every year and twelve real squads. It's for one person, it needs no database, it works offline, and it's saved on the device after every move (one dynasty at a time, plus a list of the best finished ones).
+On the Solo screen. One team for up to 10 seasons (or a whole career with your own player), against three rival GMs who draft a new team every year and twelve real squads. This one is for one person (there's also one [with friends](#dynasty-with-friends)), it needs no database, it works offline, and it's saved on the device after every move (one dynasty at a time, plus a list of the best finished ones).
 
 - **Ages.** Every man gets an age between 20 and 34 when he joins. Each summer his rating moves: up until 28, down after that, and faster past 32. Everybody has a hidden ceiling, up to 99. The younger he is, the more room he has, but most don't get far. Before you sign a man under 27, scouts give a range of six ratings, and it gets smaller the longer he's with you. A change of 5 points moves the team rating by 1. From 35 on, a man can retire.
 - **Contracts and the cap.** Salaries follow the rating. The players from the first draft are cheap (60% of their price), which is why the first few years are the easiest to pay for. When a contract is up, he asks for his price today, a little less for each year he's been with you. Long deals cost more for young men and less for men over 30. Everything has to fit under $165M. Releasing somebody costs half his salary for a year.
@@ -329,6 +329,20 @@ On the dynasty screen you can create a player: name, number, position, type and 
 **Beat my player.** From his last screen, or from the dynasty screen later, you can send a retired player to a friend as a link. The link holds him and his best team. The friend drafts a team and plays them in a best of three, without an account. How strong his team is depends on his best rating and his titles, so it's a fair fight. The code is `packStar()`, `unpackStar()` and `StarRoom` in `js/engine.js`, and everything in the link is checked before it's used.
 
 **His son.** A retired player can have a son, and he can have one too. The son starts with extra points in what his father was best at, and with slightly better odds of a high ceiling (`heir()` in `js/career.js`). The last twelve retired players stay on the dynasty screen.
+
+## Dynasty with friends
+
+Online, for 2 to 8 people. In a new room, pick **Dynasty** under Style and choose 3, 5 or 10 seasons. Everybody drafts five and keeps them, with the ages, contracts and salary cap of the solo dynasty.
+
+- **A season** works like any online game: trades with each other, playoffs, last shots. After it, the host opens the summer.
+- **The summer** has no clock. Everybody sorts out contracts, system, coach and assistants on their own phone and taps **I'm ready**. The host can decide for somebody who doesn't show up (`rtt.fd_auto`: the best team that fits under the cap). Then everybody with open spots spins at the same time to sign new players. Nobody can offer more than what leaves room to fill his other spots.
+- **Points.** After each season: 100 for the title, 45 for losing the final, 25 for the semifinals, 10 for the first round, and 1 for every 10 wins. The most points at the end wins the dynasty. Titles decide a tie.
+- **Taking a break.** Everybody can close the game at any time. The dynasty waits under **Play with friends** for 30 days after the last move. After that the room is deleted. Ordinary rooms are deleted after a day.
+- **Leaving for good.** His players become free again and the rest carry on. If the host leaves, somebody else becomes the host.
+
+There's no sixth man, injuries, bans, steals, auction or 2 v 2 in it, and your own created player stays in the solo dynasty. The owner, the All-Star weekend and the story are solo only too.
+
+The rules are the `rtt.fd_*` functions in `supabase/_schema.sql`. They use the same numbers as `DYN` and `GROW` in `js/engine.js`, so change both. The room keeps contracts, ages and points in `state.fd`, and `friendSide()` in `js/engine.js` turns one person's part of it into a solo dynasty, so the summer screen is the same for both. It needs the newest `setup.sql`. Without it, **Dynasty** doesn't show under Style.
 
 ## The gauntlet
 
