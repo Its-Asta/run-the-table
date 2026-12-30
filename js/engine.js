@@ -206,7 +206,7 @@
     return { a: a.id, b: b.id, sa: aw ? hi : lo, sb: aw ? lo : hi };
   }
 
-  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true, inj: true, auction: false, duo: false };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
+  const DEFAULTS = { mode: 'nba', stats: true, respins: 1, timer: 30, eras: [], dupes: false, ban: false, steal: false, tank: false, luck: 'real', coach: true, league: true, moves: true, staff: true, trade: true, clutch: true, guess: true, bo: 7, contest: true, moments: true, cup: false, bench: true, inj: true, auction: false, duo: false, dyn: 0 };   // cup = no season: everybody drafts, then it's a knockout between the people in the room
   const benchOn = x => !!(x.bench && !x.tank), roundsIn = x => benchOn(x) ? 6 : 5, have = p => count(p.roster) + (p.six ? 1 : 0);   // bench = a sixth round for a man who comes off the bench
   const injOn = x => !!(benchOn(x) && x.inj && x.league && x.moves !== false);   // a starter can miss a playoff game. Only with a sixth man, because somebody has to step in
   /* ---------- 2 v 2 ----------
@@ -244,6 +244,7 @@
     Quick: { bench: false, bo: 3, staff: false, trade: false, contest: false, moments: false, timer: 20 },
     Tournament: { cup: true, bo: 3 },
     Auction: { auction: true },
+    Dynasty: { dyn: 5, bench: false, inj: false, bo: 3 },
     'Ball Knowledge': { stats: false },
     'No Mercy': { stats: false, respins: 0, timer: 15 },
     Chaos: { ban: true, steal: true, respins: -1 },
@@ -1158,6 +1159,12 @@
       for (let k = his ? 2 : 1; k < 6; k++) { s.round = k; const mine = Object.values(q.roster), val = i => { const ro = seat(q.roster, i); return P[i].ovr + +P[i].fit[q.sys] * .8 + (k > 2 ? .4 * strengthOf([...mine, i], ro, q.sys) : 0) + (Math.random() + Math.random() - 1) * 4; }; let top = null; for (let z = 0; z < 1 + k % 2; z++) { const c = pickOne(this.choices(q.id, () => true)); if (!c) continue; for (const i of super.open(q.id, c)) { const v = val(i); if (!top || v > top[0]) top = [v, i]; } } q.roster = seat(q.roster, top[1]); q.picks = [...q.picks, { id: top[1], r: k }]; }
     }
   }
+  /* A dynasty with friends lives in the database (rtt.fd_*() in setup.sql). s.fd = { z, y, n: how many seasons, men: like d.men with u = whose he is, hist: [{id: [wins, how far]}], pts: {id: points}, dead, gone, four, over: who won it }.
+     This is one person's side of it in the same shape as a dynasty of your own, so it has the same rules and the same screens. ch = what he has decided so far this summer */
+  function friendSide(s, me, ch = {}) {
+    const f = s.fd, u = s.sum, men = Object.fromEntries(Object.entries(f.men).filter(([, m]) => m.u === me)), dyn = { z: f.z, y: f.y, men, dead: f.dead?.[me] || 0, gone: f.gone?.[me] || [], four: f.four?.[me] || [] }, r = Object.create(DynastyRoom.prototype); r.me = me;
+    r.s = { ...s, dyn, ...(u ? { sum: { ch: Object.fromEntries(Object.keys(men).map(i => [i, (men[i].c > 0 ? ['k', 'r'] : [0, 1, 2, 3, 4]).includes(ch[i]) ? ch[i] : men[i].c > 0 ? 'k' : 0])), was: u.was, out: u.out.filter(i => men[i]), co: u.co?.[me] || null, as: u.as?.[me] || null, moved: u.mv?.[me] || 0 } } : {}) }; return r;
+  }
   const strengthOf = (ids, ro, sys) => notesFor(ids, 'nba', sys).reduce((a, n) => a + n[0], 0) + asks(ro, sys, 'nba').reduce((a, k) => a + 2.5 * Math.min(1, k.have / k.need), 0);
 
   /* ---------- the gauntlet ----------
@@ -1284,5 +1291,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, solve, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, DYN, yearsOf, termsOf, ME, RIV, SKILLS, KINDS, MENHT, makeMe, scoutMe, GauntletRoom, StarRoom, STAR, packStar, unpackStar, GT, LEGENDS, DREAM, DT, legendNo, legendAt, STARS, bounce, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, solve, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, friendSide, DYN, yearsOf, termsOf, ME, RIV, SKILLS, KINDS, MENHT, makeMe, scoutMe, GauntletRoom, StarRoom, STAR, packStar, unpackStar, GT, LEGENDS, DREAM, DT, legendNo, legendAt, STARS, bounce, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, TIMEOUT, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
