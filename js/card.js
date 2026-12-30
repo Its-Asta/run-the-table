@@ -36,6 +36,16 @@ window.makeCareer = async function ({ name, no, color, title, years, rows, tot, 
   x.textAlign = 'center'; x.fillStyle = '#ffc93f'; x.font = '700 27px Barlow'; x.fillText('Run The Table  |  ' + foot, W / 2, 1316); return new Promise(r => c.toBlob(r, 'image/png'));
 };
 
+/* Run it back on a picture: what happened, and what would have. was, now = { n: a label, big: the record, line: how it ended }, low = the averages */
+window.makeWhatIf = async function ({ change, was, now, low, color, foot }) {
+  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), WH = '#f5f7ff', MID = '#cdd6f5'; await Promise.all(['60px Sofia', '700 30px Barlow', '60px LED'].map(f => document.fonts.load(f, change + was.n + now.n + 'aA0').catch(() => { }))); paintCourt(x, color || '#1f55d6', 430);
+  const fit = (s, max, size, font) => { do { x.font = font.replace('#', size); size -= 2; } while (x.measureText(s).width > max && size > 14); }; x.textAlign = 'center'; x.shadowColor = '#050a24'; x.shadowOffsetY = 8; x.fillStyle = WH; x.font = '190px Sofia'; x.fillText('What if?', W / 2, 206); x.shadowOffsetY = 0;
+  const l = [''], put = z => { l.length = 0; l.push(''); x.font = `700 ${z}px Barlow`; for (const w of change.split(' ')) { const n = l.at(-1) ? l.at(-1) + ' ' + w : w; if (x.measureText(n).width > 860 && l.at(-1)) l.push(w); else l[l.length - 1] = n; } }; let z = 46; put(z); while (l.length > 2 && z > 28) put(z -= 2); x.fillStyle = '#070b1fd9'; x.beginPath(); x.roundRect(70, 248, 940, l.length * z * 1.25 + 44, 18); x.fill(); x.fillStyle = WH; l.forEach((q, i) => x.fillText(q, W / 2, 248 + 26 + z * (.86 + 1.25 * i)));
+  const box = (y, h, q, hot) => { x.fillStyle = '#070b1f'; x.beginPath(); x.roundRect(90, y, 900, h, 22); x.fill(); if (hot) { x.strokeStyle = '#ffc247'; x.lineWidth = 7; x.stroke(); } x.fillStyle = hot ? '#ffc247' : MID; fit(q.n, 780, hot ? 62 : 48, '#px Sofia'); x.fillText(q.n, W / 2, y + (hot ? 76 : 62)); x.fillStyle = '#ff5a41'; x.shadowColor = '#ff5a41'; x.shadowBlur = hot ? 34 : 16; fit(q.big, 760, hot ? 170 : 104, /^[\d-]+$/.test(q.big) ? '#px LED' : '#px Sofia'); x.fillText(q.big, W / 2, y + (hot ? 262 : 180)); x.shadowBlur = 0; x.fillStyle = WH; fit(q.line, 800, hot ? 42 : 34, '700 #px Barlow'); x.fillText(q.line, W / 2, y + h - (hot ? 36 : 28)); };
+  box(412, 252, was); box(700, 350, now, true); x.fillStyle = '#070b1fd9'; x.beginPath(); x.roundRect(90, 1082, 900, 76, 16); x.fill(); x.fillStyle = MID; fit(low, 840, 34, '700 #px Barlow'); x.fillText(low, W / 2, 1131);
+  x.fillStyle = WH; x.font = '84px Sofia'; x.fillText('Run The Table', W / 2, 1258); x.fillStyle = '#ffc93f'; x.font = '700 28px Barlow'; x.fillText(foot, W / 2, 1310); return new Promise(r => c.toBlob(r, 'image/png'));
+};
+
 /* One moment on a picture. kind: shot (with the real flight of the ball), three, game or belt */
 window.makeHighlight = async function ({ kind, name, big, score, line, sub, color, arc, foot }) {
   const { P, teamInfo } = window.RTT, W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), INK = '#0c1330', WH = '#f5f7ff';
