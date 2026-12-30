@@ -292,7 +292,7 @@ Online, the others see a replay of the dunk you really did, and the database add
 
 ## Run it back
 
-On the results screen, change one of your picks and watch that season again: the same league, the same coaches, one different player. You can choose anybody who was there when you spun that team. If another team ended up with him, they get your man instead. You also see the average of 150 seasons for both teams, so you know whether it was the pick or the luck. There are no trades in it and nobody makes calls in the playoffs. Nothing is saved, and it doesn't touch anybody's record. It isn't there in the daily and weekly challenges, "Beat my team" links or dynasty mode. The code is at the end of `js/extra.js`.
+On the results screen, change one of your picks and watch that season again: the same league, the same coaches, one different player. You can choose anybody who was there when you spun that team. You see the same cards as in the draft, with the numbers always showing, even after a game with hidden stats. If another team ended up with him, they get your man instead. You also see the average of 150 seasons for both teams, so you know whether it was the pick or the luck. There are no trades in it and nobody makes calls in the playoffs. Nothing is saved, and it doesn't touch anybody's record. It isn't there in the daily and weekly challenges, "Beat my team" links or dynasty mode. The code is at the end of `js/extra.js`.
 
 ## Tournament
 
