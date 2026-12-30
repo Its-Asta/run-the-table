@@ -114,7 +114,7 @@
      The same league again with one thing changed. ch = { old, neu } for another player, { sys } for another system, { co } for another coach, { best } for the best six he could have had,
      { keep } in dynasty mode for a man you let go last summer: he takes the place of whoever you signed instead. If somebody else ended up with the man you take, they get yours instead. There are no trades, and nobody
      makes calls in the playoffs, so it's only about the players. Nothing here is saved or counted. */
-  const dynOf = (s, id) => s.dyn || (s.fd ? { z: s.fd.z, y: s.fd.y, men: s.fd.men, dead: s.fd.dead?.[id] || 0, gone: s.fd.gone?.[id] || [], four: s.fd.four?.[id] || [] } : null);   // his dynasty, alone or with friends
+  const dynOf = (s, id) => s.dyn || (s.fd ? { z: s.fd.z, y: s.fd.y, men: s.fd.men, dead: s.fd.dead?.[id] || 0, gone: s.fd.gone?.[id] || [], four: s.fd.four?.[id] || [], ...(s.fd.sc ? { sc: s.fd.sc[id] ?? 2 } : {}) } : null);   // his dynasty, alone or with friends
   const rbOn = (s, id) => s.phase === 'done' && !aucOn(s.settings) && !s.daily && !s.beat && !s.results.th && !!(s.players.find(p => p.id === id)?.picks?.some(k => !k.stolen) || s.dyn && s.dyn.y > 1 && s.host === id || s.fd?.y > 1 && s.fd.gone?.[id]?.length);
   const rbHas = (t, person) => [...SLOTS.filter(x => P[t.roster[x]]?.person === person), ...(t.six && P[t.six].person === person ? ['six'] : [])][0];
   function rbPut(t, at, id) { // team t with this man in place of whoever is at that spot, or null if he can't play there
@@ -138,7 +138,7 @@
     for (const x of new_.length ? new_ : in_) { const q = rbPut({ ...me, dy: { ...me.dy, [man]: g.d } }, x, man), v = q && rateOf(q, s.settings.mode); if (q && (!top || v > top.v)) top = { v, q, out: me.roster[x] }; } if (!top) return null; all[i] = top.q;
     const to = all.findIndex((t, j) => j !== i && rbHas(t, P[man].person)); if (to >= 0) { const t = rbPut(all[to], rbHas(all[to], P[man].person), top.out); if (!t) return null; all[to] = t; } return { all, i, to, out: top.out };
   }
-  const rbRoom = (s, id) => { const d = dynOf(s, id), me = before(s.players.find(p => p.id === id)); return d.y < 2 ? 999 : DYN.cap - (d.dead || 0) - Object.values(me.roster).reduce((a, i) => a + (d.men[i] || termsOf(d, i)).m, 0); };   // what was left under the cap that year
+  const rbRoom = (s, id) => { const d = dynOf(s, id), me = before(s.players.find(p => p.id === id)); return d.y < 2 ? 999 : DYN.cap - (d.dead || 0) - (window.RTT.SCOUTS[d.sc]?.m || 0) - Object.values(me.roster).reduce((a, i) => a + (d.men[i] || termsOf(d, i)).m, 0); };   // what was left under the cap that year
   const rbPaid = (s, id, man, out) => { const d = dynOf(s, id), g = d.gone.find(x => x.id === man); return rbRoom(s, id) + (d.men[out] || termsOf(d, out)).m + (g.r ? Math.round(g.m / 2) : 0) >= g.m; };   // could he have paid the man he let go? Releasing him cost half his salary
   let bestOf = null;
   function rbBest(s, id) { // the perfect draft: the best man of every team he picked from, as long as they all fit together. Same system, same coach. Returns { l: [{ r: round, old, neu }], hit: how many he got right, T }
