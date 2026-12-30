@@ -342,7 +342,7 @@ Online, for 2 to 8 people. In a new room, pick **Dynasty** under Style and choos
 
 There's no sixth man, injuries, bans, steals, auction or 2 v 2 in it, and your own created player stays in the solo dynasty. The owner, the All-Star weekend and the story are solo only too.
 
-The rules are the `rtt.fd_*` functions in `supabase/_schema.sql`. They use the same numbers as `DYN` and `GROW` in `js/engine.js`, so change both. The room keeps contracts, ages and points in `state.fd`, and `friendSide()` in `js/engine.js` turns one person's part of it into a solo dynasty, so the summer screen is the same for both. It needs the newest `setup.sql`. Without it, **Dynasty** doesn't show under Style.
+The rules are the `rtt.fd_*` functions in `supabase/setup.sql`. They use the same numbers as `DYN` and `GROW` in `js/engine.js`, so change both. The room keeps contracts, ages and points in `state.fd`, and `friendSide()` in `js/engine.js` turns one person's part of it into a solo dynasty, so the summer screen is the same for both. It needs the newest `setup.sql`. Without it, **Dynasty** doesn't show under Style.
 
 ## The gauntlet
 
