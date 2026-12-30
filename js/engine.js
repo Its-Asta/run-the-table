@@ -936,7 +936,7 @@
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : d.s.gt ? new GauntletRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
     if (d.s.dyn?.riv) makeRiv(d.s.dyn.riv); if (d.s.dyn?.me) { const y = d.s.dyn, q = d.s.sum?.me; makeMe(q ? { ...y.me, k: train(y.me.k, q.f, y.men[ME].a, q) } : y.me); }
-    r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three' && r.s.phase !== 'dunk') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
+    if (d.s.gt?.hero) makeHero(d.s.gt.hero); r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three' && r.s.phase !== 'dunk') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
   /* ---------- dynasty mode ----------
@@ -1171,10 +1171,15 @@
   function legendAt(k, i) { // legendary team number i on rung k, ready to play
     const L = legendNo(i), coach = L.c.coach || 0, t = { t: L.t, e: L.e, gn: L.gn, rec: L.rec, roster: L.roster, ...(L.six ? { six: L.six } : {}), coach }; t.sys = bestSys(t.roster, coach, 'nba', coach ? COACH[coach].prime : L.c.sys); t.real = r1(GT.rate[k] - rateOf(t, 'nba')); return t;
   }
+  const makeHero = h => makeMan(h, STAR, 'ST', 'Your legend', '#b8860b');
   class GauntletRoom extends LocalRoom {
-    constructor(me, settings) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, cup: true, bo: 1, coach: true, staff: true, bench: true, inj: false, moves: true, clutch: true, guess: false, trade: false, contest: false, moments: false, tank: false, dupes: false, ban: false, steal: false, auction: false, duo: false, luck: 'real', respins: 1, stats: true }, 0); }
+    constructor(me, settings, hero) { // hero = one of your retired players, who's already on the team: { n, no, at, kind, ht, k: his skills at his best, pot }
+      super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, cup: true, bo: 1, coach: true, staff: true, bench: true, inj: false, moves: true, clutch: true, guess: false, trade: false, contest: false, moments: false, tank: false, dupes: false, ban: false, steal: false, auction: false, duo: false, luck: 'real', respins: 1, stats: true }, 0); this.hero = hero; }
+    round(n) { // a hero is your first pick
+      const g = this.s.gt, p = this.p(this.me); if (n === 1 && g.hero && !have(p)) { makeHero(g.hero); p.roster = { [SLOTS[g.hero.at]]: STAR }; p.picks = [{ id: STAR, r: 1 }]; this.log('pick', this.me, STAR); n = 2; } super.round(n);
+    }
     async start() { // nine of them, the famous ones more often, and never two versions of the same team
-      const big = new Set(window.RTT_BIG || []), boss = LEGENDS.find(t => t.gn === "'96 Bulls"), seen = new Set(), l = LEGENDS.filter(t => t !== boss).map(t => [Math.random() ** (big.has(t.gn) ? .42 : 1), t]).sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(t => !seen.has(t.t + t.e) && seen.add(t.t + t.e)).slice(0, GT.n - 1).sort((a, b) => a.w - b.w); this.s.gt = { l: [...l, boss].map(t => t.i), n: 0, loot: 0, got: [] }; return super.start();
+      const big = new Set(window.RTT_BIG || []), boss = LEGENDS.find(t => t.gn === "'96 Bulls"), seen = new Set(), l = LEGENDS.filter(t => t !== boss).map(t => [Math.random() ** (big.has(t.gn) ? .42 : 1), t]).sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(t => !seen.has(t.t + t.e) && seen.add(t.t + t.e)).slice(0, GT.n - 1).sort((a, b) => a.w - b.w); this.s.gt = { l: [...l, boss].map(t => t.i), n: 0, loot: 0, got: [], ...(this.hero ? { hero: this.hero } : {}) }; return super.start();
     }
     finish() { this.s.phase = 'gate'; this.s.deadline = null; }
     legend(k = this.s.gt.n) { return legendAt(k, this.s.gt.l[k]); }
@@ -1191,7 +1196,7 @@
     }
     six_() { const p = this.p(this.me); return [...Object.values(p.roster), ...(p.six ? [p.six] : [])]; }
     fits(y) { // what happens if you take man y, for everybody who could make room: [{x, v: rating change, ro, six}], best first. x = who leaves
-      const p = this.p(this.me), all = this.six_(), now = rateOf(p, 'nba'); return all.map(x => { const left = all.filter(i => i !== x); if (left.some(i => P[i].person === P[y].person)) return null; let top = null; for (const b of [y, ...left]) { const ro = solve({}, [...left, y].filter(i => i !== b), p.roster); if (!ro) continue; const v = rateOf({ ...p, roster: ro, six: b }, 'nba'); if (!top || v > top.v + 1e-9) top = { x, v, ro, six: b }; } return top && { ...top, v: r1(top.v - now) }; }).filter(Boolean).sort((a, b) => b.v - a.v);
+      const p = this.p(this.me), all = this.six_(), now = rateOf(p, 'nba'); return all.filter(x => x !== STAR).map(x => { const left = all.filter(i => i !== x); if (left.some(i => P[i].person === P[y].person)) return null; let top = null; for (const b of [y, ...left]) { const ro = solve({}, [...left, y].filter(i => i !== b), p.roster); if (!ro) continue; const v = rateOf({ ...p, roster: ro, six: b }, 'nba'); if (!top || v > top.v + 1e-9) top = { x, v, ro, six: b }; } return top && { ...top, v: r1(top.v - now) }; }).filter(Boolean).sort((a, b) => b.v - a.v);
     }
     async take(y, x) { // nothing = keep the team as it is
       const s = this.s, g = s.gt; if (s.phase !== 'gate' || !g.loot) return; const k = g.n - 1, L = legendNo(g.l[k]); if (y != null) { if (![...Object.values(L.roster), L.six].includes(y)) throw Error('He didn\'t play for them'); const o = this.fits(y).find(o => o.x === x); if (!o) throw Error('That leaves you without a full lineup'); Object.assign(this.p(this.me), { roster: o.ro, six: o.six }); }
