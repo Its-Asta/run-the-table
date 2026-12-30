@@ -122,7 +122,7 @@
   function legacy(d) { // everything that's left of him when it's over. d = the dynasty
     const log = d.me.log, t = d.hist.filter(h => h.r === 4).length, mvp = count(log, 'MVP'), fm = count(log, 'Finals MVP'), top = Math.max(...log.map(x => x.o)), at = k => { const c = chase(log, k); return c.place || 99; }, pl = { pts: at('pts'), reb: at('reb'), ast: at('ast') };
     const w = p => p === 1 ? 6 : p <= 5 ? 4.5 : p <= 10 ? 3.5 : p <= 25 ? 2.2 : p <= 50 ? 1.2 : 0, sc = mvp * 2.6 + fm * 1.4 + t * 1.3 + w(pl.pts) + .7 * w(pl.reb) + .7 * w(pl.ast) + Math.max(0, top - 91) * .5 + (d.st?.f || 0) / 50;
-    const v = sc >= 42 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { z: d.z, n: d.me.n, no: d.me.no, at: d.me.at, kind: d.me.kind, ht: d.me.ht, k: d.best?.k || d.me.k, gen: d.me.dad?.gen || 1, y: log.length, t, mvp, fm, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
+    const v = sc >= 42 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { z: d.z, n: d.me.n, no: d.me.no, at: d.me.at, kind: d.me.kind, ht: d.me.ht, k: d.best?.k || d.me.k, gen: d.me.dad?.gen || 1, y: log.length, t, mvp, fm, as: log.filter(x => x.as).length, dc: log.filter(x => x.dc).length, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
   }
   /* His son: he starts with some of what his father was good at (up = points on each skill), and the better the father, the better the odds of a high ceiling (lift). gen = 2 for the son, 3 for the grandson */
   const SUFFIX = { 2: ' Jr.', 3: ' III', 4: ' IV', 5: ' V', 6: ' VI' };

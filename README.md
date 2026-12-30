@@ -320,6 +320,8 @@ On the dynasty screen you can create a player: name, number, position, type and 
 
 **Fast breaks.** Once a series at most, he steals the ball and you finish it yourself, with the same controls as the dunk contest. You choose the dunk: a harder one lifts the team more that night, a miss costs you, and a layup is always worth a little. It counts for less than a timeout at the right moment.
 
+**All-Star weekend.** After the trade deadline the 24 best men in the league are voted in, and fame helps. He can always enter the dunk contest (two rounds, with your own swipes) against his rival and the best dunkers of the other two GMs. All-Stars also play the All-Star Game. Or he stays home and rests, which is worth 0.5 to the team's rating but costs him some fame if he was voted in. You can also let him shoot in the three-point contest instead of your best shooter. It's in `DynastyRoom` in `js/engine.js` (`vote()`, `star()`, `allStarGame()`), and fast forward skips it.
+
 **His rival.** Somebody else goes right after him in the draft: as old, just as talented, and always on the same rival GM's team. He trains, wins MVPs and titles, and retires between 37 and 40. The results screen keeps score between the two of them. He can't be traded for.
 
 **The all-time lists.** After every season his career totals are put next to the real NBA leaders in points, rebounds and assists, and his MVPs next to everybody with two or more. The numbers are in `data/greats.js` and are from 24 December 2026. When he retires, `legacy()` in `js/career.js` adds up his titles, MVPs, places on the lists, best rating and fame, and decides how he's remembered: from a good career, to a retired number, to the Hall of Fame. There's a picture of it to share.
