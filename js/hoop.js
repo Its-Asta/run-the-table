@@ -86,7 +86,7 @@
       c.animate([{ transform: 'translate(-50%,0) scale(2)', opacity: 0 }, { transform: 'translate(-50%,0)', opacity: 1, offset: .16 }, { transform: 'translate(-48%,0)', opacity: 1, offset: .72 }, { transform: 'translate(-20%,0)', opacity: 0 }], { duration: 950, easing: 'ease-out' }).onfinish = () => c.remove();
     }
     function settle(ok) {
-      const s = shot; if (s.told) return; s.told = true; if (once) { if (ok) { S.swish(); again(net, 'go'); face('ha'); call(s.turns > .5 ? 'Rolled in!' : s.glass ? 'Bank shot!' : s.rim ? 'Rattled in!' : 'Swish!', true); const r = net.getBoundingClientRect(); o.burst(r.left + r.width / 2, r.top + 10, 26); } else { face('sa'); call(s.why()); } return once.done(ok); }
+      const s = shot; if (s.told) return; s.told = true; if (once) { if (ok) { S.swish(); again(net, 'go'); face('ha'); call(s.turns > .5 ? 'Rolled in!' : s.glass ? 'Bank shot!' : s.rim ? 'Rattled in!' : 'Swish!', true); const r = net.getBoundingClientRect(); o.burst(r.left + r.width / 2, r.top + 10, 26); } else { face('sa'); call(once.word || s.why()); } return once.done(ok); }
       if (ok) {
         made++; streak++; const nb = streak > best; if (nb) { best = streak; o.save(best); } S.swish(); again(net, 'go'); face('ha'); navigator.vibrate?.(14);
         call(nb && streak > 2 && best > 3 ? `New best: ${streak}` : s.turns > .5 ? 'Rolled in!' : s.glass ? 'Bank shot!' : s.rim ? 'Rattled in!' : 'Swish!', true); const r = net.getBoundingClientRect(); o.burst(r.left + r.width / 2, r.top + 10, s.rim || s.glass ? 14 : 26); if (s.turns > 1) S.crowd(); if (streak % 10 === 0) { S.crowd(); o.confetti(70); }
@@ -119,7 +119,8 @@
     const grip = on => { H.classList.toggle('hold', on); if (!once?.watch) once?.hold?.(on); };
     swipes(H, () => H.offsetWidth, { can: () => !shot && !back && !used && !once?.watch, down: () => grip(true), off: () => grip(false), up: (speed, angle) => { grip(false); speed ? fire(speed, angle) : hint(); } });
     ball.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { key = performance.now(); e.preventDefault(); } }); ball.addEventListener('keyup', e => { if (key && (e.key === ' ' || e.key === 'Enter')) { const held = Math.min(1400, performance.now() - key); key = 0; S.wake(); fire(V0 * Math.exp((held - 600) / 900), 0); } });   // no mouse or finger: hold the key longer for more power
-    say(); return { fly, hold: on => H.classList.toggle('hold', on), get shots() { return made + missed; }, get state() { return { made, missed, streak, best, amp, flying: !!(shot || back) }; } };
+    say(); const aim = ok => { const W = world(H.offsetWidth, H.offsetHeight); for (let n = 0; ; n++) { const r = () => Math.random() + Math.random() - 1, s = V0 * Math.exp(r() * (ok ? .16 : .55)), a = r() * (ok ? .07 : .22); if (n > 300 || Shot.play(W, s, a).made === ok) return [s, a]; } };   // a shot for somebody who isn't here: one that goes in, or one that doesn't
+    return { fly, aim, hold: on => H.classList.toggle('hold', on), get shots() { return made + missed; }, get state() { return { made, missed, streak, best, amp, flying: !!(shot || back) }; } };
   }
 
   /* The three-point contest: racks of five, and the next ball is in your hands before the last one lands. After every rack the hoop moves to a new spot.
