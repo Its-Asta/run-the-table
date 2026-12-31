@@ -845,7 +845,7 @@
     for (const i of [0, 1]) { const [p, a] = straight(i); if (a >= 7) return { hot, t: `${short(p.name)} has scored ${a} straight for ${nm(i, 1)}`, i }; }
     if (hot >= 0) return { hot, t: `${nm(hot)} scored ${run[hot]} straight`, i: hot }; const top = leads.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a);
     if (Math.abs(top) >= 8 && Math.abs(top) - now * Math.sign(top) >= 6 && now * Math.sign(top) >= 0) return { hot, t: now ? `The lead was ${Math.abs(top)}. Now it's ${Math.abs(now)}` : `The lead was ${Math.abs(top)}. Now it's gone`, i: top > 0 ? 1 : 0 };
-    if (ch >= 4) return { hot, t: `${ch} lead changes in ${Math.max(1, Math.round((n + 1) * 13.3 / 60))} minutes`, i: -1 }; if (ev.length > 5 && ev.slice(-6).reduce((a, x) => a + x.v, 0) <= 2) return { hot, t: 'Nobody can make a shot', i: -1 }; return { hot, t: '', i: -1 };
+    if (ch >= 4) return { hot, t: `${ch} lead changes in ${(m => m > 1 ? `${m} minutes` : 'a minute')(Math.round((n + 1) * 13.3 / 60))}`, i: -1 }; if (ev.length > 5 && ev.slice(-6).reduce((a, x) => a + x.v, 0) <= 2) return { hot, t: 'Nobody can make a shot', i: -1 }; return { hot, t: '', i: -1 };
   }
   function liveTick(s) {
     const v = liveNow(s), lv = s.po.lv, [t, wait] = liveClock(lv), n = Math.max(-1, Math.min(X.BEATS - 1, Math.floor(t / X.BEAT))), e = $('#lc'); if (!e) return A.lp = null; const E = v.E ||= liveTale(s, v);
@@ -1474,7 +1474,7 @@
   }
   function sysPick() { const s = room.s, p = mine(s), b = room.books(), c = COACH[p.coach]; sheet(`<div class="row"><h2 class="grow">Change system</h2>${icon('x', 'close', 'Close')}</div><p>How well your players fit each one, and how well ${esc(c.name)} knows it.</p><div class="people">${SYSTEMS.map((x, k) => [fitAvg(b.stay.length ? b.stay : Object.values(p.roster), k) * 8 + c.rate[k], x, k]).sort((a, z) => z[0] - a[0]).map(([, x, k]) => `<div><span class="grow"><b>${x.n}</b><br><span class="dim small">${b.stay.length ? `Players: ${grade(Math.floor(fitAvg(b.stay, k)))}. ` : ''}Coach: ${c.rate[k]}</span></span>${k === p.sys ? '<span class="dim small">You run this</span>' : `<button class="btn sm" data-act="sm-sys-go" data-id="${k}">Pick</button>`}</div>`).join('')}</div>`); }
   async function simSeason() { // one tap, one season
-    const y = room.s.dyn.y + (room.s.phase === 'summer'), r = room; sheet(`<div class="mid simw"><div class="trk run"><i>${BALL}</i></div><h2>Season ${y}</h2><p>82 games and the playoffs...</p></div>`); await new Promise(ok => setTimeout(ok, 420)); try { await r.sim(); } finally { closeSheet(); }
+    const y = room.s.dyn.y + (room.s.phase === 'summer'), r = room; sheet(`<div class="mid simw"><div class="trk run"><i>${BALL}</i></div><h2>Season ${y}</h2><p>82 games and the playoffs...</p></div>`); await new Promise(ok => setTimeout(ok, 420)); try { await r.sim(); } finally { closeSheet(); } if (room === r && view === 'done' && !A.final && r.s.phase === 'done') final(r.s);   // from the middle of a season: straight to how it ended
   }
   const newTeam = () => { const was = mine(room.s)?.tn, any = l => l[Math.floor(Math.random() * l.length)]; let n = was; while (n === was || n.length > 20) n = `${any(CITY)} ${any(NICK)}`; return { n, c: Math.floor(Math.random() * KIT.length) }; };
   const RAFT = l => `<div class="raft"><i></i><div class="bnr"><small>${esc(l.n)}</small>${manShirt(l.no, 104)}<b>${l.y > 1 ? `${l.y} seasons` : '1 season'}</b></div><div class="lts"><u></u><u></u><u></u></div></div>`;
