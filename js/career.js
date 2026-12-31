@@ -124,6 +124,12 @@
   function chase(log, k) { // { total, place: where he is, or null if he isn't on the list yet, next: [the man above him, his total], passed: [the men he passed this season] }
     const l = GREATS[k], t = total(log, k), was = total(log, k, log.length - 1), up = l.filter(x => x[1] >= t); return { k, total: t, place: up.length < l.length ? up.length + 1 : null, next: up.at(-1) || null, passed: l.filter(x => x[1] < t && x[1] >= was).map(x => x[0]), size: l.length };
   }
+  /* his best nights: [{ k: which stat, v: the most he ever had, y: the season, now: he did it this season, rec: the most anybody ever had, who: him, top: he has at least as many }]. Everybody's first season is all career highs, so now only counts from the second one on */
+  const BOX = ['pts', 't3', 'reb', 'ast', 'stl', 'blk'];
+  function highs(log) {
+    const l = log.filter(x => x.hi); if (!l.length) return []; return BOX.map((k, i) => { const b = l.reduce((a, x) => x.hi[i] > a.hi[i] ? x : a), [rec, who] = GREATS.one?.[k] || [999, '']; return { k, v: b.hi[i], y: b.y, now: l.length > 1 && b === l.at(-1), rec, who, top: b.hi[i] >= rec }; });
+  }
+  const trips = log => log.reduce((a, x) => a + (x.td || 0), 0);   // triple-doubles
   const equals = n => GREATS.mvp.filter(x => x[1] === n).map(x => x[0]);   // everybody with n MVPs
   /* how he'll be remembered. The higher he is on the lists and the more he won, the better. Points always count, and so does the other one he's best at, with a bit of the next one */
   const VERDICTS = [
@@ -135,7 +141,7 @@
   function legacy(d) { // everything that's left of him when it's over. d = the dynasty
     const log = d.me.log, t = d.hist.filter(h => h.r === 4).length, mvp = count(log, 'MVP'), fm = count(log, 'Finals MVP'), dp = count(log, 'Defensive Player of the Year'), sc_ = count(log, 'Scoring champ'), nba = count(log, 'All-NBA First Team') + count(log, 'All-NBA Second Team'), top = Math.max(...log.map(x => x.o)), at = k => { const c = chase(log, k); return c.place || 99; }, pl = Object.fromEntries(Object.keys(STATS).map(k => [k, at(k)]));
     const w = p => p === 1 ? 6 : p <= 5 ? 4.5 : p <= 10 ? 3.5 : p <= 25 ? 2.2 : p <= 50 ? 1.2 : 0, shoes = (d.sho || []).filter(x => x.r > 1).sort((a, b) => b.r - a.r || b.k - a.k), sc = mvp * 2.6 + fm * 1.4 + t * 1.3 + dp * 1 + sc_ * .4 + Math.min(1.5, shoes.reduce((a, x) => a + (x.r > 2 ? 1 : .3), 0)) + w(pl.pts) + [.7 * w(pl.reb), .7 * w(pl.ast), .7 * w(pl.t3), .5 * w(pl.stl), .5 * w(pl.blk)].sort((a, b) => b - a).slice(0, 2).reduce((a, v, i) => a + v * [1, .25][i], 0) + Math.max(0, top - 91) * .5 + (d.st?.f || 0) / 50;
-    const v = sc >= 44 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { z: d.z, n: d.me.n, no: d.me.no, at: d.me.at, kind: d.me.kind, ...(d.me.arc?.length ? { arc: d.me.arc, ...(d.me.leg ? { leg: 1 } : {}) } : {}), ht: d.me.ht, k: d.best?.k || d.me.k, gen: d.me.dad?.gen || 1, y: log.length, t, mvp, fm, dp, sct: sc_, nba, roy: count(log, 'Rookie of the Year'), ...(shoes[0] ? { shoe: shoes[0] } : {}), as: log.filter(x => x.as).length, dc: log.filter(x => x.dc).length, top, pl, tot: Object.fromEntries(Object.keys(STATS).map(k => [k, total(log, k)])), v, sc: Math.round(sc * 10) / 10 };
+    const v = sc >= 44 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { z: d.z, n: d.me.n, no: d.me.no, at: d.me.at, kind: d.me.kind, ...(d.me.arc?.length ? { arc: d.me.arc, ...(d.me.leg ? { leg: 1 } : {}) } : {}), ht: d.me.ht, k: d.best?.k || d.me.k, gen: d.me.dad?.gen || 1, y: log.length, t, mvp, fm, dp, sct: sc_, nba, roy: count(log, 'Rookie of the Year'), ...(shoes[0] ? { shoe: shoes[0] } : {}), as: log.filter(x => x.as).length, dc: log.filter(x => x.dc).length, top, pl, hi: highs(log).map(x => x.v), td: trips(log), tot: Object.fromEntries(Object.keys(STATS).map(k => [k, total(log, k)])), v, sc: Math.round(sc * 10) / 10 };
   }
   /* His son: he starts with some of what his father was good at (up = points on each skill), and the better the father, the better the odds of a high ceiling (lift). gen = 2 for the son, 3 for the grandson */
   const SUFFIX = { 2: ' Jr.', 3: ' III', 4: ' IV', 5: ' V', 6: ' VI' };
@@ -143,5 +149,5 @@
     const by = l.k.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]), plus = l.v > 2 ? 1 : 0, up = l.k.map((_, i) => plus + (by[0] === i ? 6 : by[1] === i ? 4 : 1)), gen = (l.gen || 1) + 1, base = l.n.replace(/ (Jr\.|III|IV|V|VI)$/, ''), n = base + (SUFFIX[gen] || '');
     return { n: n.length > 18 ? base : n, no: l.no, at: l.at, kind: l.kind, ...(l.arc?.length ? { arc: [l.arc[0]] } : {}), ht: l.ht, dad: { n: l.n, v: l.v, up, lift: [.04, .08, .13, .2, .28][l.v], gen } };
   }
-  window.Career = { heir, STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
+  window.Career = { highs, trips, heir, STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
 })();

@@ -1093,8 +1093,16 @@
   function termsOf(d, id, y = d.y) { // his age and what he'd sign for. The same all year, so it's what you see before you pick him
     const k = d.z + '.' + y + '.' + id, a = 20 + Math.floor(15 * mix(k + 'a') ** 1.15), v = .85 + .3 * mix(k + 'm'), q = mix(k + 'c'); return { a, c: a > 32 ? 1 + (q > .5) : q < .15 ? 1 : q < .45 ? 2 : q < .75 ? 3 : 4, p: ceil(P[id].ovr, a, mix(k + 'p')), m: Math.max(DYN.min, Math.round(market(P[id].ovr) * (y === 1 ? .6 : v))) };
   }
+  /* The games behind his averages: his best night of the season in every stat, and how many triple-doubles he had. x = a line of his log. { hi: [points, threes, rebounds, assists, steals, blocks], td } */
+  const BOX = ['pts', 't3', 'reb', 'ast', 'stl', 'blk'], some = m => { let n = 0, p = Math.exp(-m), s = p; const u = Math.random(); while (u > s && n < 60) { p *= m / ++n; s += p; } return n; };   // some = a count that is m on average
+  const spread = v => 2.6 + .19 * v;
+  function season82(x) {
+    const hi = [0, 0, 0, 0, 0, 0]; let td = 0; for (let g = x.g ?? 82; g > 0; g--) {
+      const m = 1 + .1 * bell(), n = BOX.map(k => k === 'pts' ? 0 : k === 't3' ? Array.from({ length: Math.round((x.t3 || 0) / .42 * (1 + .14 * bell()) + Math.random() - .5) }).filter(() => Math.random() < .42).length : some((x[k] || 0) * m)); n[0] = Math.max(3 * n[1], Math.round(x.pts * m + spread(x.pts) * (bell() + (Math.random() < .03 ? 1.4 * Math.random() : 0))), 0); n.forEach((v, i) => hi[i] = Math.max(hi[i], v)); if ([0, 2, 3, 4, 5].filter(i => n[i] > 9).length > 2) td++;
+    } return { hi, td };
+  }
   function catchUp(c) { // seasons from before threes, steals and blocks were counted get an estimate, from what he does now and how good he was then. c = your own player, who's in the player list already
-    const q = P[ME]; if (!c.log?.some(x => x.stl == null)) return c; return { ...c, log: c.log.map(x => { if (x.stl != null) return x; const z = Math.max(.4, Math.min(1.15, (x.o - 58) / Math.max(12, q.ovr - 58))); return { ...x, t3: r1(q.t3 * z * Math.min(1.2, x.pts / Math.max(5, q.pts * z))), stl: r1(q.stl * z), blk: r1(q.blk * z) }; }) };
+    const q = P[ME]; if (!c.log?.some(x => !x.hi)) return c; return { ...c, log: c.log.map(x => { if (x.hi) return x; if (x.stl != null) return { ...x, ...season82(x) }; const z = Math.max(.4, Math.min(1.15, (x.o - 58) / Math.max(12, q.ovr - 58))); const y = { ...x, t3: r1(q.t3 * z * Math.min(1.2, x.pts / Math.max(5, q.pts * z))), stl: r1(q.stl * z), blk: r1(q.blk * z) }; return { ...y, ...season82(y) }; }) };
   }
   const STARS = 24, bounce = i => { const big = P[i].mask & 24 && !(P[i].mask & 7), v = (tendLv(2, i) * 23 + .5) / (big ? 9 : 4.5); return Math.max(0, Math.min(1, v)); };   // how good a dunker he is, 0 to 1, from how often he dunked for his size
   class DynastyRoom extends LocalRoom {
@@ -1146,7 +1154,7 @@
     endLeague(at) { // the owner has his say
       super.endLeague(at); const s = this.s, d = s.dyn = { ...s.dyn }, x = s.results.rows.find(x => x.id === this.me), lg = s.results.lg, opp = [...lg.po].reverse().find(m => m.a === 0 || m.b === 0); const got = x.r === 4 ? 2 : x.r === 3 ? 1 : x.r === 2 ? (d.trust < DYN.trust ? 1 : 0) : x.r === 1 ? 0 : x.w < 30 ? -2 : -1;
       d.trust = Math.max(d.y > 1 ? 0 : 1, Math.min(DYN.top, d.trust + got));   // nobody gets fired after one season
-      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) d.me = { ...d.me, log: [...d.me.log, { y: d.y, ...this.yearOf(ME, lg.pl[0], d.men[ME].a), ...(d.aw?.y === d.y ? (({ y, ra, ...x }) => x)(d.aw) : {}) }] }; const rv = d.riv, g = rv && !rv.out ? lg.pl.findIndex(p => p.id === rv.g) : -1; if (g > 0) { const v = table(lg.days).vs, m = lg.po.find(m => m.a === 0 && m.b === g || m.a === g && m.b === 0), w = m ? won(m) === 0 : null; d.riv = { ...rv, log: [...rv.log, { y: d.y, w: v[0][g], l: v[g][0], ...(m ? { po: +w } : {}), ...(won(lg.po[6]) === g ? { t: 1 } : {}), ...(d.aw?.y === d.y && d.aw.ra ? { as: 1 } : {}), ...this.yearOf(RIV, lg.pl[g], d.men[ME].a) }], vs: [rv.vs[0] + v[0][g], rv.vs[1] + v[g][0]], po: m ? [rv.po[0] + w, rv.po[1] + !w] : rv.po, t: rv.t + (won(lg.po[6]) === g) }; }
+      d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) d.me = { ...d.me, log: [...d.me.log, { y: d.y, ...(y => ({ ...y, ...season82(y) }))(this.yearOf(ME, lg.pl[0], d.men[ME].a)), ...(d.aw?.y === d.y ? (({ y, ra, ...x }) => x)(d.aw) : {}) }] }; const rv = d.riv, g = rv && !rv.out ? lg.pl.findIndex(p => p.id === rv.g) : -1; if (g > 0) { const v = table(lg.days).vs, m = lg.po.find(m => m.a === 0 && m.b === g || m.a === g && m.b === 0), w = m ? won(m) === 0 : null; d.riv = { ...rv, log: [...rv.log, { y: d.y, w: v[0][g], l: v[g][0], ...(m ? { po: +w } : {}), ...(won(lg.po[6]) === g ? { t: 1 } : {}), ...(d.aw?.y === d.y && d.aw.ra ? { as: 1 } : {}), ...this.yearOf(RIV, lg.pl[g], d.men[ME].a) }], vs: [rv.vs[0] + v[0][g], rv.vs[1] + v[g][0]], po: m ? [rv.po[0] + w, rv.po[1] + !w] : rv.po, t: rv.t + (won(lg.po[6]) === g) }; }
       if (d.me) this.honor(); if (d.me) this.keepBest(); const h = d.hist.at(-1); if (h.by != null) { const t = inLg(lg, h.by); h.by = t.name || `the ${eraLabel(t.e)} ${comboOf('nba', t.t, t.e).short}`; } if (d.me) { if (lastYear(d.men[ME].a, P[ME].ovr)) d.over = 'old'; else if (!d.trust) { d.sack = 1; h.sack = 1; } } else if (!d.trust || d.y >= DYN.years) d.over = d.trust ? 'done' : 'fired';
     }
     get mayQuit() { const d = this.s.dyn; return this.s.phase === 'done' && !!d.me && !d.over && d.men[ME].a + 1 >= DYN.may; }
@@ -1154,7 +1162,7 @@
     keepBest() { // his best team, for later: d.best = { s: its rating (a title counts for more), y, w, l, r, ro, dy, sys, co, k: his skills that year, o: his rating }
       const s = this.s, d = s.dyn, lg = s.results.lg, t = lg.pl[0], h = d.hist.at(-1), v = lg.s[0] + (h.r === 4 ? 4 : 0) + P[ME].ovr * .15; if (d.best && d.best.s >= v) return; d.best = { s: r1(v), y: d.y, w: h.w, l: h.l, r: h.r, ro: t.roster, dy: t.dy || {}, sys: t.sys, co: t.coach, k: d.me.k, o: P[ME].ovr };
     }
-    yearOf(id, t, a) { // his season in numbers: five scorers share the ball, the same way as in the awards, and older men miss more games
+    yearOf(id, t, a) { // his season in numbers, on average: five scorers share the ball, the same way as in the awards, and older men miss more games
       const q = P[id], k = Math.min(1, 100 / Object.values(t.roster).reduce((n, i) => n + P[i].pts, 0)) ** .7, hurt = t.dy?.[id] < -2 && id === ME ? 9 : 0; return { o: r1(q.ovr + (hurt ? t.dy[id] : 0)), pts: r1(q.pts * k), reb: r1(q.reb * (.55 + .45 * k)), ast: r1(q.ast * (.3 + .7 * k)), t3: r1((q.t3 || 0) * k), stl: q.stl, blk: q.blk, g: 82 - hurt - Math.floor(11 * Math.random() ** 1.4) - (a > 35 ? 10 : a > 32 ? 5 : 0) };
     }
     async summer(team) { // everybody gets a year older. team = {n, c}: who signs you if you were fired
