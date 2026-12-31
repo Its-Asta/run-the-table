@@ -1038,6 +1038,7 @@
   function talent(a, base, pot) { // his numbers and his rating with his talent on top
     const o = r1(Math.min(pot, base + (pot - FULL) * Math.max(0, Math.min(1, (base - 76) / (FULL - 76))) ** 1.15)), raw = q => -27.5 * Math.log((100 - q) / 64), m = (raw(o > 93 ? 93 + (o - 93) * .45 : o) / raw(base)) ** .9, top = { pts: 39, reb: 15.5, ast: 12.5, stl: 3.2, blk: 4.2 }; return [o, Object.fromEntries(Object.entries(top).map(([k, v]) => [k, r1(Math.min(v, a[k] * m))]))];
   }
+  const FAMED = { MVP: 5, 'Finals MVP': 3, 'Defensive Player of the Year': 4, 'Scoring champ': 3, 'Rookie of the Year': 4, 'All-NBA First Team': 2, 'All-NBA Second Team': 1 };   // what awards do for his fame
   const makeMe = (c, color) => makeMan(c, ME, 'ME', 'Your own player', color || '#e8590c', color), makeRiv = c => makeMan(c, RIV, 'RV', 'Your rival', '#4b2a86');
   function makeMan(c, id, code, label, plain, color) { // puts him in the player list
     const a = ability(c), [sh, ins, , , de] = c.k, raw = .97 * a.pts + 1.17 * a.reb + 1.38 * a.ast + 3 * a.stl + 3 * a.blk, lim = (v, n) => Math.max(0, Math.min(n, Math.round(v))), big = c.at > 2, t3 = a.shoot ? .16 + (sh - 60) / 40 * .4 : .02, rim = (1 - t3) * (.22 + Math.max(0, ins - 40) / 60 * .4), dunk = ins < 55 ? 0 : (ins - 50) / 50 * (big ? .24 : .15);
@@ -1110,12 +1111,19 @@
     async pick(id, lineup, uid = this.me, auto) {
       if (uid === this.me && this.terms(id).m > this.budget()) throw Error('You can\'t afford him'); if (uid === this.me) { const old = this.s.dyn.men; this.sign(id); try { return await super.pick(id, lineup, uid, auto); } catch (e) { this.s.dyn.men = old; throw e; } } return super.pick(id, lineup, uid, auto);
     }
+    rookies() { // who's in his first season: you and your rival at the start of your career, and every year the 20-year-olds who aren't stars yet
+      const d = this.s.dyn, lg = this.s.results.lg, one = d.y === 1, top = one && d.me ? P[ME].ovr + 3 : 88; return [...lg.pl, ...lg.ai].flatMap(t => Object.values(t.roster)).filter(id => id === ME || id === RIV ? one : (d.men[id] || this.terms(id)).a === 20 && P[id].ovr <= top);
+    }
+    honor() { // the awards for you and your rival, kept with their seasons. Winning them makes him famous
+      const s = this.s, d = s.dyn, X = window.Extra, lg = s.results.lg; if (!X?.yearFor) return; const rk = this.rookies(), put = (log, id) => { const { aw, rc } = X.yearFor(lg, id, rk); return [...log.slice(0, -1), { ...log.at(-1), aw, rc: rc.map(([a, k, w]) => [a, k, w === RIV ? 1 : 0, P[w].name]) }]; };
+      d.me = { ...d.me, log: put(d.me.log, ME) }; if (d.riv?.log.at(-1)?.y === d.y) d.riv = { ...d.riv, log: put(d.riv.log, RIV) }; const f = d.me.log.at(-1).aw.reduce((a, x) => a + (FAMED[x] || 0), 0); if (f) this.fans(Math.min(8, f));
+    }
     bot(p, now) { const pl = this.plans[p.id] ||= { at: now + 500 }; pl.at = Math.min(pl.at, now + 700); super.bot(p, now); }   // the rivals draft fast: nobody should wait on them in a long game
     endLeague(at) { // the owner has his say
       super.endLeague(at); const s = this.s, d = s.dyn = { ...s.dyn }, x = s.results.rows.find(x => x.id === this.me), lg = s.results.lg, opp = [...lg.po].reverse().find(m => m.a === 0 || m.b === 0); const got = x.r === 4 ? 2 : x.r === 3 ? 1 : x.r === 2 ? (d.trust < DYN.trust ? 1 : 0) : x.r === 1 ? 0 : x.w < 30 ? -2 : -1;
       d.trust = Math.max(d.y > 1 ? 0 : 1, Math.min(DYN.top, d.trust + got));   // nobody gets fired after one season
       d.hist = [...d.hist, { y: d.y, w: x.w, l: x.l, r: x.r, s: lg.s[0], got, five: Object.values(lg.pl[0].roster), ...(opp && x.r < 4 ? { by: opp.a === 0 ? opp.b : opp.a } : {}) }]; if (d.me) d.me = { ...d.me, log: [...d.me.log, { y: d.y, ...this.yearOf(ME, lg.pl[0], d.men[ME].a), ...(d.aw?.y === d.y ? (({ y, ra, ...x }) => x)(d.aw) : {}) }] }; const rv = d.riv, g = rv && !rv.out ? lg.pl.findIndex(p => p.id === rv.g) : -1; if (g > 0) { const v = table(lg.days).vs, m = lg.po.find(m => m.a === 0 && m.b === g || m.a === g && m.b === 0), w = m ? won(m) === 0 : null; d.riv = { ...rv, log: [...rv.log, { y: d.y, w: v[0][g], l: v[g][0], ...(m ? { po: +w } : {}), ...(won(lg.po[6]) === g ? { t: 1 } : {}), ...(d.aw?.y === d.y && d.aw.ra ? { as: 1 } : {}), ...this.yearOf(RIV, lg.pl[g], d.men[ME].a) }], vs: [rv.vs[0] + v[0][g], rv.vs[1] + v[g][0]], po: m ? [rv.po[0] + w, rv.po[1] + !w] : rv.po, t: rv.t + (won(lg.po[6]) === g) }; }
-      if (d.me) this.keepBest(); const h = d.hist.at(-1); if (h.by != null) { const t = inLg(lg, h.by); h.by = t.name || `the ${eraLabel(t.e)} ${comboOf('nba', t.t, t.e).short}`; } if (d.me) { if (lastYear(d.men[ME].a, P[ME].ovr)) d.over = 'old'; else if (!d.trust) { d.sack = 1; h.sack = 1; } } else if (!d.trust || d.y >= DYN.years) d.over = d.trust ? 'done' : 'fired';
+      if (d.me) this.honor(); if (d.me) this.keepBest(); const h = d.hist.at(-1); if (h.by != null) { const t = inLg(lg, h.by); h.by = t.name || `the ${eraLabel(t.e)} ${comboOf('nba', t.t, t.e).short}`; } if (d.me) { if (lastYear(d.men[ME].a, P[ME].ovr)) d.over = 'old'; else if (!d.trust) { d.sack = 1; h.sack = 1; } } else if (!d.trust || d.y >= DYN.years) d.over = d.trust ? 'done' : 'fired';
     }
     get mayQuit() { const d = this.s.dyn; return this.s.phase === 'done' && !!d.me && !d.over && d.men[ME].a + 1 >= DYN.may; }
     async retire() { if (this.mayQuit) { this.s.dyn = { ...this.s.dyn, over: 'quit' }; this.emit(); } }

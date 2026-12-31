@@ -1,7 +1,7 @@
 /* What happens around the result: awards, playoff box scores, and the "why you won or lost" report.
    Awards and box scores are made up from each player's real averages. The seed is the season itself, so everyone in a room sees the same ones. */
 (function () {
-  const { P, SLOTS, SYSTEMS, COACH, strength, seat, solve, comboOf, ME, DYN, termsOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, nightOf, stepIn, guardOf, fitsSlot, place, benchOn, aucOn, going, AUC, rateOf, playSeason, openRound, reached, rank } = window.RTT;
+  const { P, SLOTS, SYSTEMS, COACH, strength, seat, solve, comboOf, ME, DYN, termsOf, eraLabel, edge, beat, matchup, upper, clash, clashWhy, coachShift, expected, coachBoost, match, DAYS, won, hash, table, seriesOdds, winP, HALF, QUARTER, before, gain, calls, needs, HOT, inLg: teamAt, nightOf, stepIn, guardOf, defense, slotsOf, fitsSlot, place, benchOn, aucOn, going, AUC, rateOf, playSeason, openRound, reached, rank } = window.RTT;
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const short = n => { const a = n.split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
   const five = t => SLOTS.map(x => P[t.roster[x]]), mixed = t => Math.floor(rng(hash(t) * 31 + 5)() * 1e6);
@@ -11,14 +11,28 @@
   const key = lg => lg.days || 'z' + lg.z, daysFrom = (lg, k) => lg.days.slice(k * 9) || 'z' + lg.z;   // what the made-up numbers grow from. A tournament has no season, so it uses its own number
 
   /* ---------- awards ---------- */
-  function awards(lg, col) {
+  /* Everybody who started for one of the 16 teams, ranked for every award. rook = who's in his first season (only a dynasty knows). A Defensive Player of the Year needs steals or blocks, and everybody has to say he's a good defender */
+  function ranks(lg, col, rook) {
     const w = table(lg.days).w, r = rng(hash(key(lg)) * 7 + 1), all = [];
-    if (lg.cup) { // from the box scores, because there was no season
+    for (let i = 0; i < 16; i++) { const t = teamAt(lg, i), k = share(t); five(t).forEach((p, n) => { const v = () => .94 + .12 * r(); all.push({ i, p, n, pts: p.pts * k * v(), reb: p.reb * v(), ast: p.ast * v(), stl: p.stl * v(), blk: p.blk * v() }); }); }
+    const by = (f, l = all) => l.map(x => [f(x), x]).sort((a, b) => b[0] - a[0]).map(x => x[1]), mvp = by(x => value(x) + w[x.i] * .32), teams = [0, 1].map(() => Array(5).fill(null)), free = p => (p.mask || 0);
+    for (const x of mvp) { const s = [x.n, ...slotsOf(free(x.p)).map(z => SLOTS.indexOf(z))], at = [0, 1].flatMap(k => s.filter(z => z >= 0 && !teams[k][z]).slice(0, 1).map(z => [k, z]))[0]; if (at) teams[at[0]][at[1]] = x; if (teams.every(t => t.every(Boolean))) break; }
+    return { all, mvp, pts: by(x => x.pts), def: by(x => x.stl * 2.4 + x.blk * 1.15 + x.reb * .07 + defense(x.p.id) * .65 + w[x.i] * .03), roy: rook ? by(x => value(x) + w[x.i] * .12, all.filter(x => rook.includes(x.p.id))) : [], teams };
+  }
+  function awards(lg, col, rook) { // [the award, who won it, the line under his name]. In the NBA the All-NBA teams come after that, in teams()
+    const all = [], cup = lg.cup, R = cup ? null : ranks(lg, col, rook);
+    if (cup) { // from the box scores, because there was no season
       const sum = {}; lg.po.forEach((m, k) => m.bye || games(lg, k, col).forEach(g => g.lines.forEach(l => { const q = sum[l.i + '.' + l.p.id] ||= { i: l.i, p: l.p, n: 0, v: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0 }; q.n++; q.v += value(l) + (g.w === l.i ? 9 : 0); ['pts', 'reb', 'ast', 'stl', 'blk'].forEach(k => q[k] += l[k]); }))); Object.values(sum).forEach(q => { ['pts', 'reb', 'ast', 'stl', 'blk'].forEach(k => q[k] /= q.n); all.push(q); });
-    } else for (let i = 0; i < 16; i++) { const t = teamAt(lg, i), k = share(t); five(t).forEach(p => { const v = () => .94 + .12 * r(); all.push({ i, p, pts: p.pts * k * v(), reb: p.reb * v(), ast: p.ast * v(), stl: p.stl * v(), blk: p.blk * v() }); }); }
-    const top = f => all.reduce((a, b) => f(b) > f(a) ? b : a), line = x => `${f1(x.pts)} pts, ${f1(x.reb)} reb, ${f1(x.ast)} ast`, m = top(x => lg.cup ? x.v : value(x) + w[x.i] * .32), s = top(x => x.pts), d = top(x => x.stl * 2 + x.blk * 1.7 + x.reb * .22 + w[x.i] * .05), out = [[lg.cup ? 'Player of the tournament' : col ? 'Player of the Year' : 'MVP', m, line(m)]];
-    if (lg.po.length === 7 && !lg.cup) { const g = games(lg, 6, col), c = won(lg.po[6]), sum = {}; g.forEach(x => x.lines.filter(l => l.i === c).forEach(l => { const q = sum[l.p.id] ||= { i: c, p: l.p, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0 }; ['pts', 'reb', 'ast', 'stl', 'blk'].forEach(k => q[k] += l[k] / g.length); })); const b = Object.values(sum).sort((a, z) => value(z) - value(a))[0]; out.push([col ? 'Best player of the final' : 'Finals MVP', b, line(b)]); }
-    out.push(['Top scorer', s, f1(s.pts) + ' points a game'], ['Best defender', d, `${f1(d.stl)} steals, ${f1(d.blk)} blocks`]); return out;
+    }
+    const top = f => all.reduce((a, b) => f(b) > f(a) ? b : a), line = x => `${f1(x.pts)} pts, ${f1(x.reb)} reb, ${f1(x.ast)} ast`, m = cup ? top(x => x.v) : R.mvp[0], s = cup ? top(x => x.pts) : R.pts[0], d = cup ? top(x => x.stl * 2 + x.blk * 1.7 + x.reb * .22) : R.def[0], out = [[cup ? 'Player of the tournament' : col ? 'Player of the Year' : 'MVP', m, line(m)]];
+    if (lg.po.length === 7 && !cup) { const g = games(lg, 6, col), c = won(lg.po[6]), sum = {}; g.forEach(x => x.lines.filter(l => l.i === c).forEach(l => { const q = sum[l.p.id] ||= { i: c, p: l.p, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0 }; ['pts', 'reb', 'ast', 'stl', 'blk'].forEach(k => q[k] += l[k] / g.length); })); const b = Object.values(sum).sort((a, z) => value(z) - value(a))[0]; out.push([col ? 'Best player of the final' : 'Finals MVP', b, line(b)]); }
+    if (R?.roy[0]) out.push(['Rookie of the Year', R.roy[0], line(R.roy[0])]);
+    out.push([cup || col ? 'Top scorer' : 'Scoring champ', s, f1(s.pts) + ' points a game'], [cup || col ? 'Best defender' : 'Defensive Player of the Year', d, `${f1(d.stl)} steals, ${f1(d.blk)} blocks`]); return out;
+  }
+  const TEAMS_ = ['First Team', 'Second Team'], allTeams = (lg, col) => lg.cup ? [] : ranks(lg, col).teams.map((t, k) => [`${col ? 'All-America' : 'All-NBA'} ${TEAMS_[k]}`, t]);
+  /* one man's year: what he won, and where he ended up in the races he nearly won. { aw: [awards], rc: [[award, his place, the id of the winner]] } */
+  function yearFor(lg, id, rook) {
+    const R = ranks(lg, false, rook), aw = awards(lg, false, rook).filter(a => a[1].p.id === id).map(a => a[0]), rc = [['MVP', R.mvp, 5], ['Defensive Player of the Year', R.def, 4], ['Scoring champ', R.pts, 3], ['Rookie of the Year', R.roy, 3]].flatMap(([n, l, k]) => { const at = l.findIndex(x => x.p.id === id); return at > 0 && at < k ? [[n, at + 1, l[0].p.id]] : []; }); allTeams(lg, false).forEach(([n, t]) => t.some(x => x?.p.id === id) && aw.push(n)); return { aw, rc };
   }
   /* ---------- playoff box scores ---------- */
   function games(lg, k, col) { // every game of playoff series k, with a line for all ten starters
@@ -161,5 +175,5 @@
     const f = rbSim(s, T); let w = 0, t = 0; for (let k = 0; k < n; k++) { const x = f(); w += x.w; t += x.r === 4 || x.top ? 1 : 0; } return { w: w / n, t: t / n };
   }
 
-  window.Extra = { dynOf, rbPaid, rbOn, rbTeams, rbMen, rbCoaches, rbBest, rbSim, rbOften, level, awards, games, moment, report, moveName, teamAt, expWins, short };
+  window.Extra = { dynOf, rbPaid, rbOn, rbTeams, rbMen, rbCoaches, rbBest, rbSim, rbOften, level, awards, allTeams, ranks, yearFor, games, moment, report, moveName, teamAt, expWins, short };
 })();
