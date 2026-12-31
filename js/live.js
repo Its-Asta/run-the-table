@@ -37,9 +37,9 @@
   const DRY = { rock: .8, take: .42, swap: .34, open: .38 };   // how often a possession brings nothing
   /* Finds the plays that follow T as closely as basketball allows and end on the right score. at = the score so far, from = the first possession that's still open, goal = the final score, or only the gap */
   function fill(E, from, at, goal, gapTo) {
-    const W = 36, all = W * W, n0 = BEATS - from, back = []; let cost = new Float64Array(all).fill(Infinity); cost[0] = 0; const V = [0, 1, 2, 3], share = [0, .04, .65, .31];
+    const W = 36, all = W * W, n0 = BEATS - from, back = []; let cost = new Float64Array(all).fill(Infinity); cost[0] = 0; const V = [0, 1, 2, 3], usual = [0, .04, .65, .31];
     for (let i = 0; i < n0; i++) {
-      const n = from + i, s = E.side(n), next = new Float64Array(all).fill(Infinity), b = new Int8Array(all).fill(-1), step = s ? 1 : W, dry = E.dry(n, s), lock = E.lock[n], c = V.map((v, h) => -Math.log(h ? (1 - dry) * share[h] : dry) - E.luck[n * 4 + h] + (lock === 'no' && h || lock === 'yes' && !h ? 60 : 0)), wt = E.tight(n);
+      const n = from + i, s = E.side(n), share = !s && E.share || usual, next = new Float64Array(all).fill(Infinity), b = new Int8Array(all).fill(-1), step = s ? 1 : W, dry = E.dry(n, s), lock = E.lock[n], c = V.map((v, h) => -Math.log(h ? (1 - dry) * share[h] : dry) - E.luck[n * 4 + h] + (lock === 'no' && h || lock === 'yes' && !h ? 60 : 0)), wt = E.tight(n);
       for (let x = 0; x < all; x++) { const c0 = cost[x]; if (c0 === Infinity) continue; const d0 = at[0] - at[1] + Math.floor(x / W) - x % W; for (let h = 0; h < 4; h++) { const y = x + V[h] * step; if (s ? x % W + V[h] >= W : y >= all) continue; const d = d0 + (s ? -V[h] : V[h]) - E.T[n + 1], z = c0 + c[h] + wt * d * d; if (z < next[y]) { next[y] = z; b[y] = h; } } }
       cost = next; back.push(b);
     }
@@ -48,24 +48,34 @@
   }
   /* d = [X, L] of this game, or nothing when the database doesn't know about stories yet: then it's one run each and e is where it ends. who = f => the team that gets the last shot when people did f (-1 = nobody),
      on[i] = who team i put on the other team's star, nt[i] = team i's lineup tonight */
-  function tale(lg, k, j, col, d, { who = () => -1, on = [], nt = [], e } = {}) {
+  function tale(lg, k, j, col, d, { who = () => -1, on = [], nt = [], e, big } = {}) { // big = { p: your own player, box: what he has with five minutes left, goal: what he's after, trip: it's a triple-double }: a big night, see DynastyRoom
     const m = lg.po[k], seed = hash(id(lg, k, j)), r = rng(seed * 17 + 3), N = [stepIn(teamAt(lg, m.a), nt[0]), stepIn(teamAt(lg, m.b), nt[1])], F = N.map(five), first = r() < .5 ? 0 : 1, side = n => (n + first) % 2;
     const S = d ? story(d[0], d[1], rng(seed * 29 + 11)) : { kind: 'old', q: r() < .5 ? 0 : 1 }, z = S.q ? -1 : 1, goal = f => d ? ends(lg, k, j, col, d[0], d[1], f, who(f)) : e, G0 = goal(1), D0 = G0[0] - G0[1], kind = S.kind, swap = kind === 'swap' || kind === 'open', till = kind === 'open' ? 12 : 15;
     let T = arc(kind, D0 * z, rng(seed * 41 + 23)).map(x => x * z); if (swap) { const lead = n => side(n) ? -1 : 1, end = line([[0, 0], [till, 0], [BEATS, D0]]); T = T.map((_, n) => n <= till ? n ? lead(n - 1) : -lead(0) : end[n]); }
     const lucky = rng(seed * 53 + 31), E = { kind, q: S.q, F, N, f: 1, T, side, pts: Array(BEATS).fill(0), lock: {}, heroes: [], luck: Array.from({ length: BEATS * 4 }, () => -Math.log(-Math.log(lucky() * .98 + .01)) * .75),
       dry: (n, s) => kind === 'take' && n >= 4 && n < 13 ? s === S.q ? .12 : .66 : DRY[kind] ?? .46, tight: n => swap && n < till ? .75 : kind === 'rock' ? .12 : .3 };
-    const man = i => F[i].reduce((a, p) => p.pts > a.pts ? p : a); if (kind === 'take') E.heroes.push({ i: S.q, from: 4, to: 12, p: man(S.q) });
+    const man = i => big && !i ? big.p : F[i].reduce((a, p) => p.pts > a.pts ? p : a); if (big) E.big = { ...big, i: 0, from: HALT, pull: n => n < HALT ? PULL[0] : PULL[E.fed == null ? 1 : E.fed ? 3 : 2] }; if (kind === 'take') E.heroes.push({ i: S.q, from: 4, to: 12, p: man(S.q) });
+    if (big && 't3' in big.goal) E.share = [0, .03, .47, .5];
     const c0 = Math.round(T[0]); fill(E, 0, [Math.max(0, c0), Math.max(0, -c0)], null, D0); const sum = to => { const x = [0, 0]; for (let n = 0; n <= to; n++) x[side(n)] += E.pts[n]; return x; }; E.start = sum(BEATS - 1).map((x, i) => G0[i] - x);
     const fix = []; E.at = n => sum(n).map((x, i) => x + E.start[i] + fix.reduce((a, q) => a + (n >= q.n ? q.v[i] : 0), 0));
-    E.act = (n, i, what, good) => { // team i did something after possession n: to (good = it stopped a run) or call (good = it was right)
-      E.f |= (what === 'to' ? good ? 2 : 32 : good ? 128 : 512) * (i + 1); const from = n + 1; if (from >= BEATS) return; const at = E.at(n), was = E.T, off = at[0] - at[1] - was[from], g = goal(E.f), last = g[0] - g[1] - was[BEATS], up = (good || what === 'to' ? 2.4 : -2) * (i ? -1 : 1), left = BEATS - from;
+    E.act = (n, i, what, good, out) => { // feed is the call on a big night: good = the team first, not good = everything for him, out = he sits down. team i did something after possession n: to (good = it stopped a run) or call (good = it was right)
+      if (what === 'feed') { E.fed = !good; if (out) E.big.out = true; if (E.share && !good) E.share = [0, .02, .3, .68]; } E.f |= (what === 'to' ? good ? 2 : 32 : good ? 128 : 512) * (i + 1); const from = n + 1; if (from >= BEATS) return; const at = E.at(n), was = E.T, off = at[0] - at[1] - was[from], g = goal(E.f), last = g[0] - g[1] - was[BEATS], up = (good || what === 'to' ? 2.4 : what === 'feed' ? -.6 : -2) * (i ? -1 : 1), left = BEATS - from;
       E.T = was.map((x, h) => { if (h <= from) return x; const t = (h - from) / left; return x + off * (1 - t) + last * t + up * Math.min(1, (h - from) / 2) * (1 - t); });
       const next = (s, k = 1) => { for (let h = from; h < BEATS - 2; h++) if (side(h) === s && !--k) return h; }; const lock = (h, v) => { if (h != null) E.lock[h] = v; };
-      if (what === 'to' && good) { lock(next(1 - i), 'no'); lock(next(1 - i, 2), 'no'); } else if (what === 'to') { const h = next(i); lock(h, 'yes'); if (h != null) E.heroes.push({ i, from: h, to: h, p: man(i) }); } else { lock(next(i), good ? 'yes' : 'no'); lock(next(1 - i), good ? 'no' : 'yes'); }
+      if (what === 'to' && good) { lock(next(1 - i), 'no'); lock(next(1 - i, 2), 'no'); } else if (what === 'to') { const h = next(i); lock(h, 'yes'); if (h != null) E.heroes.push({ i, from: h, to: h, p: man(i) }); } else if (what === 'call') { lock(next(i), good ? 'yes' : 'no'); lock(next(1 - i), good ? 'no' : 'yes'); }
       E.heroes = E.heroes.map(x => what === 'to' && good && x.i !== i && x.to > n ? { ...x, to: n } : x); fill(E, from, at, g); ev = null; const end = E.at(BEATS - 1); if (end[0] !== g[0] || end[1] !== g[1]) fix.push({ n: from, v: g.map((v, h) => v - end[h]) });   // very rarely there aren't enough possessions left: then a point or two slips in while the whistle is on the screen
     };
     const guard = [0, 1].map(i => { if (!on[i]) return null; const us = N[i].roster, z = guardOf(us, N[1 - i].roster, on[i] - 1, col), l = [...F[i]]; [l[z.star], l[z.k]] = [l[z.k], l[z.star]]; return l; });
-    let ev = null; Object.defineProperty(E, 'ev', { get: () => ev ||= window.Calls.plays(F, side, E.pts, E.start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5, guard, E.heroes) }); return E;
+    let ev = null; Object.defineProperty(E, 'ev', { get: () => ev ||= window.Calls.plays(F, side, E.pts, E.start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5, guard, E.heroes, E.big) }); E.box = n => E.ev.slice(0, Math.max(0, n + 1)).reduce((a, x) => { for (const k in x.up) a[k] += x.up[k]; return a; }, { ...big?.box }); return E;
+  }
+  const PULL = [.55, .42, .25, 1];   // how often the ball finds him: in the first half of it, and then if you decide nothing, for the team or for him
+  /* The big call on a big night: him or the team. The first answer is always him */
+  const LIKE = { pts: ['Get him the ball every time', 'He takes every shot, and everybody knows it'], t3: ['Run him off every screen', 'He takes every shot, and they\'ll have two men on him'], reb: ['Everybody boxes out for him', 'Every rebound is his, but nobody gets back on defense'], ast: ['Everything goes through him', 'He passes every time, even when he\'s open himself'], stl: ['Let him gamble', 'He goes for every pass, and sometimes his man is all alone'], blk: ['Let him go for everything', 'He jumps at every shot, and sometimes he\'s late'] };
+  function nightCall(E, nm) {
+    const n = HALT - 1, [a, b] = E.at(n), lead = a - b, x = E.box(n), g = E.big.goal, ks = Object.keys(g), left = ks.filter(k => x[k] < g[k]), N = window.Calls.NOUN, say = k => `${g[k] - x[k]} ${N[k][g[k] - x[k] === 1 ? 0 : 1]}`, up = lead > 0 ? `up ${lead}` : lead ? `down ${-lead}` : 'tied', list = left.map(say).join(' and '), k = left[0] || ks[0], trip = E.big.trip, have = trip ? 'a triple-double' : `${x[k]} ${N[k][x[k] === 1 ? 0 : 1]}`;
+    const word = !left.length ? `${nm} has ${have}, and there are two and a half minutes left.` : trip ? `${nm} needs ${list} for a triple-double.` : `${nm} has ${have}. ${g[k] - x[k]} more for ${g[k]}.`;
+    if (lead > 11) return { q: `${word} And you're up ${lead}. Does he stay in?`, out: true, o: [[left.length ? 'Leave him in' : 'One more minute', 'He keeps going for it. The others on the bench would like to play too'], ['Sit him down', 'His night is over. The bench gets the last minutes, and they love him for it']], why: ['He waves off the substitute. The crowd stands up.', 'He sits down with a towel over his head. The whole bench is on its feet.'] };
+    return { q: `${word} You're ${up}. What do you do?`, o: [[LIKE[k][0], LIKE[k][1] + '. Your chance to win goes down a bit'], ['The game comes first', `${/reb|stl|blk/.test(k) ? 'Everybody does his own job' : 'The best shot wins, whoever takes it'}. Your chance to win goes up a bit`]], why: [left.length ? `Everybody in the building knows what's going on.` : 'He isn\'t finished yet.', 'He nods. First the game, then the numbers.'] };
   }
   /* What the number at the top says: how often team a really wins from here, worked out from 40,000 of these endings. A one-point lead is worth next to nothing */
   const KNOTS = [[-1, .52, .14], [5, .55, .18], [8, .52, .23], [11, .42, .33], [14, .37, .62], [17, .33, 1.65], [21, .17, 1.97]];
@@ -90,5 +100,5 @@
     return { k: 'close', q: lead ? `You're ${lead > 0 ? 'up' : 'down'} ${by}. Who gets the ball?` : 'It\'s tied. Who gets the ball?', good: iso ? 0 : 1, o: [[`Give it to ${h}`, (hide ? 'He\'s your best scorer' : `${s.pts.toFixed(1)} points a game${s.pts > (col ? 23 : 30) ? ', one of the best' : s.pts < (col ? 18.5 : 23.5) ? ', not a lot for a star' : ''}`) + (doubled ? '. They have two men on him' : '')], ['Move the ball', hide ? `Your five get ${amount(as, col ? 13 : 22, col ? 17 : 27)} of assists`.replace('not many of', 'few').replace('a lot of', 'a lot of').replace('about average of', 'an average number of') : `Your five get ${r0(as)} assists a game, ${amount(as, col ? 13 : 22, col ? 17 : 27)}`]],
       why: iso ? [`${h} against anybody. That's what he's there for.`, `The ball goes everywhere but to ${h}.`] : [doubled ? 'Two men on him, and he has to force it.' : 'Everybody watches him, and the defense does too.', 'One more pass, and somebody\'s open.'] };
   }
-  window.Live = { BEAT, BEATS, HALT, story, ends, gap, tale, chance, bigCall };
+  window.Live = { BEAT, BEATS, HALT, nightCall, story, ends, gap, tale, chance, bigCall };
 })();
