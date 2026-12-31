@@ -949,7 +949,7 @@
   LocalRoom.prototype.save = function () { return { v: 2, s: this.s, me: this.me, pass: !!this.pass, up: this.up, key: this.key, flip: this.flip }; };
   function restore(d) {
     const r = d.pass ? new PassRoom(['x', 'y'], d.s.settings, 0) : d.s.dyn ? new DynastyRoom({ id: d.me, name: '' }, d.s.settings) : d.s.gt ? new GauntletRoom({ id: d.me, name: '' }, d.s.settings) : new LocalRoom({ id: d.me, name: '' }, d.s.settings, 0);
-    if (d.s.dyn?.riv) makeRiv(d.s.dyn.riv); if (d.s.dyn?.me) { const y = d.s.dyn, q = d.s.sum?.me; makeMe(q ? { ...y.me, k: train(y.me.k, q.f, y.men[ME].a, q, y.me) } : y.me); }
+    if (d.s.dyn?.riv) makeRiv(d.s.dyn.riv); if (d.s.dyn?.me) { const y = d.s.dyn, q = d.s.sum?.me; makeMe(q ? { ...y.me, k: train(y.me.k, q.f, y.men[ME].a, q, y.me) } : y.me); y.me = catchUp(y.me); }
     if (d.s.gt?.hero) makeHero(d.s.gt.hero); r.s = d.s; r.me = d.me; r.up = d.up; r.key = d.key; r.flip = d.flip; if (r.s.phase === 'bid') { r.s.au.at = r.now() + 1200; r.s.deadline = r.s.au.at + lotTime(r.s.settings); } else if (r.s.deadline && r.s.phase !== 'three' && r.s.phase !== 'dunk') r.s.deadline = r.now() + turn(r.s.phase, r.s.settings.timer) + 800; return r;
   }
 
@@ -1058,11 +1058,12 @@
   function numbers(c, q) { // his averages the way he plays now. A guard who really works on his rebounding gets more of them than his height says, and so does a big man with his passing: that's what makes a triple-double possible
     const up = (v, lo) => Math.max(0, Math.min(1, (v - lo) / (99 - lo))), w = WAYS[c.hw || 0].m, more = c.arc?.length ? { reb: 1 + (c.at ? 0 : .18) * up(c.k[3], 70), ast: 1 + (c.arc[0] === 18 ? .11 : 0) * up(c.k[2], 70) } : {}; return Object.fromEntries(Object.entries(q).map(([k, v]) => [k, k in MOST ? Math.max(Math.min(v, 1), r1(Math.min(MOST[k], v * (more[k] || 1) * (w[k] || 1)))) : v]));
   }
+  const madeThrees = (pts, far, sh, ins) => { const p3 = .26 + .17 * sh / 100, p2 = .44 + .14 * ins / 100, shots = pts / (3 * far * p3 + 2 * (1 - far) * p2 + .17); const n = shots * far * p3; return r1(n > 4 ? 4 + (n - 4) * .7 : n); };   // how many threes he makes a game, from his points and where he shoots from
   const makeMe = (c, color) => makeMan(c, ME, 'ME', 'Your own player', color || '#e8590c', color), makeRiv = c => makeMan(c, RIV, 'RV', 'Your rival', '#4b2a86');
   function makeMan(c, id, code, label, plain, color) { // puts him in the player list
     const a = ability(c), [sh, ins, , , de] = c.k, raw = .97 * a.pts + 1.17 * a.reb + 1.38 * a.ast + 3 * a.stl + 3 * a.blk, lim = (v, n) => Math.max(0, Math.min(n, Math.round(v))), big = c.at > 2, t3 = a.shoot ? .16 + (sh - 60) / 40 * .4 : .02, rim = (1 - t3) * (.22 + Math.max(0, ins - 40) / 60 * .4), dunk = ins < 55 ? 0 : (ins - 50) / 50 * (big ? .24 : .15), { z, sig } = habits(c, t3, rim, dunk);
     if (color) D.teams['nba:' + code] = [label, color, '#ffffff']; D.teams['nba:' + code] ||= [label, plain, '#ffffff'];
-    const base = 100 - 64 * Math.exp(-raw / 27.5), [ovr, more] = c.pot ? talent(a, base, c.pot) : [r1(base), {}], q = { id, me: 1, no: c.no, person: ME - id - 1, combo: { i: -1, mode: 'nba', team: code, era: '2020', name: id === ME ? 'Made by you' : label, short: 'Rookies', ids: [id], coach: 0, sys: 0, real: 0, best: 0 }, mode: 'nba', team: code, era: '2020', name: c.n, mask: MENPOS[c.at], ...numbers(c, { ...a, ...more }), est: false, star: false, season: 2026, ht: c.ht, tall: c.ht, ovr,
+    const base = 100 - 64 * Math.exp(-raw / 27.5), [ovr, more] = c.pot ? talent(a, base, c.pot) : [r1(base), {}], q = { id, me: 1, no: c.no, person: ME - id - 1, combo: { i: -1, mode: 'nba', team: code, era: '2020', name: id === ME ? 'Made by you' : label, short: 'Rookies', ids: [id], coach: 0, sys: 0, real: 0, best: 0 }, mode: 'nba', team: code, era: '2020', name: c.n, mask: MENPOS[c.at], ...(n => ({ ...n, t3: madeThrees(n.pts, z[0], sh, ins) }))(numbers(c, { ...a, ...more })), est: false, star: false, season: 2026, ht: c.ht, tall: c.ht, ovr,
       ...(sig ? { sig } : {}), tend: [lim(z[0] / .72 * 24, 23), lim(z[1] / .84 * 24, 23), lim(z[2] / .45 * 9, 8), lim(z[3] / .72 * 24, 23), lim(ins / 18, 5) * 6 + lim((sh - 25) / 13, 5), (sh > 75 ? 1 : 2) * 12 + ((c.arc?.length ? c.k[2] > 66 : c.kind === 2) ? 0 : 1) * 4 + 1], dfn: lim((de - 14) / 9, 9), ...(c.arc?.length ? movesOf(c, tallFor(c)) : {}) };
     q.fit = likeHim(q); Object.defineProperty(P, id, { value: q, enumerable: false, configurable: true, writable: true }); seenLook.clear(); window.Calls?.forget?.(id); return q;   // not enumerable, so lists of all players leave him out
   }
@@ -1091,6 +1092,9 @@
   const bell = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
   function termsOf(d, id, y = d.y) { // his age and what he'd sign for. The same all year, so it's what you see before you pick him
     const k = d.z + '.' + y + '.' + id, a = 20 + Math.floor(15 * mix(k + 'a') ** 1.15), v = .85 + .3 * mix(k + 'm'), q = mix(k + 'c'); return { a, c: a > 32 ? 1 + (q > .5) : q < .15 ? 1 : q < .45 ? 2 : q < .75 ? 3 : 4, p: ceil(P[id].ovr, a, mix(k + 'p')), m: Math.max(DYN.min, Math.round(market(P[id].ovr) * (y === 1 ? .6 : v))) };
+  }
+  function catchUp(c) { // seasons from before threes, steals and blocks were counted get an estimate, from what he does now and how good he was then. c = your own player, who's in the player list already
+    const q = P[ME]; if (!c.log?.some(x => x.stl == null)) return c; return { ...c, log: c.log.map(x => { if (x.stl != null) return x; const z = Math.max(.4, Math.min(1.15, (x.o - 58) / Math.max(12, q.ovr - 58))); return { ...x, t3: r1(q.t3 * z * Math.min(1.2, x.pts / Math.max(5, q.pts * z))), stl: r1(q.stl * z), blk: r1(q.blk * z) }; }) };
   }
   const STARS = 24, bounce = i => { const big = P[i].mask & 24 && !(P[i].mask & 7), v = (tendLv(2, i) * 23 + .5) / (big ? 9 : 4.5); return Math.max(0, Math.min(1, v)); };   // how good a dunker he is, 0 to 1, from how often he dunked for his size
   class DynastyRoom extends LocalRoom {
@@ -1151,7 +1155,7 @@
       const s = this.s, d = s.dyn, lg = s.results.lg, t = lg.pl[0], h = d.hist.at(-1), v = lg.s[0] + (h.r === 4 ? 4 : 0) + P[ME].ovr * .15; if (d.best && d.best.s >= v) return; d.best = { s: r1(v), y: d.y, w: h.w, l: h.l, r: h.r, ro: t.roster, dy: t.dy || {}, sys: t.sys, co: t.coach, k: d.me.k, o: P[ME].ovr };
     }
     yearOf(id, t, a) { // his season in numbers: five scorers share the ball, the same way as in the awards, and older men miss more games
-      const q = P[id], k = Math.min(1, 100 / Object.values(t.roster).reduce((n, i) => n + P[i].pts, 0)) ** .7, hurt = t.dy?.[id] < -2 && id === ME ? 9 : 0; return { o: r1(q.ovr + (hurt ? t.dy[id] : 0)), pts: r1(q.pts * k), reb: r1(q.reb * (.55 + .45 * k)), ast: r1(q.ast * (.3 + .7 * k)), g: 82 - hurt - Math.floor(11 * Math.random() ** 1.4) - (a > 35 ? 10 : a > 32 ? 5 : 0) };
+      const q = P[id], k = Math.min(1, 100 / Object.values(t.roster).reduce((n, i) => n + P[i].pts, 0)) ** .7, hurt = t.dy?.[id] < -2 && id === ME ? 9 : 0; return { o: r1(q.ovr + (hurt ? t.dy[id] : 0)), pts: r1(q.pts * k), reb: r1(q.reb * (.55 + .45 * k)), ast: r1(q.ast * (.3 + .7 * k)), t3: r1((q.t3 || 0) * k), stl: q.stl, blk: q.blk, g: 82 - hurt - Math.floor(11 * Math.random() ** 1.4) - (a > 35 ? 10 : a > 32 ? 5 : 0) };
     }
     async summer(team) { // everybody gets a year older. team = {n, c}: who signs you if you were fired
       const s = this.s, d = s.dyn = { ...s.dyn }, p = this.p(this.me); if (s.phase !== 'done' || d.over) return; const was = {}, out = [], men = {}, sack = d.sack; let early, crown; if (sack) { delete d.sack; d.trust = DYN.trust; p.roster = { [SLOTS.find(x => p.roster[x] === ME)]: ME }; d.men = { [ME]: d.men[ME] }; if (team) { p.tn = team.n; p.tc = team.c; } }
