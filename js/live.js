@@ -7,25 +7,26 @@
   const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const BEAT = 850, BEATS = 22, HALT = BRK / BEAT, five = t => SLOTS.map(x => P[t.roster[x]]), id = (lg, k, j) => lg.z + '.q' + k + '.' + j;   // the big call comes before possession HALT
   const SLOPE = 5.2, helped = f => [0, 1].map(i => did(f & (1 << 1 + i | 1 << 5 + i | 1 << 7 + i | 1 << 10 - i)) * (i ? -1 : 1));   // how much a and b were helped: by their own good decisions and by the other bench's mistakes
-  const gap = M => { const a = Math.abs(M); return a < CLOSE ? 1 : Math.min(19, 3 + Math.floor((a - CLOSE) * SLOPE)); };   // how many points are between them
+  const gap = M => { const a = Math.abs(M); if (a < CLOSE) return 1; const p = 3 + (a - CLOSE) * SLOPE; return Math.floor(p < WIDE ? p : WIDE + (p - WIDE) * .6); }, WIDE = 20;   // how many points are between them. No limit, but from 20 on every step is smaller, so 30 is a real blowout and 40 is rare
 
   /* ---------- which story ---------- */
   function story(X, L, r) { // q = the team it's about
     const M = X - L, w = M >= 0 ? 0 : 1, fav = X >= 0 ? 0 : 1, g = gap(M), s = Math.min(1, Math.abs(X) / 1.1), e = 1 - s, up = w !== fav;   // s = how clear the favourite is, up = the other team wins
-    const W = g > 7 ? up ? { upset: .6 + 4 * s, take: 1.3, cruise: 1.2 * e, open: 2.4 * e } : { cruise: .8 + 5 * s, take: 1.4 - .5 * s, open: 2.4 * e }
+    const W = g >= WIDE ? { cruise: 3, take: 1.6 } : g > 7 ? up ? { upset: .6 + 4 * s, take: 1.3, cruise: 1.2 * e, open: 2.4 * e } : { cruise: .8 + 5 * s, take: 1.4 - .5 * s, open: 2.4 * e }
       : g > 2 ? { scare: .5 + 2.6 * s, back: 1.3, swap: .2 + 2.6 * e, take: 1.3 - .4 * s, rock: .9, upset: up ? 2 * s : 0 }
       : { scare: .8 + 2 * s, back: 1.5, swap: .4 + 2.8 * e, rock: 1.2, take: .9 };
     let t = r() * Object.values(W).reduce((a, b) => a + b, 0); const kind = Object.keys(W).find(k => (t -= W[k]) < 0) || 'swap', h = r();
     return { kind, w, g, q: kind === 'scare' ? h < .5 + .5 * s ? fav : 1 - fav : kind === 'back' ? h < .5 + .25 * s ? fav : 1 - fav : kind === 'take' ? g > 6 || h < .68 ? w : 1 - w : w };
   }
   function ends(lg, k, j, col, X, L, f, who) { // the score with a few seconds left. f = what people did, who = the team with the last shot (0 or 1), if it comes to one
-    const M = X + did(f) - L, M0 = X - L, r = rng(hash(id(lg, k, j)) * 13 + 7), H = Math.round((col ? 68 : 101) + r() * (col ? 10 : 15)) - (story(X, L, rng(hash(id(lg, k, j)) * 29 + 11)).kind === 'rock' ? col ? 11 : 15 : 0), dif = (M, w) => w >= 0 ? w ? 1 : -1 : M >= 0 ? gap(M) : -gap(M), d0 = dif(M0, -1), more = dif(M, who) - d0, [a, b] = helped(f).map(v => Math.round(v * SLOPE)), up = Math.max(a, b + more);   // what people do only ever adds points, for one team or the other. Points that people already saw can't be taken back
+    const M = X + did(f) - L, M0 = X - L, r = rng(hash(id(lg, k, j)) * 13 + 7), H = Math.round((col ? 68 : 101) + r() * (col ? 10 : 15)) - (story(X, L, rng(hash(id(lg, k, j)) * 29 + 11)).kind === 'rock' ? col ? 11 : 15 : 0) + Math.round(Math.max(0, gap(M0) - WIDE + 1) * .5), dif = (M, w) => w >= 0 ? w ? 1 : -1 : M >= 0 ? gap(M) : -gap(M), d0 = dif(M0, -1), more = dif(M, who) - d0, [a, b] = helped(f).map(v => Math.round(v * SLOPE)), up = Math.max(a, b + more);   // what people do only ever adds points, for one team or the other. Points that people already saw can't be taken back
     return [H + Math.min(0, d0) + up, H - Math.max(0, d0) + up - more];
   }
   /* ---------- how it goes, seen from team q: how far they're ahead after every possession ---------- */
   const line = p => Array.from({ length: BEATS + 1 }, (_, n) => { const i = Math.max(0, p.findIndex((x, h) => h === p.length - 2 || n <= p[h + 1][0])), [a, u] = p[i], [b, v] = p[i + 1]; return u + (v - u) * Math.min(1, Math.max(0, (n - a) / (b - a))); });
   function arc(kind, D, r) {
     const u = (a, b) => a + (b - a) * r();
+    if (D >= WIDE) { const s = D - (kind === 'take' ? u(10, 14) : u(-4, 8)); return kind === 'take' ? line([[0, s], [4, s - .5], [13, D - u(1, 4)], [BEATS, D]]) : line([[0, s], [7, s + u(-1.5, 1.5)], [14, (s + D) / 2 + u(-1.5, 1.5)], [BEATS, D]]); }   // a blowout: it's one already, or somebody turns it into one
     if (kind === 'cruise') { const s = Math.min(17, Math.max(9.5, D + u(-2, 3))); return line([[0, s], [7, s + u(-1.5, 1.5)], [14, (s + D) / 2 + u(-1.5, 1.5)], [BEATS, D]]); }
     if (kind === 'scare') return line([[0, u(8.5, 11)], [3, u(9.5, 11.5)], [17, D > 5 ? 4 : D > 0 ? u(.5, 2) : u(-1, .5)], [BEATS, D]]);
     if (kind === 'back') return line([[0, u(-7, -4.5)], [8, u(-10, -8.5)], [18, D > 0 ? u(-.5, 1.5) : u(-3, -1.5)], [BEATS, D]]);
