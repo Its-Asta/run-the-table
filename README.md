@@ -327,6 +327,8 @@ On the dynasty screen you can create a player: name, number, position, archetype
 
 **Height.** A tall man for his position rebounds, blocks and passes better, but he scores and steals a bit less and gets fewer fast breaks. A short one is the other way round, and he gets shot over when he guards somebody much taller.
 
+**How he plays.** Every summer you also choose how he plays next season (`WAYS` in `js/engine.js`): balanced, shoot first, run the offense, crash the boards or lock people up. That moves about 10 to 30% of a stat up and others down, and his rating stays the same. The new numbers count for the team too: what the system asks for, too many scorers, the awards. A triple-double average is possible at every position, but for a center it mostly takes a Passing Hub, and it takes years of training for nothing but passing and rebounding.
+
 **His story.** Every summer something comes up, and often something at the trade deadline and before the playoffs too: a shoe deal, trouble with the coach, a bad shoulder an hour before Game 1. There are 27 of these in `js/career.js`, each with two or three answers, and some answers are a gamble. They move his fame, the locker room, his training, the owner's patience, or the team's rating until the season is over. A locker room at 90 is worth a rating point a season, and one at 10 costs a point. On fast forward nothing comes up during the season.
 
 **Fast breaks.** Once a series at most, he steals the ball and you finish it yourself, with the same controls as the dunk contest. You choose the dunk: a harder one lifts the team more that night, a miss costs you, and a layup is always worth a little. It counts for less than a timeout at the right moment.
