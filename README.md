@@ -113,6 +113,7 @@ Swipe up to shoot. The direction of your swipe is your aim and its speed is your
 | `index.html`, `styles.css`, `img`, `fonts` | The page and its look |
 | `js/engine.js` | Game rules, solo mode, pass and play, and bots |
 | `js/ui.js` | All the screens |
+| `js/shoe.js` | Your player's own shoe: the drawing and how well it sells |
 | `js/live.js` | The last five minutes of a live game: which story it tells, the win chance and the big call |
 | `js/hoop.js` | The hoop on the home screen, the last shot and the three-point contest |
 | `js/dunk.js` | The dunk contest: the player, the court and the swipes |
@@ -337,6 +338,8 @@ On the dynasty screen you can create a player: name, number, position, archetype
 **Awards.** Every season ends with an MVP, a scoring champ, a Defensive Player of the Year and two All-NBA teams, and a dynasty also has a Rookie of the Year. The rankings are `ranks()` in `js/extra.js`, from the same numbers as the box scores. The defensive award counts steals, blocks and how good a defender he is (`data/def.js`), so guards and wings can win it too. The results screen says how close your player came, and it says so when his rival took one from him. Awards make him more famous.
 
 **Stars who want out.** In the summer, one of your best three men can ask for a trade: because you keep losing, because he earns a lot less than he's worth, or because he asked last year and didn't get his way. You can talk him round (a better locker room helps), pay him, trade him for one of up to three men, or say no. Saying no costs 14 points of locker room, he plays 1.5 points worse, and he costs more to sign again, until you reach a final. At the trade deadline the best man of a losing team can want out too. You offer one of your own men and get one try, and the chance is on the button. It doesn't use up a trade. Both work without your own player as well. The code is `fedUp()`, `answer()`, `wantOut()` and `steal()` in `DynastyRoom`.
+
+**His own shoe.** When a shoe company calls, he can design one: colors for the body, sole, stripe and laces, six patterns and a name. How it sells depends on his fame (the most), last season and his awards, the build and the price, never on the looks. The screen shows the chance of every result before he releases it, and he can wait a year. A classic gets a second version later and hangs next to his jersey when he retires. After a flop the company only comes back when he has a big season. The drawing and the numbers are in `js/shoe.js`.
 
 **The last possession.** When the two of them meet in the playoffs, a game comes down to them if it ends up within 0.75 of 0 instead of 0.32, once a series at most. Whoever is behind takes the shot. If that's your player, his rival gets one jump and can be faked out of it. If it's the rival, you get the one jump, and good timing can block it. Winning one is worth some fame, and the results screen keeps count.
 

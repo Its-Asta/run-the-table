@@ -1266,14 +1266,25 @@
     /* the story: what's going on in his life. at = sum, mid (the trade deadline) or po (before the playoffs) */
     ctx() {
       const s = this.s, d = s.dyn, p = this.p(this.me), l = Object.values(p.roster).filter(i => i !== ME && P[i]), by = f => [...l].sort((a, b) => f(b) - f(a))[0], h = d.hist.at(-1) || {}, mate = by(i => this.now_(i)), kid = by(i => (i === mate ? -99 : 0) - (d.men[i]?.a || 30)), nm = i => i ? Career.last(P[i].name) : '';
-      return { n: d.me.n, a: d.men[ME]?.a || 19, o: P[ME].ovr, y: d.y, r: h.r ?? -1, w: h.w || 0, title: h.r === 4, mate: nm(mate), kid: kid === mate ? '' : nm(kid), co: p.coach ? Career.last(COACH[p.coach].name) : 'The coach', f: d.st.f, b: d.st.b, ...(d.riv && !d.riv.out ? { riv: Career.last(d.riv.n) } : {}), ...(d.me.dad ? { dad: d.me.dad.n } : {}) };
+      return { n: d.me.n, a: d.men[ME]?.a || 19, o: P[ME].ovr, y: d.y, r: h.r ?? -1, w: h.w || 0, title: h.r === 4, mate: nm(mate), kid: kid === mate ? '' : nm(kid), co: p.coach ? Career.last(COACH[p.coach].name) : 'The coach', f: d.st.f, b: d.st.b, ...(d.riv && !d.riv.out ? { riv: Career.last(d.riv.n) } : {}), ...(z => z ? { shoe: z.n } : {})(d.sho?.[(d.st?.now?.sh ?? d.sho.length) - 1]), ...(d.me.dad ? { dad: d.me.dad.n } : {}) };
     }
     tell(at, odds = 1) { // maybe something comes up
-      const d = this.s.dyn; if (!d.me || this.hush || Math.random() > odds) return; const st = { f: 10, b: 50, seen: {}, ...d.st }; this.s.dyn = { ...d, st }; const k = Career.next(at, this.ctx(), st.seen); st.now = k ? { k, at } : null; if (k) st.seen = { ...st.seen, [k]: d.y };
+      const d = this.s.dyn; if (!d.me || this.hush || Math.random() > odds) return; const st = { f: 10, b: 50, seen: {}, ...d.st }; this.s.dyn = { ...d, st }; const k = at === 'sum' && this.shoeCall() || Career.next(at, this.ctx(), st.seen); st.now = k ? { k, at } : null; if (k) st.seen = { ...st.seen, [k]: d.y };
+    }
+    worthIt(e) { const st = this.s.dyn.st, up = (v, x = 0) => Math.round(Math.max(0, x > 0 ? v + x * Math.min(1, (100 - v) / 65) : v + x)) - v; return { ...e, f: up(st.f, e.f), b: up(st.b, e.b) }; }   // the higher it already is, the less it goes up
+    /* His own shoe. d.sho = every one he made: the design (see js/shoe.js) with y: the season, a: his age, r: how it did (0 to 3) and k: thousands of pairs. d.shw = the season he told them to wait */
+    shoeCall() { // does the shoe company call this summer? They don't forget that you said later, a flop can try again after a big season, and anything else gets a new one after four years
+      const d = this.s.dyn, z = d.sho?.at(-1), h = d.hist.at(-1); if (d.shw) return 'shoew'; if (!z || !window.Shoe) return null; if (!z.r) return h.r > 2 || d.me.log.at(-1)?.aw?.includes('MVP') ? 'shoea' : null; return d.y - z.y < 4 || Math.random() > .6 ? null : z.r > 2 ? 'shoe2' : 'shoen';
+    }
+    shoeFor() { const d = this.s.dyn, z = d.sho?.at(-1); return { f: d.st.f, r: d.hist.at(-1)?.r ?? 1, aw: d.me.log.at(-1)?.aw || [], ...(z?.r > 2 ? { v: 1 } : z && !z.r ? { bad: 1 } : {}) }; }   // what decides how well it sells
+    async release(x) { // his design comes out now. Nothing = not this year
+      const s = this.s, d = s.dyn, now = d.st?.now, o = now && !now.t ? Career.find(now.k).o.findIndex(o => o.shoe) : -1; if (o < 0) return; if (!x) { s.dyn = { ...d, shw: d.y, st: { ...d.st, now: { ...now, o, ok: true, t: 'Not this year. They\'ll call you again next summer.', e: {} } } }; return this.emit(); }
+      if (!window.Shoe.fine(x)) throw Error('Give your shoe a name'); const z = window.Shoe.drop(x, this.shoeFor()), e = this.worthIt(z.e), sho = [...(d.sho || []), { n: x.n.trim().slice(0, 16), c: [...x.c], t: x.t, b: x.b, p: x.p, y: d.y, a: d.men[ME].a, r: z.r, k: z.k }];
+      s.dyn = { ...d, sho, shw: 0, st: { ...d.st, f: d.st.f + e.f, b: d.st.b + e.b, now: { ...now, o, ok: z.r > 1, t: z.t, e, sh: sho.length - 1 } } }; this.emit();
     }
     async choose(i) { // he picks option i
-      const s = this.s, d = s.dyn, st = d.st, now = st?.now; if (!now || now.t) return; const r = Career.decide(now.k, i, this.ctx()); if (!r) return; const gain_ = (v, x = 0) => Math.round(Math.max(0, x > 0 ? v + x * Math.min(1, (100 - v) / 65) : v + x)) - v, e = r.e = { ...r.e, f: gain_(st.f, r.e.f), b: gain_(st.b, r.e.b) };   // the higher it already is, the less it goes up
-      s.dyn = { ...d, trust: Math.max(1, Math.min(DYN.top, d.trust + (e.o || 0))), st: { ...st, f: st.f + e.f, b: st.b + e.b, now: { ...now, o: i, ...r } } }; if (e.g && s.sum?.me) { s.sum = { ...s.sum, me: { ...s.sum.me, l: s.sum.me.l.map(v => v + e.g) } }; this.workOut(); }
+      const s = this.s, d = s.dyn, st = d.st, now = st?.now; if (!now || now.t) return; if (Career.find(now.k).o[i]?.shoe) return; const r = Career.decide(now.k, i, this.ctx()); if (!r) return; const e = r.e = this.worthIt(r.e);
+      s.dyn = { ...d, ...(now.k === 'shoew' ? { shw: 0 } : {}), trust: Math.max(1, Math.min(DYN.top, d.trust + (e.o || 0))), st: { ...st, f: st.f + e.f, b: st.b + e.b, now: { ...now, o: i, ...r } } }; if (e.g && s.sum?.me) { s.sum = { ...s.sum, me: { ...s.sum.me, l: s.sum.me.l.map(v => v + e.g) } }; this.workOut(); }
       if (e.t || e.h) this.feel(e.t || 0, e.h || 0); this.emit();
     }
     feel(t, h) { // change the team's rating by t and his own by h until the season is over. In the summer it's for next season

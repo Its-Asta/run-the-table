@@ -9,10 +9,23 @@
      c = { n: his name, a: age, o: rating, y: season, r: how far the team went, w: wins, title, mvp, mate: the best teammate, kid: the youngest one, co: the coach, riv: the rival, f: fame, b: locker room, dad } */
   const STORY = [
     // summer
-    { k: 'shoe', at: 'sum', if: c => c.f > 14, q: c => `Two shoe companies want you. The big one offers more money. The small one says you can design your own.`, o: [
+    { k: 'shoe', at: 'sum', if: c => c.f > 14 && !c.shoe, q: c => `Two shoe companies want you. The big one offers more money. The small one says you can design your own.`, o: [
       { l: 'Take the big brand', w: ['Your face is on a billboard in every city. Kids know your shoes before they know your name.', { f: 10 }] },
-      { l: 'Design your own shoe', p: .55, w: ['It sells out in one morning. People queue overnight for the next one.', { f: 18 }], x: ['The sole comes off in a summer game. On camera. Twice.', { f: -5 }] },
+      { l: 'Design your own shoe', shoe: 1, w: ['', {}] },
       { l: 'No shoes, just the gym', w: ['No photo shoots and no meetings. Just you and a rack of balls at 6 in the morning.', { g: 2 }] }] },
+    // his own shoe (js/shoe.js). These come from shoeCall() in js/engine.js, never by chance
+    { k: 'shoew', at: 'sum', if: () => false, q: () => 'The small shoe company is still waiting. They kept a machine free for you.', o: [
+      { l: 'Design your shoe', shoe: 1, w: ['', {}] },
+      { l: 'Not for me', w: ['They understand. They send you a pair of slippers anyway.', { g: 1 }] }] },
+    { k: 'shoea', at: 'sum', if: () => false, q: c => `Everybody has forgotten about the ${c.shoe}. After a season like that, the company wants to try again.`, o: [
+      { l: 'Design another one', shoe: 1, w: ['', {}] },
+      { l: 'Once was enough', w: ['Your old pairs are collector\'s items now. For the wrong reasons.', { b: 3 }] }] },
+    { k: 'shoen', at: 'sum', if: () => false, q: c => `The shelves are empty where the ${c.shoe} used to be. The company wants a new one.`, o: [
+      { l: 'Design the next one', shoe: 1, w: ['', {}] },
+      { l: 'One shoe is enough', w: ['You keep wearing the old ones. They fit like socks by now.', { g: 1 }] }] },
+    { k: 'shoe2', at: 'sum', if: () => false, q: c => `People still queue for the ${c.shoe}. The company wants a second version.`, o: [
+      { l: 'Design the second version', shoe: 1, w: ['', {}] },
+      { l: 'Leave a classic alone', w: ['Some things don\'t need a sequel.', { f: 4 }] }] },
     { k: 'camp', at: 'sum', q: () => 'A retired champion runs private workouts every summer, and he just called you. It\'s the same week as the team\'s trip.', o: [
       { l: 'Work out with the champion', w: ['He makes you shoot until you can\'t lift your arms. Then he makes you do it again.', { g: 3, b: -5 }] },
       { l: 'Go on the team trip', w: ['Three days on a boat. By the end, everybody knows everybody\'s worst story.', { b: 12 }] }] },
@@ -121,8 +134,8 @@
     { t: 'The greatest of all time', s: n => `There used to be an argument about who the greatest is. ${n} ended it.` }];
   function legacy(d) { // everything that's left of him when it's over. d = the dynasty
     const log = d.me.log, t = d.hist.filter(h => h.r === 4).length, mvp = count(log, 'MVP'), fm = count(log, 'Finals MVP'), dp = count(log, 'Defensive Player of the Year'), sc_ = count(log, 'Scoring champ'), nba = count(log, 'All-NBA First Team') + count(log, 'All-NBA Second Team'), top = Math.max(...log.map(x => x.o)), at = k => { const c = chase(log, k); return c.place || 99; }, pl = { pts: at('pts'), reb: at('reb'), ast: at('ast') };
-    const w = p => p === 1 ? 6 : p <= 5 ? 4.5 : p <= 10 ? 3.5 : p <= 25 ? 2.2 : p <= 50 ? 1.2 : 0, sc = mvp * 2.6 + fm * 1.4 + t * 1.3 + dp * 1 + sc_ * .4 + w(pl.pts) + .7 * w(pl.reb) + .7 * w(pl.ast) + Math.max(0, top - 91) * .5 + (d.st?.f || 0) / 50;
-    const v = sc >= 44 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { z: d.z, n: d.me.n, no: d.me.no, at: d.me.at, kind: d.me.kind, ...(d.me.arc?.length ? { arc: d.me.arc, ...(d.me.leg ? { leg: 1 } : {}) } : {}), ht: d.me.ht, k: d.best?.k || d.me.k, gen: d.me.dad?.gen || 1, y: log.length, t, mvp, fm, dp, sct: sc_, nba, roy: count(log, 'Rookie of the Year'), as: log.filter(x => x.as).length, dc: log.filter(x => x.dc).length, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
+    const w = p => p === 1 ? 6 : p <= 5 ? 4.5 : p <= 10 ? 3.5 : p <= 25 ? 2.2 : p <= 50 ? 1.2 : 0, shoes = (d.sho || []).filter(x => x.r > 1).sort((a, b) => b.r - a.r || b.k - a.k), sc = mvp * 2.6 + fm * 1.4 + t * 1.3 + dp * 1 + sc_ * .4 + Math.min(1.5, shoes.reduce((a, x) => a + (x.r > 2 ? 1 : .3), 0)) + w(pl.pts) + .7 * w(pl.reb) + .7 * w(pl.ast) + Math.max(0, top - 91) * .5 + (d.st?.f || 0) / 50;
+    const v = sc >= 44 && mvp > 4 && t > 4 ? 4 : sc >= 21 ? 3 : sc >= 11 ? 2 : sc >= 6 ? 1 : 0; return { z: d.z, n: d.me.n, no: d.me.no, at: d.me.at, kind: d.me.kind, ...(d.me.arc?.length ? { arc: d.me.arc, ...(d.me.leg ? { leg: 1 } : {}) } : {}), ht: d.me.ht, k: d.best?.k || d.me.k, gen: d.me.dad?.gen || 1, y: log.length, t, mvp, fm, dp, sct: sc_, nba, roy: count(log, 'Rookie of the Year'), ...(shoes[0] ? { shoe: shoes[0] } : {}), as: log.filter(x => x.as).length, dc: log.filter(x => x.dc).length, top, pl, tot: { pts: total(log, 'pts'), reb: total(log, 'reb'), ast: total(log, 'ast') }, v, sc: Math.round(sc * 10) / 10 };
   }
   /* His son: he starts with some of what his father was good at (up = points on each skill), and the better the father, the better the odds of a high ceiling (lift). gen = 2 for the son, 3 for the grandson */
   const SUFFIX = { 2: ' Jr.', 3: ' III', 4: ' IV', 5: ' V', 6: ' VI' };
