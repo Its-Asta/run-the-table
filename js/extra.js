@@ -29,26 +29,16 @@
       const gx = m.x?.[j]; if (gx) [[5, A, B, m.b], [6, B, A, m.a]].forEach(([q, us, them, o]) => { if (!gx[q]) return; const z = guardOf(us.roster, them.roster, gx[q] - 1, col), l = lines.find(l => l.i === o && l.p.id === z.A); l.pts = Math.round(z.A && P[z.A].pts * share(them, col ? 66 : 95, .9) * (1 - .13 * z.v) * (.9 + .2 * (mixed(lg.z + '.d' + k + '.' + j + q) % 1000) / 1000)); });   // what their star scores depends on who's on him
       const sum = i => lines.filter(l => l.i === i).reduce((a, l) => a + l.pts, 0) + Math.round((col ? 6 : 12) + r() * (col ? 6 : 11)), w = x === '1' ? m.a : m.b, l = w === m.a ? m.b : m.a; let sw = sum(w), sl = sum(l); if (sw <= sl) { const mid = Math.round((sw + sl) / 2), gap = 1 + Math.floor(r() * 9); sw = Math.max(sw, mid + gap); sl = sw - gap; }
       const f = m.x?.[j]?.[4] || 0; if (f & 25) { // the ending people saw: up to the last seconds the score is e, and a last shot decides it by one
-        const e = level(lg, k, j, col, f & 1), a = x === '1', hi = Math.max(...e), v = mixed(lg.z + '.f' + k + '.' + j); if (f & 24) [sw, sl] = (f & 8 ? a : !a) ? [hi + 3, hi + 2] : [hi + 2, hi + 1]; else { const own = e[a ? 1 : 0]; sw = hi + 2 + v % 5; sl = Math.min(sw - 2, own + v % 3); }
+        const o = m.x[j], e = level(lg, k, j, col, o), a = x === '1', hi = Math.max(...e), lo = Math.min(...e), v = mixed(lg.z + '.f' + k + '.' + j), hit = f & 8 ? a : !a; if (o[9] != null) [sw, sl] = f & 24 && hit ? [hi + 1, hi] : [hi, lo]; else if (f & 24) [sw, sl] = hit ? [hi + 3, hi + 2] : [hi + 2, hi + 1]; else { const own = e[a ? 1 : 0]; sw = hi + 2 + v % 5; sl = Math.min(sw - 2, own + v % 3); }
       }
       return { w, sw, sl, lines };
     });
   }
-  /* ---------- the last three minutes ----------
-     22 possessions, one every BEAT milliseconds, always the same for everyone in the room. Each team goes on one run of four straight baskets. A timeout after the
-     second basket of a run takes the last two away. Those points come later, so the score before the final seconds is always e, whatever people do. */
-  const BEAT = 850, BEATS = 22;
-  function ending(lg, k, j, col, stop = [], on = [], nt = []) { // stop[i] = from which possession on the run of team i (0 or 1) is over. on[i] = who team i put on the other team's star, nt[i] = team i's lineup tonight
-    const m = lg.po[k], r = rng(hash(lg.z + '.q' + k + '.' + j) * 17 + 3), N = [stepIn(teamAt(lg, m.a), nt[0]), stepIn(teamAt(lg, m.b), nt[1])], T = N.map(five), first = r() < .5 ? 0 : 1, side = n => (n + first) % 2, x1 = r() < .5 ? 0 : 1, s1 = side(1) === x1 ? 1 : 2, runs = [{ i: x1, s: s1 }, { i: 1 - x1, s: s1 + 9 }];
-    const pts = Array(BEATS).fill(0), can = Array(BEATS).fill(false), tail = [[], []], top = Math.round((col ? 64 : 97) + r() * (col ? 9 : 12)), e = [top, top + Math.floor(r() * 5) - 2];
-    const threes = Array.from({ length: BEATS }, () => r()); for (const q of runs) for (let b = 0; b < 4; b++) { pts[q.s + 2 * b] = b < 2 && threes[q.s + 2 * b] < .4 ? 3 : 2; can[q.s + 2 * b] = b > 1; }
-    [0, s1 + 7, s1 + 8].forEach(n => { if (threes[n] < .5) pts[n] = 2; }); if (s1 === 2 && threes[1] < .5) pts[1] = 2; for (let n = s1 + 16; n < BEATS; n++) tail[side(n)].push(n);
-    const early = [0, 1].map(i => pts.reduce((a, v, n) => a + (side(n) === i ? v : 0), 0)), start = e.map((v, i) => v - early[i] - 2); let owed = [2, 2];
-    for (const q of runs) if (stop[q.i] != null) for (let b = 2; b < 4; b++) { const n = q.s + 2 * b; if (n >= stop[q.i]) { owed[q.i] += pts[n]; pts[n] = 0; } }
-    [0, 1].forEach(i => { const l = tail[i], n = owed[i] > 4 ? [3, 3] : owed[i] > 2 ? [2, 2] : threes[l[0]] < .5 ? [0, 2] : [2, 0]; l.slice(-2).forEach((z, h) => pts[z] = n[h]); });
-    let ev; return { e, start, runs, get ev() { return ev ||= window.Calls.plays(T, side, pts, start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5, [0, 1].map(i => { if (!on[i]) return null; const us = N[i].roster, z = guardOf(us, N[1 - i].roster, on[i] - 1, col), l = [...T[i]]; [l[z.star], l[z.k]] = [l[z.k], l[z.star]]; return l; })); } };
+  /* The score with a few seconds left, for games that ended live or with a last shot. The plays before that are in js/live.js. o = the row of the game */
+  function level(lg, k, j, col, o, who = o[4] & 8 ? 0 : o[4] & 16 ? 1 : -1) {
+    if (!(o[4] & 1)) { const v = (col ? 66 : 98) + mixed(lg.z + '.m' + k + '.' + j) % (col ? 9 : 13); return [v, v]; }
+    if (o[9] != null) return window.Live.ends(lg, k, j, col, o[9], o[10], o[4], who); const r = rng(hash(lg.z + '.q' + k + '.' + j) * 17 + 3); r(); r(); const top = Math.round((col ? 64 : 97) + r() * (col ? 9 : 12)); return [top, top + Math.floor(r() * 5) - 2];   // games from before the stories
   }
-  const level = (lg, k, j, col, live) => { if (live) return ending(lg, k, j, col).e; const v = (col ? 66 : 98) + mixed(lg.z + '.m' + k + '.' + j) % (col ? 9 : 13); return [v, v]; };   // the score with a few seconds left
   const aWin = z => `${/^8/.test(z.sw) ? 'an' : 'a'} ${z.sw}-${z.sl} win`;
   function moment(lg, k, col) { // the performance people will remember from a series
     const g = games(lg, k, col), n = g.length, most = needs(lg.po[k]) * 2 - 1, best = g.flatMap((x, j) => x.lines.filter(l => l.i === x.w).map(l => ({ l, j, v: value(l) + (j === most - 1 ? 14 : j === n - 1 ? 5 : 0) + (l.reb > 9 && l.ast > 9 && l.pts > 9 ? 12 : 0) }))).reduce((a, b) => b.v > a.v ? b : a), { l, j } = best, z = g[j], at = most > 1 ? ` in Game ${j + 1}` : '', nm = short(l.p.name);
@@ -171,5 +161,5 @@
     const f = rbSim(s, T); let w = 0, t = 0; for (let k = 0; k < n; k++) { const x = f(); w += x.w; t += x.r === 4 || x.top ? 1 : 0; } return { w: w / n, t: t / n };
   }
 
-  window.Extra = { dynOf, rbPaid, rbOn, rbTeams, rbMen, rbCoaches, rbBest, rbSim, rbOften, ending, level, BEAT, BEATS, awards, games, moment, report, moveName, teamAt, expWins, short };
+  window.Extra = { dynOf, rbPaid, rbOn, rbTeams, rbMen, rbCoaches, rbBest, rbSim, rbOften, level, awards, games, moment, report, moveName, teamAt, expWins, short };
 })();

@@ -20,6 +20,7 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
 
   /* ---------- the lines ----------  {p} = the man with the ball, {d} = the defender, {a} = the passer, {r} = who gets the rebound. * = a big moment */
   const S = {
+    ft1: ['{p} makes one of two at the line', '{d} fouls {p}. He hits the first and misses the second', '{p} splits a pair of free throws'],
     three: ['{p} pulls up from three. Good!', '{p} for three... got it!', '{p}, hand in his face. Three!', '{p} rises over {d}. Three!', '{p} walks right into a three. Good!', '{p} sizes up {d} and hits the three', '{d} goes under the screen. {p} makes him pay', '{p} from the top of the arc. Yes!', '{d} gives {p} a step. That\'s three.', '{p} dribbles into the three. Pure.'],
     threeA: ['{a} kicks it out to {p}. Three!', '{a} finds {p} wide open. Three!', '{p} catches and fires. Three!', '{a} drives and dishes. {p} for three!', '{a} swings it to {p}. Splash!', '{d} is late. {p} hits the three', 'Good ball movement. {p} for three!', '{a} draws two and finds {p}. Three!'],
     corner: ['{p} from the corner. Money!', '{a} to {p} in the corner. Splash!', 'Corner three, {p}!', '{p} is all alone in the corner. Three!'],
@@ -73,14 +74,14 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
   const bare = n => n.replace(/ \(.*\)$/, ''), last = n => { const a = bare(n).split(' '); return a.length < 2 ? n : a.slice(1).join(' ').replace(/ (Jr\.|Sr\.|II|III|IV)$/, ''); };
 
   /* five against five. side(n) = whose ball it is, pts = what the possession brings (0, 2 or 3), start = the score before it */
-  function plays(F, side, pts, start, seed, G = []) { // G[n] = team n's five in the order of the men they're guarding, if that isn't position by position
+  function plays(F, side, pts, start, seed, G = [], heroes = []) { // G[n] = team n's five in the order of the men they're guarding, if that isn't position by position. heroes = [{ i: team, from, to, p }]: who takes every shot of theirs for a while
     const all = F.flat(), same = {}, sc = [...start], used = new Set(), sum = {}, prev = [null, null]; all.forEach(p => same[last(p.name)] = (same[last(p.name)] || 0) + 1);
     return pts.map((v, n) => {
       const i = side(n), A = F[i], r = rng(seed + n * 7919), them = F[1 - i], pickW = l => { let t = r() * l.reduce((a, x) => a + x[1], 0); return (l.find(x => (t -= x[1]) < 0) || l[0])[0]; }, one = (l, w) => pickW(l.map(x => [x, Math.max(1e-6, w(x))]));
       let B = them; const use = p => p.pts ** 1.35 * (has(p, 'clutch') ? 1.3 : 1) * (prev[i] === p ? 1.25 : 1), blk = B.reduce((a, p) => a + p.blk, 0) / 5, stl = B.reduce((a, p) => a + p.stl, 0) / 5, rem = (k, p) => VICTIM[k][p.name] && B.find(d => VICTIM[k][p.name].split('|').includes(d.name));
       /* 1. what happens, weighed by what these ten men really do */
-      const [k, p] = pickW(A.flatMap(p => { const t = tend(p), u = use(p);
-        return v === 3 ? [[['three', p], u * t.t3 * .36], [['and1', p], u * (t.rim + t.paint) * .028]]
+      const hero = heroes.find(x => x.i === i && n >= x.from && n <= x.to)?.p, [k, p] = pickW((hero ? A.filter(p => p === hero) : A).flatMap(p => { const t = tend(p), u = use(p);
+        return v === 1 ? [[['ft1', p], u * (t.ftr + .05)]] : v === 3 ? [[['three', p], u * t.t3 * .36], [['and1', p], u * (t.rim + t.paint) * .028]]
           : v ? [[['dunk', p], u * t.dunk * (has(p, 'air') || has(p, 'power') ? 1.7 : 1.1)], [['lay', p], u * Math.max(.02, t.rim - t.dunk) * .58], [['paint', p], u * t.paint * .42], [['mid', p], u * t.mid * .43], [['ft', p], u * t.ftr * t.ftp ** 2 * .22]]
             : [[['m3', p], u * t.t3 * .62], [['mm', p], u * t.mid * .5], [['mr', p], u * (t.rim + t.paint) * .3], [['block', p], u * (.12 + t.rim + t.paint) * .3 * blk], [['steal', p], u * .2 * stl], [['to', p], u * .035], [['charge', p], u * t.rim * .07], [['ft0', p], u * t.ftr * (1 - t.ftp) ** 2 * .55]]; }));
       /* 2. who guards him: the man at his position, or somebody who helps */
@@ -88,7 +89,7 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
       const on = r() < .78 && B.includes(mate) ? mate : one(B, () => 1), tall = d => ((d.tall || 78) >= 80 ? 3 : (d.tall || 78) >= 77 ? 1 : .25) * (d.blk + .4), pass = one(A.filter(x => x !== p), x => (x.ast + .3) ** 1.5 * (has(x, 'dime') ? 1.4 : 1)), reb = one(B, x => (x.reb + .5) * (has(x, 'glass') ? 1.5 : 1)), h = r(), q = r();
       let d = on, a = null, pool = null, line = null; const L = (...l) => pickW(l.filter(x => x && x[1] > 0)), T_ = (g, w) => has(p, g) ? w : 0, fed = x => { a = pass; return x; };
       const duo = () => { const l = DUOS.filter(z => z[1] === p.name && z[2].split(' ').includes(k) && A.some(x => x.name === z[0]) && !z[3].every(y => used.has(y))); if (!l.length || r() > .55) return false; const z = l[Math.floor(r() * l.length)]; a = A.find(x => x.name === z[0]); pool = z[3]; return true; };
-      if (v && k !== 'ft' && k !== 'and1' && duo()) { }
+      if (v > 1 && k !== 'ft' && k !== 'and1' && duo()) { }
       else if (k === 'three') {
         const as = h < t.a3 * (has(p, 'logo') ? .5 : has(p, 'step') ? .7 : 1), key = prev[i] === p && q < .3 ? 'again3' : as ? L(['threeA', 1], ['corner', t.c3 * 1.6 + T_('corner', 1)], ['big3', t.big ? 1.2 : 0], ['move', T_('move', 2)]) : L(['three', t.big ? 0 : 1], ['big3', t.big ? 1 : 0], ['logo', T_('logo', 2.6)], ['turn', T_('turn', .3)], ['wrist', T_('wrist', .5)], ['step', T_('step', 1.1)], ['stepX', T_('step', .2)], ['move', T_('move', 1)]); pool = S[key]; a = pass;
       } else if (k === 'and1') pool = t.dunk > .1 && q < .22 ? (d = one(B, tall), S.and1X) : S.and1;
@@ -99,6 +100,7 @@ Dikembe Mutombo:wag swat glass|Bill Russell:swat glass clutch|Ben Wallace=Big Be
       } else if (k === 'paint') { pool = S[t.big || has(p, 'post') ? L(['post', 1], ['postX', T_('post', 1.2) + T_('power', 1)], ['up', T_('up', 1.8)], ['hook', T_('hook', 1.6) + .15], ['sky', T_('sky', 6)], ['shake', T_('shake', 2.4)], ['shuffle', T_('shuffle', 1.3)], ['putb', T_('putb', 1)]) : L(['small', 1], ['tear', T_('tear', 1.8)], ['cross', T_('cross', .5)], ['hook', T_('hook', .8)], ['roll', T_('roll', .8)])]; a = pass; }
       else if (k === 'mid') { const as = h < t.a2 * .85; pool = S[prev[i] === p && q < .2 ? 'again2' : L(['mid', as ? 0 : 1], ['midA', as ? 1 : 0], ['pull', T_('pull', 1.2)], ['fade', T_('fade', 1.2) + .12], ['one', T_('one', 2)], ['over', T_('over', 1.6)], ['jab', T_('jab', 1.5)], ['bank', T_('bank', 2)], ['moveM', T_('move', 1.3)], ['sky', T_('sky', 6)], ['shake', T_('shake', 1.2)], ['shuffle', T_('shuffle', 1.2)])]; a = pass; }
       else if (k === 'ft') pool = has(p, 'granny') ? S.granny : S[L(['ft', 1], ['ftG', t.ftp > .84 ? 1 : 0], ['line', T_('line', 1)])];
+      else if (k === 'ft1') pool = S.ft1;
       else if (k === 'm3') pool = S[L(['m3', 1], ['mlogo', T_('logo', .35)], ['glass', has(reb, 'glass') ? .5 : 0], ['lock', has(on, 'lock') ? .35 : 0])];
       else if (k === 'mm' || k === 'mr') pool = S[L([k, 1], ['glass', has(reb, 'glass') ? .6 : 0], ['lock', has(on, 'lock') ? 1 : 0])];
       else if (k === 'block') { d = one(B, x => (x.blk + .05) ** 1.7); const z = B.find(x => VICTIM.block[x.name]?.split('|').includes(p.name)); pool = S[z && h < .6 ? (d = z, 'again_') : L(['block', 1], ['swat', has(d, 'swat') ? 1.4 : .12], ['wag', has(d, 'wag') ? 2.4 : 0], ['chase', has(d, 'chase') ? 1.6 : 0])]; }

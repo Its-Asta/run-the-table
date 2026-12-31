@@ -778,28 +778,36 @@ begin
     po:=po||jsonb_build_array(case when b<0 then jsonb_build_object('a',a,'b',b,'g','1','n',1,'bye',1) when live and (rtt.human(st,a) or rtt.human(st,b)) then jsonb_build_object('a',a,'b',b,'g','','x','[]'::jsonb)||n else jsonb_build_object('a',a,'b',b,'g',case when hold then '' else rtt.whole_series(st,a,b) end)||n end); end loop;
   return jsonb_set(st,'{results,lg,po}',po);
 end $$;
--- The next game in every series that's still going. x keeps both moves, what was going on with the other team, how it ended (1 = live, 2 and 4 = a good timeout by a or b, 8 and 16 = a last shot by a or b), who both teams put on the star (slot, 0 = nobody moved), and both lineups.
--- People who left are run by their staff, AI teams make a move half the time. c = people are here for the ending: their timeouts count (0.3), and a game within 0.28 of going the other way waits for a last shot in po.sh. Same as playGame() in js/engine.js
-create or replace function rtt.play_game(st jsonb, r int, mv jsonb, c boolean default false) returns jsonb language plpgsql volatile as $$
-declare lg jsonb:=st->'results'->'lg'; po jsonb:=lg->'po'; n int:=jsonb_array_length(lg->'pl'); lk text:=coalesce(st->'settings'->>'luck','real'); rd boolean:=rtt.staff_on(st->'settings'); cl boolean:=rtt.po_on(st->'settings','clutch'); lv jsonb:=case when c then st->'po'->'lv' end; k int; g int; q int; t int[]; mo int[]; op int[]; gd int[]; g5 boolean:=lg ? 'gd'; nt int[]; fv jsonb[]; x float; p float; z float; w boolean; m jsonb; u text[]; hm boolean[]; tm boolean[]; lf boolean; row jsonb; who int; pn jsonb:='{}';
+-- What the people did in a live game, for team a: f = how it ended (bits: 2 and 4 = a timeout by a or b that stopped a run, 32 and 64 = a timeout for a play, 128 and 256 = the right big call, 512 and 1024 = the wrong one). Same as did() in js/engine.js
+create or replace function rtt.did(f int) returns numeric language sql immutable as $$ select 0.3*((f>>1&1)-(f>>2&1))+0.12*((f>>5&1)-(f>>6&1))+0.25*((f>>7&1)-(f>>8&1))-0.15*((f>>9&1)-(f>>10&1)) $$;
+-- The next game in every series that's still going. x keeps both moves, what was going on with the other team, how it ended (1 = live, 8 and 16 = a last shot by a or b, the rest is in did()), who both teams put on the star (slot, 0 = nobody moved), both lineups, and for a live game X and L:
+-- the log-odds of team a and the luck of the night. a wins when X + what people did - L is 0 or more. Those two are drawn before people watch it (prep), so the plays on their phones can tell its story.
+-- People who left are run by their staff, AI teams make a move half the time. c = people are here for the ending: what they do counts, and a game that ends up within 0.32 of 0 waits for a last shot in po.sh. Same as playGame() in js/engine.js
+drop function if exists rtt.play_game(jsonb,int,jsonb,boolean);
+create or replace function rtt.play_game(st jsonb, r int, mv jsonb, c boolean default false, prep boolean default false) returns jsonb language plpgsql volatile as $$
+declare lg jsonb:=st->'results'->'lg'; po jsonb:=lg->'po'; n int:=jsonb_array_length(lg->'pl'); lk text:=coalesce(st->'settings'->>'luck','real'); rd boolean:=rtt.staff_on(st->'settings'); cl boolean:=rtt.po_on(st->'settings','clutch'); lv jsonb:=case when c then st->'po'->'lv' end; k int; g int; q int; t int[]; mo int[]; op int[]; gd int[]; g5 boolean:=lg ? 'gd'; nt int[]; fv jsonb[]; x numeric; l numeric; z float; w boolean; m jsonb; u text[]; hm boolean[]; lf boolean; f int; had jsonb; it jsonb; row jsonb; who int; pn jsonb:='{}'; dr jsonb:='{}';
 begin
   c:=c and cl;
   for k in (array[0,4,6])[r+1]..jsonb_array_length(po)-1 loop
-    m:=po->k; continue when rtt.over(m); g:=length(m->>'g'); t:=array[(m->>'a')::int,(m->>'b')::int]; mo:=array[0,0]; gd:=array[0,0]; op:=array[-1,-1]; u:=array[null,null]; hm:=array[false,false]; tm:=array[false,false]; lf:=false;
+    m:=po->k; continue when rtt.over(m); g:=length(m->>'g'); t:=array[(m->>'a')::int,(m->>'b')::int]; mo:=array[0,0]; gd:=array[0,0]; op:=array[-1,-1]; u:=array[null,null]; hm:=array[false,false]; lf:=false; nt:=array[0,0]; fv:='{}';
+    for q in 1..2 loop if t[q]<n then u[q]:=lg->'pl'->t[q]->>'id'; end if; if c and u[q] is not null then hm[q]:=rtt.human(st,t[q]); lf:=lf or coalesce(lv->'u' ? u[q],false); end if; end loop; continue when prep and not lf;
     if not m ? 'x' then po:=jsonb_set(po,array[k::text],m||jsonb_build_object('g',rtt.whole_series(st,t[1],t[2]))); continue; end if;
-    nt:=array[0,0]; fv:='{}';
-    for q in 1..2 loop if t[q]<n then u[q]:=lg->'pl'->t[q]->>'id'; end if; if lg ? 'nt' then nt[q]:=rtt.hurt(lg,t[q],r,g); if nt[q]=0 and u[q] is not null and mv ? u[q] then nt[q]:=(mv->>u[q])::int/1000; end if; end if; fv:=fv||(rtt.step_in(rtt.team(lg,t[q]),nt[q])->'roster'); end loop;
-    for q in 1..2 loop
-      if g5 then if t[q]<n and mv ? u[q] then gd[q]:=(mv->>u[q])::int/100%10; elsif t[q]<n or lk='none' or random()<0.5 then gd[q]:=rtt.best_guard(fv[q],fv[3-q],st->'settings'->>'mode'); end if; end if;
-      if t[q]<n and mv ? u[q] then mo[q]:=(mv->>u[q])::int%100; elsif t[q]<n then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g,true); elsif lk='none' or random()<0.5 then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g,false,nt[q],nt[3-q]); end if;
-      if rd then op[q]:=rtt.draw(rtt.game_lean(st,t[q],t[3-q],r,g)); end if;
-      if c and u[q] is not null then hm[q]:=rtt.human(st,t[q]); tm[q]:=coalesce(lv->'to'->>u[q],'0')='1'; lf:=lf or coalesce(lv->'u' ? u[q],false); end if; end loop;
-    x:=rtt.series_odds(st,t[1],t[2],mo[1],mo[2],gd[1],gd[2],nt[1],nt[2])+case when rd then rtt.gain(mo[1],op[1])-rtt.gain(mo[2],op[2]) else 0 end+(tm[1]::int-tm[2]::int)*0.3;
-    p:=1/(1+exp(-x*case when lk='low' then 1.5 else 1 end)); z:=random(); w:=case when lk='none' then x>=0 else z<p end;
-    row:=jsonb_build_array(mo[1],mo[2],op[1],op[2])||case when cl then jsonb_build_array(lf::int+2*tm[1]::int+4*tm[2]::int) when g5 then '[0]' else '[]' end||case when g5 then to_jsonb(gd) else '[]' end||case when lg ? 'nt' then to_jsonb(nt) else '[]' end;
-    if c and abs(z-p)<0.28*least(p,1-p) then who:=case when hm[1] and hm[2] then case when w then 2 else 1 end when hm[1] then 1 when hm[2] then 2 end;   -- two people playing each other: whoever is behind gets the shot
+    had:=case when lf and not prep then lv->'d'->(k::text) end;
+    if had is not null then x:=(had->>0)::numeric; l:=(had->>1)::numeric; it:=had->2; else
+      for q in 1..2 loop if lg ? 'nt' then nt[q]:=rtt.hurt(lg,t[q],r,g); if nt[q]=0 and u[q] is not null and mv ? u[q] then nt[q]:=(mv->>u[q])::int/1000; end if; end if; fv:=fv||(rtt.step_in(rtt.team(lg,t[q]),nt[q])->'roster'); end loop;
+      for q in 1..2 loop
+        if g5 then if t[q]<n and mv ? u[q] then gd[q]:=(mv->>u[q])::int/100%10; elsif t[q]<n or lk='none' or random()<0.5 then gd[q]:=rtt.best_guard(fv[q],fv[3-q],st->'settings'->>'mode'); end if; end if;
+        if t[q]<n and mv ? u[q] then mo[q]:=(mv->>u[q])::int%100; elsif t[q]<n then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g,true); elsif lk='none' or random()<0.5 then mo[q]:=rtt.staff_move(st,t[q],t[3-q],r,g,false,nt[q],nt[3-q]); end if;
+        if rd then op[q]:=rtt.draw(rtt.game_lean(st,t[q],t[3-q],r,g)); end if; end loop;
+      x:=round(((rtt.series_odds(st,t[1],t[2],mo[1],mo[2],gd[1],gd[2],nt[1],nt[2])+case when rd then rtt.gain(mo[1],op[1])-rtt.gain(mo[2],op[2]) else 0 end)*case when lk='low' then 1.5 else 1 end)::numeric,3); z:=greatest(random(),1e-12); l:=case when lk='none' then 0 else round(ln(z/(1-z))::numeric,3) end;
+      it:=jsonb_build_array(mo[1],mo[2],op[1],op[2],gd[1],gd[2],nt[1],nt[2]); end if;
+    if prep then dr:=dr||jsonb_build_object(k,jsonb_build_array(x,l,it)); continue; end if;
+    f:=lf::int; if lf then for q in 1..2 loop f:=f+q*(case when lv->'to'->>u[q]='1' then 2 when had is not null and lv->'to'->>u[q]='0' then 32 else 0 end+case when had is null then 0 when lv->'ca'->>u[q]='1' then 128 when lv->'ca'->>u[q]='0' then 512 else 0 end); end loop; end if;
+    w:=x+rtt.did(f)-l>=0; row:=jsonb_build_array(it->0,it->1,it->2,it->3)||case when had is not null then jsonb_build_array(f,it->4,it->5,it->6,it->7,x,l) else case when cl then jsonb_build_array(f) when g5 then '[0]' else '[]' end||case when g5 then jsonb_build_array(it->4,it->5) else '[]' end||case when lg ? 'nt' then jsonb_build_array(it->6,it->7) else '[]' end end;
+    if c and abs(x+rtt.did(f)-l)<0.32 then who:=case when hm[1] and hm[2] then case when w then 2 else 1 end when hm[1] then 1 when hm[2] then 2 end;   -- two people playing each other: whoever is behind gets the shot
       if who is not null and not st->'po'->'ride' ? u[who] then pn:=pn||jsonb_build_object(u[who],k); po:=jsonb_set(po,array[k::text],m||jsonb_build_object('x',(m->'x')||jsonb_build_array(row))); continue; end if; end if;
     po:=jsonb_set(po,array[k::text],m||jsonb_build_object('g',(m->>'g')||case when w then '1' else '0' end,'x',(m->'x')||jsonb_build_array(row))); end loop;
+  if prep then return jsonb_set(st,'{po,lv,d}',dr); end if;
   st:=jsonb_set(st,'{results,lg,po}',po); if pn<>'{}'::jsonb then st:=jsonb_set(st,'{po,sh}',jsonb_build_object('u',pn)); end if; return st;
 end $$;
 create or replace function rtt.open_po(st jsonb, r int, t0 bigint) returns jsonb language plpgsql volatile as $$   -- null when nobody from the room is in this round and nobody wants to predict it
@@ -825,7 +833,7 @@ begin
   if rtt.po_on(st->'settings','clutch') and not st->'po' ? 'st' then
     select jsonb_agg(u) into w from unnest(rtt.alive(st)) u where not st->'po'->'ride' ? u and exists(select 1 from jsonb_array_elements(lg->'po') with ordinality y(m,k) where k>(array[0,4,6])[(st->'po'->>'r')::int+1]
       and u in (lg->'pl'->(m->>'a')::int->>'id',lg->'pl'->(m->>'b')::int->>'id') and case when m ? 'n' then length(m->>'g')=2*((m->>'n')::int-1) and length(replace(m->>'g','0',''))=(m->>'n')::int-1 else 3 in (length(replace(m->>'g','0','')),length(replace(m->>'g','1',''))) end);   -- a short series only stops for the deciding game
-    if w is not null then return st||jsonb_build_object('deadline',rtt.ms()+24500,'po',(st->'po')||jsonb_build_object('st','live','lv',jsonb_build_object('at',rtt.ms()+700,'u',w,'to','{}'::jsonb,'ok','{}'::jsonb))); end if; end if;
+    if w is not null then return rtt.play_game(st||jsonb_build_object('deadline',rtt.ms()+36500,'po',(st->'po')||jsonb_build_object('st','live','lv',jsonb_build_object('at',rtt.ms()+700,'u',w,'to','{}'::jsonb,'ok','{}'::jsonb,'ca','{}'::jsonb))),(st->'po'->>'r')::int,st->'po'->'mv',true,true); end if; end if;
   return rtt.po_play(st);
 end $$;
 create or replace function rtt.po_play(st jsonb) returns jsonb language plpgsql volatile as $$
@@ -1415,14 +1423,16 @@ begin
   if cardinality(picks)<>jsonb_array_length(q) or exists(select 1 from unnest(picks) with ordinality z(t,k) where t is null or t not in ((q->(k::int-1)->>'a')::int,(q->(k::int-1)->>'b')::int)) then perform rtt.fail('Pick a winner in every series'); end if;
   return rtt.save(rid,rtt.advance(jsonb_set(st,array['results','lg','gs',r::text,u],to_jsonb(picks))));
 end $$;
--- The end of a game: to = use the timeout (v = did it stop a run), ok = done watching, shot = the last shot (v = did it go in, null = nobody took it).
+-- The end of a game: to = use the timeout (v = did it stop a run), call = the big call (v = was it right. Once everybody has made theirs, the game goes on at lv.go), ok = done watching, shot = the last shot (v = did it go in, null = nobody took it).
 -- The swipe happens on the phone, so this takes the phone's word for it. It can only ever decide a game that was close anyway
 create or replace function public.room_play(rid uuid, r int, g int, act text, v boolean) returns jsonb language plpgsql security definer set search_path='' as $$
 declare st jsonb:=rtt.lock(rid); u text:=auth.uid()::text; k text:=st->'po'->>'st';
 begin
   if st->>'phase'<>'po' or r is distinct from (st->'po'->>'r')::int or g is distinct from (st->'po'->>'g')::int or k is null then return jsonb_build_object('state',st,'now',rtt.ms()); end if;
-  if k='live' and act in ('to','ok') and st->'po'->'lv'->'u' ? u then
-    if act='to' then if st->'po'->'lv'->'to' ? u then return jsonb_build_object('state',st,'now',rtt.ms()); end if; st:=jsonb_set(st,array['po','lv','to',u],case when v then '1' else '0' end::jsonb); else st:=jsonb_set(st,array['po','lv','ok',u],'1'); end if;
+  if k='live' and act in ('to','ok','call') and st->'po'->'lv'->'u' ? u then
+    if act='call' then if not st->'po'->'lv' ? 'd' or st->'po'->'lv'->'ca' ? u then return jsonb_build_object('state',st,'now',rtt.ms()); end if; st:=jsonb_set(st,array['po','lv','ca',u],case when v then '1' else '0' end::jsonb);
+      if not exists(select 1 from jsonb_array_elements_text(st->'po'->'lv'->'u') x where not st->'po'->'lv'->'ca' ? x and not st->'po'->'lv'->'ok' ? x and rtt.idx(st,x) is not null) then st:=jsonb_set(jsonb_set(st,'{po,lv,go}',to_jsonb(greatest(rtt.ms(),(st->'po'->'lv'->>'at')::bigint+9350)+2300)),'{deadline}',to_jsonb(greatest(rtt.ms(),(st->'po'->'lv'->>'at')::bigint+9350)+17000)); end if;
+    elsif act='to' then if st->'po'->'lv'->'to' ? u then return jsonb_build_object('state',st,'now',rtt.ms()); end if; st:=jsonb_set(st,array['po','lv','to',u],case when v then '1' else '0' end::jsonb); else st:=jsonb_set(st,array['po','lv','ok',u],'1'); end if;
     return rtt.save(rid,rtt.po_step(st,false));
   elsif k='shot' and act='shot' and st->'po'->'sh'->'u' ? u then return rtt.save(rid,rtt.po_shoot(st,u,v)); end if;
   return jsonb_build_object('state',st,'now',rtt.ms());
