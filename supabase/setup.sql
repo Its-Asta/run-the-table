@@ -621,8 +621,9 @@ end $$;
 
 -- ---------- dunk contest. Everybody dunks once a round and the others give 6 to 10. The rules are explained in js/engine.js, and the dunks are in the same order there ----------
 create or replace function rtt.dunk_hard(k int) returns float language sql immutable as $$ select (array[.1,.3,.42,.56,.64,.74,.82,.92,1])[k+1]::float $$;
+create or replace function rtt.dunk_clean(d jsonb) returns float language sql immutable as $$ select 0.3*(1-abs((d->>'a')::float))+0.4*(d->>'b')::float+0.3*(1-abs((d->>'c')::float)) $$;   -- how well he did it, 0 to 1
 create or replace function rtt.dunk_worth(dk jsonb, u text, d jsonb, t int) returns float language sql immutable as $$   -- what it's worth to a judge. Doing one you did before costs a point, and one that somebody else did costs a bit
-  select 6+4*(0.34*q+0.66*hard*(0.5+0.5*q))-case when own then 1 when had then 0.3 else 0 end-case when t>1 then 0.5 else 0 end from (select 0.3*(1-abs((d->>'a')::float))+0.4*(d->>'b')::float+0.3*(1-abs((d->>'c')::float)) q,rtt.dunk_hard((d->>'k')::int) hard,
+  select 6+4*(0.4*q+0.6*power(hard,0.6::float)*(0.5+0.5*q))-case when own then 1 when had then 0.3 else 0 end-case when t>1 then 0.5 else 0 end from (select rtt.dunk_clean(d) q,rtt.dunk_hard((d->>'k')::int) hard,
     (select coalesce(bool_or(h->>'u'=u),false) from jsonb_array_elements(dk->'hist') h where h->>'m'='1' and h->>'k'=d->>'k') own,exists(select 1 from jsonb_array_elements(dk->'hist') h where h->>'m'='1' and h->>'k'=d->>'k') had) z $$;
 create or replace function rtt.dunk_sum(hist jsonb, u text) returns int language sql immutable as $$ select coalesce(sum((h->>'s')::int),0)::int from jsonb_array_elements(hist) h where h->>'u'=u and not h ? 'off' $$;
 create or replace function rtt.dunk_turn(st jsonb) returns jsonb language sql volatile as $$   -- the next man up. He has 50 seconds
@@ -634,10 +635,10 @@ declare dk jsonb:=st->'dk'; d jsonb:=dk->'d'; ok boolean:=coalesce(jsonb_typeof(
 begin
   if ok then
     select coalesce(jsonb_agg(jsonb_build_array(key,value) order by key),'[]'),count(*) into c,n from jsonb_each(dk->'v'); w:=rtt.dunk_worth(dk,u,d,t);
-    for j in 0..greatest(2,5-n)-1 loop c:=c||jsonb_build_array(jsonb_build_array('',greatest(6,least(10,floor(w+(rtt.mix((dk->>'z')||'.'||(dk->>'r')||'.'||u||'.'||j)-0.5)*1.2+0.5)::int)))); end loop;
+    for j in 0..greatest(2,5-n)-1 loop c:=c||jsonb_build_array(jsonb_build_array('',greatest(6,least(10,floor(w+(rtt.mix((dk->>'z')||'.'||(dk->>'r')||'.'||u||'.'||j)-0.5)*1.5+0.5)::int)))); end loop;
     select round(5*sum((x->>1)::numeric)/count(*))::int into s from jsonb_array_elements(c) x;
   end if;
-  dk:=dk||jsonb_build_object('st','show','s',jsonb_build_object('s',s,'c',c),'at',rtt.ms(),'hist',(dk->'hist')||jsonb_build_array(jsonb_build_object('u',u,'r',dk->'r','k',case when jsonb_typeof(d)='object' then (d->>'k')::int else -1 end,'m',case when ok then 1 else 0 end,'s',s,'t',t)||case when dk ? 'off' then '{"off":1}'::jsonb else '{}'::jsonb end));
+  dk:=dk||jsonb_build_object('st','show','s',jsonb_build_object('s',s,'c',c),'at',rtt.ms(),'hist',(dk->'hist')||jsonb_build_array(jsonb_build_object('u',u,'r',dk->'r','k',case when jsonb_typeof(d)='object' then (d->>'k')::int else -1 end,'m',case when ok then 1 else 0 end,'s',s,'t',t)||case when ok then jsonb_build_object('q',round(rtt.dunk_clean(d)::numeric,2)) else '{}'::jsonb end||case when dk ? 'off' then '{"off":1}'::jsonb else '{}'::jsonb end));
   return jsonb_set(st,'{dk}',dk)||jsonb_build_object('deadline',rtt.ms()+4600+case when ok or jsonb_typeof(d) is distinct from 'object' then 0 else 5600 end);   -- a second miss goes straight here, so the others still have to see it
 end $$;
 create or replace function rtt.dunk_end(st jsonb) returns jsonb language plpgsql volatile as $$

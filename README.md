@@ -279,7 +279,7 @@ Under **Contests** on the home screen: a room with friends, pass and play, or ag
 
 - Pick one of nine dunks. He runs by himself: tap when he gets to the patch and it turns green, swipe the arrows in the air, and tap again when the ring on the rim turns green. The picture tells you what to do.
 - Everybody else judges with a card from 6 to 10. There are always at least two neutral judges, so two friends can't just trade tens. The average counts, out of 50.
-- Harder and cleaner dunks are worth more to the neutral judges. A dunk you already did, or that somebody else did, is worth less.
+- Harder and cleaner dunks are worth more to the neutral judges. They don't always agree, so a perfect windmill gets about 47, and a 50 takes at least a 360 and a very clean one. If two dunks get the same score, the harder one is the dunk of the night, and after that the cleaner one. A dunk you already did, or that somebody else did, is worth less.
 - An early tap isn't a miss: he goes as soon as he gets to the patch, for fewer points.
 - A miss gives you one more try. Two misses are worth 30.
 - The first time, there's a practice dunk that stops at every step until you do it right. After that, **Practice** has every dunk at full speed and tells you what was early, late or slow. It never counts.
