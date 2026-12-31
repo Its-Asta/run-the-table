@@ -1164,9 +1164,11 @@
     }
     /* All-Star weekend: every season, after the trade deadline. The STARS best men in the league are All-Stars, and fans count too: fame is worth up to 3.5 rating points in the votes.
        He's always welcome in the dunk contest, All-Star or not. Or he stays at home and rests, which is good for the team.
-       s.asw = { v: the All-Stars, best first: [[id, team, votes]], me, riv: their places in the vote, st: vote, dunk (it's over) or game, dk: how the contest ended, man: who dunked for every GM, g: the game }
+       The two men with the most votes are the captains. They pick their teams from everybody else who was voted in: first the other eight starters, one each, then the bench, where the second captain goes first.
+       If he's a captain you do the picking. The better team wins more often (starFive()).
+       s.asw = { v: the All-Stars, best first: [[id, team, votes]], me, riv: their places in the vote, st: vote, dunk (it's over), cap (the captains pick) or game, d: { t: both teams in the order they were picked, captains first, log: [[side, id]] }, dk: how the contest ended, man: who dunked for every GM, g: the game }
        d.aw = this season for his career: { y, as: an All-Star, ra: his rival was one, dc: won the dunk contest, am: MVP of the game } */
-    contest(at) { const s = this.s, d = s.dyn; if (!d.me || d.aw?.y === d.y) return super.contest(at); this.vote(); s.tr = null; if (this.hush) { if (s.dyn.aw.as) this.allStarGame(); this.s.asw = null; return super.contest(at); } s.phase = 'star'; s.deadline = null; s.po = null; }
+    contest(at) { const s = this.s, d = s.dyn; if (!d.me || d.aw?.y === d.y) return super.contest(at); this.vote(); s.tr = null; if (this.hush) { if (s.dyn.aw.as) { this.captains(); while (this.capPool().length) this.capPick(this.capBest()); this.allStarGame(); } this.s.asw = null; return super.contest(at); } s.phase = 'star'; s.deadline = null; s.po = null; }
     fans(n) { const d = this.s.dyn, st = { f: 10, b: 50, seen: {}, ...d.st }, f = Math.max(0, Math.min(100, Math.round(n > 0 ? st.f + n * Math.min(1, (100 - st.f) / 65) : st.f + n))); this.s.dyn = { ...d, st: { ...st, f } }; return f - st.f; }
     vote() {
       const s = this.s, d = s.dyn, lg = s.results.lg, all = [...lg.pl, ...lg.ai].flatMap((t, i) => Object.values(t.roster).map(id => { const o = P[id].ovr + (t.dy?.[id] || 0); return [id, i, o + bell() * .9 + (id === ME ? (d.st?.f || 10) * .035 : id === RIV ? Math.min(3, .5 + d.riv.t * .6 + Career.count(d.riv.log, 'MVP') * .6) : 0)]; })).sort((a, b) => b[2] - a[2]), top = all[0][2], at = id => { const k = all.findIndex(x => x[0] === id); return k < 0 ? null : k + 1; };
@@ -1179,13 +1181,29 @@
         const lg = s.results.lg, man = {}; for (const p of s.players) { const t = lg.pl.find(q => q.id === p.id).roster, l = Object.values(t); man[p.id] = p.id === this.me ? ME : l.includes(RIV) ? RIV : l.sort((x, y) => bounce(y) - bounce(x))[0]; p.dsk = p.bot ? .3 + .62 * bounce(man[p.id]) : undefined; }
         s.phase = 'dunk'; s.dk = { z: rand(1e6), r: 0, n: 2, man, in: s.players.map(p => [Math.random(), p.id]).sort((x, y) => x[0] - y[0]).map(x => x[1]), k: 0, hist: [] }; this.dunkTurn();
       } else if (act === 'rest' && a.st === 'vote') { if (s.dyn.aw.as) this.fans(-3); this.feel(.5, 0); over_(); }
-      else if (act === 'no' && a.st === 'vote' || act === 'next' && a.st === 'dunk') { if (s.dyn.aw.as) { this.allStarGame(); s.asw = { ...s.asw, st: 'game' }; } else over_(); } else if (act === 'next' && a.st === 'game') over_(); else return; this.emit();
+      else if (act === 'no' && a.st === 'vote' || act === 'next' && a.st === 'dunk') { if (s.dyn.aw.as) this.captains(); else over_(); }
+      else if (a.st === 'cap' && act === 'auto') { while (this.capPool().length) this.capPick(this.capBest()); this.capDone(); } else if (a.st === 'cap' && act === 'next' && !this.capPool().length) { this.allStarGame(); s.asw = { ...s.asw, st: 'game' }; }
+      else if (a.st === 'cap' && this.capMine && this.capPool().includes(+act)) { this.capPick(+act); this.capBots(); } else if (act === 'next' && a.st === 'game') over_(); else return; this.emit();
     }
     dunkEnd(R) { const s = this.s, k = R.order.indexOf(this.me), f = this.fans([9, 4, 1, 0][k] || 0); s.asw = { ...s.asw, st: 'dunk', dk: { ...R, man: s.asw.man }, f }; if (!k) s.dyn = { ...s.dyn, aw: { ...s.dyn.aw, dc: 1 } }; s.phase = 'star'; }
     dunkNext() { if (this.s.dk?.man) this.s.asw = { ...this.s.asw, man: this.s.dk.man }; super.dunkNext(); }
-    allStarGame() { // the two men with the most votes pick the teams, and he's on one of them
-      const s = this.s, a = s.asw, l = a.v, k = l.findIndex(x => x[0] === ME), side = k % 2, w = rand(2), hi = 172 + rand(28), lo = hi - 1 - rand(14), pts = (i, k) => Math.max(4, Math.round((k < 10 ? 15 : 10) + (P[i].pts - 18) * .6 + Math.random() * 16 + (i === ME ? 2 + (s.dyn.aw.dc ? 2 : 0) : 0))), line = { pts: pts(ME, k), reb: Math.round(2 + Math.random() * P[ME].reb * .8), ast: Math.round(1 + Math.random() * P[ME].ast * .9) };
-      const box = l.map(([id], i) => [id, id === ME ? line.pts : pts(id, i), i]).filter(x => x[2] % 2 === w).sort((x, y) => y[1] - x[1]), mvp = box[0][0]; s.asw = { ...a, g: { cap: [l[0][0], l[1][0]], w, side, hi, lo, line, mvp, mp: box[0][1] }, f: this.fans(mvp === ME ? 8 : 0) }; if (mvp === ME) s.dyn = { ...s.dyn, aw: { ...s.dyn.aw, am: 1 } };
+    starRate(id) { const a = this.s.asw, i = a.v.find(x => x[0] === id)[1], lg = this.s.results.lg; return P[id].ovr + ([...lg.pl, ...lg.ai][i].dy?.[id] || 0); }
+    starFive(l) { const r = l.map(id => this.starRate(id)).sort((x, y) => y - x), av = q => q.reduce((x, y) => x + y, 0) / Math.max(1, q.length); return r1(r.length > 5 ? av(r.slice(0, 5)) * .65 + av(r.slice(5)) * .35 : av(r)); }   // how good an All-Star team is: the five best count the most
+    captains() { const s = this.s, a = s.asw, l = a.v; s.asw = { ...a, st: 'cap', f: 0, d: { t: [[l[0][0]], [l[1][0]]], log: [], hate: Math.random() } }; this.capBots(); }
+    get capSide() { const n = this.s.asw.d.log.length; return n < 8 ? n % 2 : (n + 1) % 2; }
+    get capMine() { const a = this.s.asw; return a?.st === 'cap' && this.capPool().length > 0 && a.d.t[this.capSide][0] === ME; }
+    capPool() { const a = this.s.asw, d = a.d, in_ = new Set(d.t.flat()), l = a.v.map(x => x[0]); return (d.log.length < 8 ? l.slice(2, 10) : l.slice(10)).filter(id => !in_.has(id)); }
+    capPick(id) { const a = this.s.asw, d = a.d, k = this.capSide; this.s.asw = { ...a, d: { ...d, t: d.t.map((l, i) => i === k ? [...l, id] : l), log: [...d.log, [k, id]] } }; }
+    capBest() { // who a captain takes: somebody good, a teammate if he can, and he has feelings about his rival
+      const a = this.s.asw, d = a.d, c = d.t[this.capSide][0], team = a.v.find(x => x[0] === c)[1], v = ([id, i]) => this.starRate(id) + (i === team ? 2.5 : 0) + bell() * 1.3 + (c === RIV && id === ME || c === ME && id === RIV ? d.hate < .35 ? 6 : -9 : 0), in_ = this.capPool(); return a.v.filter(x => in_.includes(x[0])).map(x => [v(x), x[0]]).sort((x, y) => y[0] - x[0])[0][1];
+    }
+    capBots() { while (this.capPool().length && !this.capMine) this.capPick(this.capBest()); if (!this.capPool().length) this.capDone(); }
+    capDone() { // everybody has a team. Going first is good for his name, going last isn't, and he remembers it in the game
+      const a = this.s.asw, d = a.d, k = d.log.findIndex(x => x[1] === ME), c = k < 0, last = k === 7 || k === 21, x = c ? d.log.some(([i, id]) => id === RIV && d.t[i][0] === ME) ? 2 : 0 : k ? last ? -1 : 0 : 3; this.s.asw = { ...a, d: { ...d, k, ...(last ? { chip: 1 } : {}) }, f: x ? this.fans(x) : 0 };
+    }
+    allStarGame() {
+      const s = this.s, a = s.asw, l = a.v, t = a.d.t, k = l.findIndex(x => x[0] === ME), side = +t[1].includes(ME), r = t.map(x => this.starFive(x)), w = Math.random() < 1 / (1 + Math.exp((r[1] - r[0]) * .6)) ? 0 : 1, hi = 172 + rand(28), lo = hi - 1 - rand(14), pts = (i, k) => Math.max(4, Math.round((k < 10 ? 15 : 10) + (P[i].pts - 18) * .6 + Math.random() * 16 + (i === ME ? 2 + (s.dyn.aw.dc ? 2 : 0) + (a.d.chip ? 6 : 0) : 0))), line = { pts: pts(ME, k), reb: Math.round(2 + Math.random() * P[ME].reb * .8), ast: Math.round(1 + Math.random() * P[ME].ast * .9) };
+      const box = l.map(([id], i) => [id, id === ME ? line.pts : pts(id, i)]).filter(x => t[w].includes(x[0])).sort((x, y) => y[1] - x[1]), mvp = box[0][0]; s.asw = { ...a, g: { cap: [t[0][0], t[1][0]], w, side, hi, lo, line, mvp, mp: box[0][1] }, f: this.fans(mvp === ME ? 8 : 0) }; if (mvp === ME) s.dyn = { ...s.dyn, aw: { ...s.dyn.aw, am: 1 } };
     }
     async shooter(id) { // who shoots in the three-point contest: your best shooter, or your own player
       const s = this.s, th = s.th; if (s.phase !== 'three' || !th.half || th.go || th.ok[this.me] || !Object.values(this.p(this.me).roster).includes(id)) return; s.th = { ...th, man: { ...th.man, [this.me]: id } }; this.emit();
