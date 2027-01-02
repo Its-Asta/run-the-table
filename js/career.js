@@ -129,6 +129,11 @@
   function highs(log) {
     const l = log.filter(x => x.hi); if (!l.length) return []; return BOX.map((k, i) => { const b = l.reduce((a, x) => x.hi[i] > a.hi[i] ? x : a), [rec, who] = GREATS.one?.[k] || [999, '']; return { k, v: b.hi[i], y: b.y, now: l.length > 1 && b === l.at(-1), rec, who, top: b.hi[i] >= rec }; });
   }
+  /* his best seasons next to the best since 1980: [{ k, v: his best, y: which season, now: it was this one, place: where that puts him or null, next: the one above him, [v, who, season], ever: the best one before 1980, if that was even better, was: his place before this season }] */
+  const SEASON = ['pts', 't3', 'reb', 'ast', 'stl', 'blk', 'td'], inSeason = (x, k) => k === 't3' ? Math.round((x.t3 || 0) * (x.g ?? 82)) : k === 'td' ? x.td || 0 : (x.g ?? 82) > 57 ? Math.round((x[k] || 0) * 10) / 10 : 0;
+  function seasons(log) {
+    const at = (k, v) => { const l = GREATS.season?.[k] || [], n = l.filter(z => z[0] > v).length; return n < l.length && v ? n + 1 : null; }; return !log.length ? [] : SEASON.map(k => { const b = log.reduce((a, x) => inSeason(x, k) > inSeason(a, k) ? x : a), v = inSeason(b, k), l = GREATS.season?.[k] || [], e = GREATS.ever?.[k]; return { k, v, y: b.y, now: b === log.at(-1), place: at(k, v), next: l.filter(z => z[0] > v).at(-1) || null, was: at(k, Math.max(0, ...log.slice(0, -1).map(x => inSeason(x, k)))), ...(e && e[0] > v ? { ever: e } : {}) }; });
+  }
   const trips = log => log.reduce((a, x) => a + (x.td || 0), 0);   // triple-doubles
   const equals = n => GREATS.mvp.filter(x => x[1] === n).map(x => x[0]);   // everybody with n MVPs
   /* how he'll be remembered. The higher he is on the lists and the more he won, the better. Points always count, and so does the other one he's best at, with a bit of the next one */
@@ -149,5 +154,5 @@
     const by = l.k.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).map(x => x[1]), plus = l.v > 2 ? 1 : 0, up = l.k.map((_, i) => plus + (by[0] === i ? 6 : by[1] === i ? 4 : 1)), gen = (l.gen || 1) + 1, base = l.n.replace(/ (Jr\.|III|IV|V|VI)$/, ''), n = base + (SUFFIX[gen] || '');
     return { n: n.length > 18 ? base : n, no: l.no, at: l.at, kind: l.kind, ...(l.arc?.length ? { arc: [l.arc[0]] } : {}), ht: l.ht, dad: { n: l.n, v: l.v, up, lift: [.04, .08, .13, .2, .28][l.v], gen } };
   }
-  window.Career = { highs, trips, heir, STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
+  window.Career = { highs, trips, seasons, SEASON, heir, STORY, last, txt, find, next, decide, clamp, pick, STATS, total, count, chase, equals, legacy, VERDICTS };
 })();
