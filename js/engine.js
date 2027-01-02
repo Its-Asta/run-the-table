@@ -342,12 +342,15 @@
      Before a playoff game you can start your sixth man for anybody, just for that game. And if injuries are on, a starter can miss a game or two: then the
      sixth man has to step in, even if it's not a position he plays (OOP). Who gets hurt comes from the season's own number, so every phone and the database agree.
      A lineup is one number: 0 = the usual five, 1 to 5 = the sixth man in for the PG, SG and so on, 11 to 15 = the same because that man is hurt. Same as in setup.sql. */
-  const INJ = .07, LONG = .35;
-  function hurt(lg, i, r, g) { // the lineup number for team i in game g of round r if somebody's hurt, or 0
-    if (!lg.ij || !inLg(lg, i).six) return 0; const k = n => `${lg.z}.h${r}.${n}.${i}`, at = n => n >= 0 && mix(k(n)) < INJ, n = at(g - 1) && mix(k(g - 1) + 'l') < LONG ? g - 1 : at(g) ? g : -1; return n < 0 ? 0 : 11 + Math.floor(5 * mix(k(n) + 's'));
+  const INJ = .07, LONG = .35, AGED = a => a < 25 ? .78 : a < 34 ? 1 : a < 38 ? 1.2 : 1.45, TOUGH = 20;   // AGED = how much more often it happens to older men, in a dynasty. TOUGH = the lineup number for your own player going out there hurt
+  const ageWeights = (lg, t) => SLOTS.map(x => AGED(lg.ag[t.roster[x]] ?? 28));
+  function hurt(lg, i, r, g) { // the lineup number for team i in game g of round r if somebody's hurt, or 0. lg.ag = how old everybody is (only in a dynasty), lg.ph = games where you or his knee decided otherwise
+    const t = inLg(lg, i); if (!lg.ij || !t.six) return 0; if (lg.ph?.[i + '.' + r + '.' + g] != null) return lg.ph[i + '.' + r + '.' + g]; const w = lg.ag ? ageWeights(lg, t) : null, p = w ? INJ * w.reduce((a, v) => a + v, 0) / 5 : INJ, k = n => `${lg.z}.h${r}.${n}.${i}`, at = n => n >= 0 && mix(k(n)) < p, n = at(g - 1) && mix(k(g - 1) + 'l') < LONG ? g - 1 : at(g) ? g : -1; if (n < 0) return 0;
+    const u = mix(k(n) + 's'); if (!w) return 11 + Math.floor(5 * u); let v = u * w.reduce((a, x) => a + x, 0); const at_ = w.findIndex(x => (v -= x) < 0); return 11 + (at_ < 0 ? 4 : at_);
   }
   function stepIn(t, q) { // team t with lineup number q
-    if (!q || !t.six) return t; const at = SLOTS[q % 10 - 1], out = t.roster[at], ro = swapIn(t.roster, out, t.six); return { ...t, roster: ro || { ...t.roster, [at]: t.six }, six: q > 9 ? null : out, ...(ro ? {} : { oop: t.six }) };
+    if (q === TOUGH) return { ...t, dy: { ...t.dy, [ME]: r1((t.dy?.[ME] || 0) - PAIN) } };
+    if (!q || !t.six) return t; const at = SLOTS[q % 10 - 1], out = t.roster[at], ro = subIn(t.roster, out, t.six); return { ...t, roster: ro || { ...t.roster, [at]: t.six }, six: q > 9 ? null : out, ...(ro ? {} : { oop: t.six }) };
   }
   const nightOf = (lg, m, side, row) => stepIn(inLg(lg, side ? m.b : m.a), row?.[7 + side] || 0);   // the five a team played in a game that's over. side = 0 for a, 1 for b
   const canStart = (t, k) => !!t.six && !!swapIn(t.roster, t.roster[SLOTS[k]], t.six);   // can the sixth man take the place of the man at slot k?
@@ -480,7 +483,9 @@
   /* ---------- trade deadline: after 41 games ---------- */
   function swapIn(ro, out, inn, six) { // the lineup after trading one man for another, or null if it doesn't work. six = their bench man, who can't show up twice
     if (out === ME || out === RIV) return null;   // nobody trades himself, or your rival
-    if (six && P[six].person === P[inn].person) return null;
+    return six && P[six].person === P[inn].person ? null : subIn(ro, out, inn);
+  }
+  function subIn(ro, out, inn) { // the lineup with somebody else in his place, or null if that doesn't work
     const at = SLOTS.find(s => ro[s] === out), rest = { ...ro }; if (!at) return null; delete rest[at]; const ids = SLOTS.filter(s => rest[s]).map(s => rest[s]); if (ids.some(i => P[i].person === P[inn].person)) return null;
     return fitsSlot(inn, at) ? { ...rest, [at]: inn } : solve({}, [...ids, inn], rest);
   }
@@ -706,8 +711,9 @@
     }
     stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
     stretch(d0, d1, at) { // plays the games from day d0 to d1, which start showing at that time. Returns when they're over on screen
-      const s = this.s, lg = s.results.lg = { ...s.results.lg }, dur = STRETCH[d1 - d0]; lg.days += playDays(this.odds([...lg.pl, ...lg.ai], lg.s), s.settings.luck, d0, d1); lg.seg = [...(lg.seg || []), [at, d0, d1, dur]]; return at + dur;
+      const s = this.s, lg = s.results.lg = { ...s.results.lg }, dur = STRETCH[d1 - d0]; lg.days += this.days(d0, d1); lg.seg = [...(lg.seg || []), [at, d0, d1, dur]]; return at + dur;
     }
+    days(d0, d1) { const s = this.s, lg = s.results.lg; return playDays(this.odds([...lg.pl, ...lg.ai], lg.s), s.settings.luck, d0, d1); }
     halfway(end) { // the trade deadline, the three-point contest, or straight to the playoffs. end = when the games are over on screen
       const s = this.s, set = s.settings; if (s.results.lg.days.length === DAYS * 2) return this.playoffs(end + TIME.gap); const open = end + 700; if (!tradeOn(set)) return this.contest(open);
       const of = {}; s.results.lg.pl.forEach((p, i) => { of[p.id] = offers(s.results.lg, i, set, false, Object.values(of).flat().map(o => o.y)); }); s.phase = 'trade'; s.tr = { at: open, of, ask: [], done: {}, n: {}, sh: {}, k: 0, open: 1, ...(benchOn(set) ? { sb: 1 } : {}) }; s.deadline = this.trDl(open); this.plans = {};
@@ -793,7 +799,7 @@
       if (lg.tr || win || lg.pl.some(t => t.six0)) {
         lg.s0 = lg.s; const full = (t, i) => { if (!t.r0) return t; const fm = {}, old = Object.values(t.r0); if (staffOn(set)) for (const id of Object.values(t.roster)) { if (old.includes(id) || id === t.six0) continue; const d = lg.tr.findLast(d => d.i === i && d.y === id || d.j === i && d.x === id), f = FORM[draw(manLean(lg, i, d.i === i ? d.j : d.i, id))]; if (f) fm[id] = f; } return { ...t, fm }; };
         lg.pl = lg.pl.map((t, i) => { const q = full(t, i), p = this.p(t.id); if (p && q.fm) p.fm = q.fm; return q; }); lg.ai = lg.ai.map((t, k) => full(t, lg.pl.length + k));
-        if (win) { const hot = lg.th.man[win], p = this.p(win); lg.pl = lg.pl.map(t => t.id === win ? { ...t, hot } : t); if (p) p.hot = hot; } lg.s = [...lg.pl, ...lg.ai].map((t, i) => t.r0 || t.hot || t.sv ? rateOf(t, set.mode) : lg.s[i]);
+        if (win) { const hot = lg.th.man[win], p = this.p(win); lg.pl = lg.pl.map(t => t.id === win ? { ...t, hot } : t); if (p) p.hot = hot; } lg.s = [...lg.pl, ...lg.ai].map((t, i) => t.r0 || t.hot || t.sv || t.dy ? rateOf(t, set.mode) : lg.s[i]);
       }
       lg.at2 = at; s.tr = null; this.playoffs(this.stretch(HALF, DAYS, at) + TIME.gap);
     }
@@ -1116,6 +1122,9 @@
   const NIGHT = .8, WANT = [{ ast: 3, td: 1, pts: .6 }, { t3: 3, pts: 1.5 }, { pts: 3, ast: .4 }, { stl: 3, ast: .8, td: .5 }, { t3: 3, pts: 2 }, { pts: 3, stl: .4 }, { pts: 3.5 }, { stl: 2.5, pts: .8, reb: .4 }, { td: 3, ast: 1.6, reb: 1 }, { pts: 2.4, reb: 1, blk: .6 },
     { t3: 2, stl: 1.6 }, { td: 3, pts: 1, reb: .8 }, { t3: 2, reb: 1.4, pts: 1 }, { reb: 2, pts: 2 }, { reb: 1.6, blk: 1.6, pts: 1 }, { reb: 4 }, { pts: 3, reb: 1.5 }, { blk: 4, reb: 1 }, { ast: 2.4, td: 2.4, reb: .6 }, { blk: 2, t3: 1.4, pts: 1.4 }];
   const LEAST = { pts: 0, t3: 1.4, reb: 5, ast: 5, stl: 1.3, blk: 1.4 }, FLOOR = { pts: 30, t3: 7, reb: 12, ast: 13, stl: 5, blk: 5 }, SHORT = { pts: [6, 9], t3: [1, 2], reb: [3, 4], ast: [2, 4], stl: [1, 3], blk: [2, 3] };   // what he has to average for it, the least that's worth stopping for, and how much is missing with five minutes left
+  /* Injuries in a dynasty. In the season about 3 teams in 10 lose a starter for a while: lg.inj = [{ id, n: the first game he misses (0 = game 1), g: how many, k: what it is (ILLS), f: 1 if he plays anyway, but worse, b: 1 if it's the second time }].
+     Everybody is back before the playoffs. The sixth man starts for him. When it's your own player you can bring him back early: PAIN off his rating until it's healed, and if it goes again (EARLY), he's out even longer and SCAR worse until the season is over */
+  const SICK = .3, GONE = 17, PAIN = 4, SCAR = 2, EARLY = .35, ILLS = [['a sprained ankle', 5, 9], ['a sore knee', 5, 10], ['a bad back', 6, 13], ['a sprained wrist', 6, 11], ['a strained calf', 7, 13], ['a pulled hamstring', 8, 15], ['a broken finger', 10, 17]];
   const byOdds = l => { let t = Math.random() * l.reduce((a, x) => a + x[1], 0); return (l.find(x => (t -= x[1]) < 0) || l[0])[0]; };
   class DynastyRoom extends LocalRoom {
     constructor(me, settings, man) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true, bench: true }, DYN.bots); this.man = man; }   // man = your own player, if you bring him
@@ -1183,7 +1192,7 @@
     }
     withNights({ hi, td }) { const l = (this.s.dyn.nts || []).filter(x => x.y === this.s.dyn.y); return { hi: hi.map((v, i) => Math.max(v, ...l.map(x => x.line[BOX[i]] || 0))), td: td + l.filter(x => x.td).length }; }   // the big nights you watched count too
     yearOf(id, t, a) { // his season in numbers, on average: five scorers share the ball, the same way as in the awards, and older men miss more games
-      const q = P[id], x = this.lineOf(id, t), hurt = t.dy?.[id] < -2 && id === ME ? 9 : 0; return { o: r1(q.ovr + (hurt ? t.dy[id] : 0)), ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, r1(v)])), g: 82 - hurt - Math.floor(11 * Math.random() ** 1.4) - (a > 35 ? 10 : a > 32 ? 5 : 0) };
+      const q = P[id], x = this.lineOf(id, t), hurt = t.dy?.[id] < -2 && id === ME ? 9 : 0, ill = (this.s.results.lg.inj || []).filter(x => x.id === id && !x.f), out = ill.reduce((n, x) => n + x.g, 0), rest = hurt + Math.floor(11 * Math.random() ** 1.4) + (a > 35 ? 10 : a > 32 ? 5 : 0); return { o: r1(q.ovr + (hurt ? t.dy[id] : 0)), ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, r1(v)])), g: 82 - (out ? Math.max(out, Math.min(GONE, rest)) : rest), ...(out ? { out, ill: ill[0].k } : {}) };
     }
     async summer(team) { // everybody gets a year older. team = {n, c}: who signs you if you were fired
       const s = this.s, d = s.dyn = { ...s.dyn }, p = this.p(this.me); if (s.phase !== 'done' || d.over) return; const was = {}, out = [], men = {}, sack = d.sack; let early, crown; if (!benchOn(s.settings)) s.settings = { ...s.settings, bench: true };   // dynasties from before the sixth man sign one this summer
@@ -1344,10 +1353,50 @@
       const s = this.s, p = this.p(this.me); if (s.phase === 'summer') { s.dyn = { ...s.dyn, st: { ...s.dyn.st, t: (s.dyn.st.t || 0) + t, h: (s.dyn.st.h || 0) + h } }; return; }
       p.sv = r1((p.sv || 0) + t); if (h) p.dy = { ...p.dy, [ME]: r1((p.dy?.[ME] || 0) + h) }; const lg = s.results?.lg; if (!lg) return; const pl = lg.pl.map(q => q.id === this.me ? { ...q, sv: p.sv, ...(p.dy ? { dy: p.dy } : {}) } : q), i = pl.findIndex(q => q.id === this.me); s.results = { ...s.results, lg: { ...lg, pl, ...(s.phase === 'po' ? { s: lg.s.map((x, k) => k === i ? rateOf(pl[i], s.settings.mode) : x) } : {}) } };
     }
-    stretch(d0, d1, at) { // maybe one of these games is a big night
-      const end = super.stretch(d0, d1, at), s = this.s, d = s.dyn, lg = s.results.lg; if (this.hush || !d.me || !window.Live?.nightCall || d1 - d0 < 15 || !d0 && momentsOn(s.settings) || Math.random() > NIGHT) return end;
-      const foe_ = n => { for (let k = 0; k < 8; k++) { const m = match(n, k); if (m.includes(0)) return [k, m[0] ? m[0] : m[1], m[0] ? 1 : 0]; } }, g = d.riv && !d.riv.out ? lg.pl.findIndex(p => p.id === d.riv.g) : -1, days = Array.from({ length: d1 - d0 - 7 }, (_, i) => d0 + 5 + i), big = days.filter(n => foe_(n)[1] === g), n = big.length && Math.random() < .4 ? pickOne(big) : pickOne(days), [k, j, b] = foe_(n), ms = STRETCH[d1 - d0], x = parseInt(lg.days.substr(n * 2, 2), 16) >> k & 1;
-      s.nt = { n, d1, j, kk: k, w: x === (b ? 0 : 1) ? 1 : 0, ms: Math.round(ms * (d1 - n) / (d1 - d0)), rest: lg.days.slice(n * 2) }; lg.days = lg.days.slice(0, n * 2); lg.seg = [...lg.seg.slice(0, -1), [at, d0, n, ms - s.nt.ms]]; return at + ms - s.nt.ms;
+    finishLeague() { this.fresh_ = true; super.finishLeague(); const s = this.s; if (s.nt && s.phase === 'moment') { const at = s.ms.at; s.ms = null; this.pause('ms', at); } }
+    season_(lg) { // what's going to happen this season: who gets hurt, and when
+      const s = this.s, d = s.dyn, all = [...lg.pl, ...lg.ai]; this.fresh_ = false; if (!injOn(s.settings)) return; lg.ag = Object.fromEntries(all.flatMap(t => Object.values(t.roster)).map(i => [i, i === ME || i === RIV ? d.men[ME]?.a ?? 25 : (d.men[i] || this.terms(i)).a]));
+      lg.inj = all.flatMap(t => { const l = Object.values(t.roster), w = l.map(i => AGED(lg.ag[i])); if (Math.random() > SICK * w.reduce((a, v) => a + v, 0) / 5) return []; const k = rand(ILLS.length), [, lo, hi] = ILLS[k], g = lo + rand(hi - lo + 1); let n = 3 + rand(DAYS - 6 - g); if (n === QUARTER || n === HALF) n++; return [{ id: byOdds(l.map((i, j) => [i, w[j]])), n, g, k }]; });
+    }
+    illOn(id, day) { return this.s.results.lg.inj?.find(x => x.id === id && !x.f && x.n <= day && day < x.n + x.g); }   // is he out that day?
+    days(d0, d1) { // the games from one day to another, split up wherever somebody gets hurt or comes back
+      const s = this.s, lg = s.results.lg; if (this.fresh_) this.season_(lg); const inj = (lg.inj || []).filter(x => x.n < d1 && x.n + x.g > d0); if (!inj.length) return super.days(d0, d1); const all = [...lg.pl, ...lg.ai], cut = [...new Set([d0, d1, ...inj.flatMap(x => [x.n, x.n + x.g])])].filter(x => x >= d0 && x <= d1).sort((a, b) => a - b);
+      return cut.slice(1).map((b, h) => { const a = cut[h], T = all.map(t => inj.filter(x => x.n <= a && a < x.n + x.g).reduce((t, x) => { const k = SLOTS.findIndex(z => t.roster[z] === x.id); return k < 0 ? t : x.f || !t.six ? { ...t, dy: { ...t.dy, [x.id]: r1((t.dy?.[x.id] || 0) - (x.f ? PAIN : 9)) } } : stepIn(t, 11 + k); }, t)); return playDays(this.odds(T, T.map((t, i) => t === all[i] ? lg.s[i] : rateOf(t, s.settings.mode))), s.settings.luck, a, b); }).join('');
+    }
+    foe_(n) { for (let k = 0; k < 8; k++) { const m = match(n, k); if (m.includes(0)) return [k, m[0] ? m[0] : m[1], m[0] ? 1 : 0]; } }   // who you play on day n: [which game of the day, the other team, are you the second team]
+    /* The season stops when one of your men gets hurt, and for a big night. stops() says when, first one first */
+    stops(d0, d1) {
+      const s = this.s, d = s.dyn, lg = s.results.lg, mine = Object.values(lg.pl[0].roster), out = (lg.inj || []).filter(x => !x.f && mine.includes(x.id) && x.n > d0 && x.n < d1).map(x => ({ n: x.n, hurt: x.id, ...(x.b ? { b: 1 } : {}) }));
+      if (d.me && window.Live?.nightCall && d1 - d0 > 14 && (d0 || !momentsOn(s.settings)) && Math.random() < NIGHT) {
+        const g = d.riv && !d.riv.out ? lg.pl.findIndex(p => p.id === d.riv.g) : -1, days = Array.from({ length: d1 - d0 - 7 }, (_, i) => d0 + 5 + i).filter(n => !this.illOn(ME, n) && !out.some(x => Math.abs(x.n - n) < 2)), big = days.filter(n => this.foe_(n)[1] === g); if (days.length) out.push({ n: big.length && Math.random() < .4 ? pickOne(big) : pickOne(days) });
+      } return out.sort((a, b) => a.n - b.n);
+    }
+    stretch(d0, d1, at) { // s.nt = the next stop: what's still to come (rest, and more = the stops after it) is held back until it's over
+      const end = super.stretch(d0, d1, at), s = this.s, lg = s.results.lg; if (this.hush) { if (lg.inj?.some(x => x.b && x.n >= d0 && x.n < d1)) this.feel(0, -SCAR); return end; } const l = this.stops(d0, d1); if (!l.length) return end; const n = l[0].n, ms = STRETCH[d1 - d0], left = Math.round(ms * (d1 - n) / (d1 - d0));
+      s.nt = { ...l[0], d1, ms: left, rest: lg.days.slice(n * 2), more: l.slice(1) }; lg.days = lg.days.slice(0, n * 2); lg.seg = [...lg.seg.slice(0, -1), [at, d0, n, ms - left]]; return at + ms - left;
+    }
+    pause(to, end) { // the screen has caught up with the next stop
+      const s = this.s, nt = s.nt; if (nt.hurt) { s.nt = { ...nt, to, at: end + 300, st: 'hurt' }; s.phase = 'night'; s.deadline = null; this.plans = {}; return; }
+      if (nt.j == null) { const [k, j, b] = this.foe_(nt.n); s.nt = { ...nt, j, kk: k, w: (parseInt(nt.rest.slice(0, 2), 16) >> k & 1) === (b ? 0 : 1) ? 1 : 0 }; } this.nightfall(to, end);
+    }
+    resume() { // on with the season, up to the next stop
+      const s = this.s, lg = s.results.lg = { ...s.results.lg }, nt = s.nt, at = this.now() + 500; let rest = nt.rest; if (nt.r && nt.r.w !== nt.w) rest = (parseInt(rest.slice(0, 2), 16) ^ 1 << nt.kk).toString(16).padStart(2, '0') + rest.slice(2); const more = (nt.more || []).filter(x => x.hurt || !this.illOn(ME, x.n)), x = this.hush ? null : more[0];
+      if (x) { const ms = Math.round(nt.ms * (x.n - nt.n) / (nt.d1 - nt.n)), c = (x.n - nt.n) * 2; lg.days += rest.slice(0, c); lg.seg = [...lg.seg, [at, nt.n, x.n, ms]]; s.nt = { ...x, d1: nt.d1, ms: nt.ms - ms, rest: rest.slice(c), more: more.slice(1) }; return this.pause(nt.to, at + ms); }
+      if (this.hush && more.some(y => y.b)) this.feel(0, -SCAR); const L = s.results.lg; L.days += rest; L.seg = [...L.seg, [at, nt.n, nt.d1, nt.ms]]; s.nt = null; if (nt.to === 'ms') { s.phase = 'moment'; s.ms = { at: at + nt.ms + 400, ok: {} }; s.deadline = this.msDl(s.ms.at); this.plans = {}; } else nt.to === 'half' ? this.halfway(at + nt.ms) : this.playoffs(at + nt.ms + TIME.gap);
+    }
+    early() { // he doesn't want to wait until it's healed
+      const s = this.s, lg = s.results.lg = { ...s.results.lg }, nt = s.nt, x = lg.inj.find(x => x.id === ME && !x.f && x.n === nt.n); if (!x || x.b) return; const b = Math.max(2, Math.ceil(x.g / 2)), at = nt.n + b, bad = Math.random() < EARLY, more = [...(nt.more || [])], add = []; let z = at + 1 + rand(Math.max(1, x.g - b - 1)); if (z === HALF) z++;
+      if (bad) { const g = Math.min(GONE - b, x.g - b + 4, DAYS - 2 - z); add.push({ id: ME, n: at, g: z - at, k: x.k, f: 1 }, { id: ME, n: z, g, k: x.k, b: 1 }); if (z < nt.d1) { more.push({ n: z, hurt: ME, b: 1 }); more.sort((p, q) => p.n - q.n); } } else add.push({ id: ME, n: at, g: x.g - b, k: x.k, f: 1 });
+      lg.inj = [...lg.inj.filter(y => y !== x), { ...x, g: b }, ...add]; const st = { f: 10, b: 50, seen: {}, ...s.dyn.st }; s.dyn = { ...s.dyn, st: { ...st, b: Math.min(100, st.b + 5) } }; s.nt = { ...nt, more: more.filter((y, i) => y.hurt || !more.some(q => q.hurt && Math.abs(q.n - y.n) < 2)), rest: this.days(nt.n, nt.d1) };
+    }
+    /* In the playoffs: he's hurt, and you let him play. PAIN off his rating for the game, and EARLY is how often he misses the next one because of it */
+    get mayTough() { const s = this.s, q = s.phase === 'po' && !s.po.st && s.dyn.me ? this.hurtNow() : 0; return q > 10 && q < TOUGH && s.results.lg.pl[0].roster[SLOTS[q - 11]] === ME; }
+    hurtNow() { const s = this.s, lg = s.results.lg, m = roundOf(lg, s.po.r).find(m => !over(m) && (m.a === 0 || m.b === 0)); return m ? hurt(lg, 0, s.po.r, m.g.length) : 0; }
+    async tough() {
+      const s = this.s; if (!this.mayTough) return; const q = this.hurtNow(), lg = s.results.lg, m = roundOf(lg, s.po.r).find(m => m.a === 0 || m.b === 0), g = m.g.length, bad = Math.random() < EARLY; s.results = { ...s.results, lg: { ...lg, ph: { ...lg.ph, [`0.${s.po.r}.${g}`]: TOUGH, [`0.${s.po.r}.${g + 1}`]: bad ? q : 0 }, ...(bad ? { pb: q } : {}) } }; this.fans(2); this.emit();
+    }
+    played() { // if he made it worse and the series is over, he misses the first game of the next one
+      const s = this.s, lg = s.results.lg, r = s.po.r, m = roundOf(lg, r).find(m => m.a === 0 || m.b === 0); if (lg.pb && m && lg.ph[`0.${r}.${m.g.length - 1}`] === TOUGH) s.results = { ...s.results, lg: { ...lg, pb: 0, ...(over(m) && won(m) === 0 ? { ph: { ...lg.ph, [`0.${r + 1}.0`]: lg.pb } } : {}) } }; super.played();
     }
     lineOf(id, t) { // his averages on this team: five scorers share the ball
       const q = P[id], k = Math.min(1, 100 / Object.values(t.roster).reduce((n, i) => n + P[i].pts, 0)) ** .7; return { pts: q.pts * k, reb: q.reb * (.55 + .45 * k), ast: q.ast * (.3 + .7 * k), t3: (q.t3 || 0) * k, stl: q.stl, blk: q.blk };
@@ -1367,7 +1416,7 @@
       const nt = this.s.nt, E = window.Live.tale(this.nightLg(), 0, 0, false, [nt.X, nt.L], { big: { p: P[ME], box: nt.box, goal: nt.goal, trip: nt.trip } }); nt.acts.forEach(a => E.act(...a)); return E;
     }
     async night(act, v) { // watch or skip it, to = the timeout, call = him (0) or the team (1), ok = it's over, next = on with the season
-      const s = this.s, nt = s.nt, lv = nt?.lv; if (s.phase !== 'night') return;
+      const s = this.s, nt = s.nt, lv = nt?.lv; if (s.phase !== 'night') return; if (nt.st === 'hurt') { if (act === 'early') this.early(); if (nt.b) this.feel(0, -SCAR); this.resume(); return this.emit(); }   // somebody's hurt: sit (wait until it's healed) or early
       if (act === 'watch' && nt.st === 'ask') s.nt = { ...nt, st: 'live', lv: { at: this.now() + 500, u: [this.me], to: {}, ok: {}, ca: {}, d: { 0: [nt.X, nt.L, [0, 0, -1, -1, 0, 0, 0, 0]] } } };
       else if (act === 'to' && nt.st === 'live' && !(this.me in lv.to)) s.nt = { ...nt, acts: [...nt.acts, [v.n, 0, 'to', !!v.good]], lv: { ...lv, to: { [this.me]: v.good ? 1 : 0 } } };
       else if (act === 'call' && nt.st === 'live' && !(this.me in lv.ca)) s.nt = { ...nt, acts: [...nt.acts, [window.Live.HALT - 1, 0, 'feed', !!v.team, !!(v.team && v.out)]], lv: { ...lv, ca: { [this.me]: v.team ? 1 : 0 }, go: this.now() + READING } };
@@ -1378,11 +1427,9 @@
       if (b) { const st = { f: 10, b: 50, seen: {}, ...this.s.dyn.st }; this.s.dyn = { ...this.s.dyn, st: { ...st, b: Math.max(0, Math.min(100, st.b + b)) } }; }
       this.s.dyn = { ...this.s.dyn, nts: [...(d.nts || []).filter(x => x.y === d.y), { y: d.y, k: nt.k, line, ...(trip ? { td: 1 } : {}) }] }; s.nt = { ...nt, st: 'end', lv: null, r: { us, them, w: won_ ? 1 : 0, line, ok: ok ? 1 : 0, tops, ...(trip ? { td: 1 } : {}), f, b, ...(him ? { him: 1 } : feed ? { team: 1 } : {}) } };
     }
-    morning() { // the rest of the season
-      const s = this.s, lg = s.results.lg = { ...s.results.lg }, nt = s.nt, at = this.now() + 500; let x = parseInt(nt.rest.slice(0, 2), 16); if (nt.r.w !== nt.w) x ^= 1 << nt.kk; lg.days += x.toString(16).padStart(2, '0') + nt.rest.slice(2); lg.seg = [...lg.seg, [at, nt.n, nt.d1, nt.ms]]; s.nt = null; nt.to === 'half' ? this.halfway(at + nt.ms) : this.playoffs(at + nt.ms + TIME.gap);
-    }
-    playoffs(at) { if (this.s.nt) return this.nightfall('po', at); super.playoffs(at); }
-    halfway(end) { if (this.s.nt) return this.nightfall('half', end); super.halfway(end); if (this.s.phase === 'trade') { this.wantOut(); this.tell('mid', .7); } }
+    morning() { return this.resume(); }
+    playoffs(at) { if (this.s.nt) return this.pause('po', at); const lg = this.s.results.lg; lg.s = lg.s.map((v, i) => i ? v : rateOf(lg.pl[0], this.s.settings.mode)); super.playoffs(at); }
+    halfway(end) { if (this.s.nt) return this.pause('half', end); super.halfway(end); if (this.s.phase === 'trade') { this.wantOut(); this.tell('mid', .7); } }
     openPo(r, at) { const ok = super.openPo(r, at); if (ok && !r && this.alive().includes(this.me)) this.tell('po', .55); return ok; }
     asks(id, n) { // what he wants a season to sign again for n years. Staying with you is worth something to him, old men pay for safety and young ones know they're getting better
       const m = this.s.dyn.men[id]; return Math.max(DYN.min, Math.round(market(this.now_(id)) * (1 - .05 * Math.min(3, m.t)) * (m.mad ? 1.25 : 1) * (1 + (n - 1) * (m.a < 26 ? .04 : m.a > 30 ? -.06 : 0))));
@@ -1549,5 +1596,5 @@
       s.results = { at: this.now() + 1200, rows, ties: [], champ: rows[0].id, order: rows.map(r => r.id) };
     }
   }
-  window.RTT = { WAYS, notesFor, duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, solve, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, friendSide, DYN, capOf, yearsOf, termsOf, ME, RIV, SKILLS, KINDS, ARCH, STEPS, TOP, WEAK, SIDE, LEG, moveSize, moveText, oldArc, arcSlots, arcPool, arcName, startSkills, SCOUTS, learning, train, addArc, tallFor, MENHT, makeMe, scoutMe, GauntletRoom, StarRoom, STAR, packStar, unpackStar, GT, LEGENDS, DREAM, DT, legendNo, legendAt, STARS, bounce, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, bestDunk, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, DUEL, TIMEOUT, did, BRK, PAUSE, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
+  window.RTT = { WAYS, notesFor, duoOn, mates, pairUp, duoTable, AUC, aucOn, lotTime, going, benchOn, roundsIn, have, place, benchOf, D, P, SLOTS, combos, comboOf, teamInfo, eraLabel, seasonLabel, slotsOf, fitsSlot, count, seat, solve, legal, strength, winP, expected, coachShift, seasonFixed, DEFAULTS, PRESETS, erasFor, daily, hash, WEEKLY, weekOf, weekStart, themeOf, weekly, themeBonus, LocalRoom, PassRoom, DynastyRoom, friendSide, DYN, capOf, yearsOf, termsOf, ME, RIV, SKILLS, KINDS, ARCH, STEPS, TOP, WEAK, SIDE, LEG, moveSize, moveText, oldArc, arcSlots, arcPool, arcName, startSkills, SCOUTS, learning, train, addArc, tallFor, MENHT, makeMe, scoutMe, GauntletRoom, StarRoom, STAR, packStar, unpackStar, GT, LEGENDS, DREAM, DT, legendNo, legendAt, STARS, bounce, market, restore, DailyRoom, FIT, STYLES, feet, SYSTEMS, asks, askText, COACH, TEAMS, DAYS, match, edge, beat, table, reached, coachBoost, fitBoost, fitAvg, grade, BEATS, losesTo, matchup, upper, clash, clashWhy, styled, look, lookAvg, hits, bestSys, squad, rivals, playSeason, playDays, openRound, playGame, roundsDone, roundOf, over, pairs, seriesOdds, staffMove, guardOf, bestGuard, defense, gain, hear, lean, sure, advisers, gameKey, manKey, takes, keptFor, gameLean, manLean, calls, swapIn, offers, rateOf, before, bestPair, tradeOn, staffOn, clutchOn, guessOn, contestOn, momentsOn, cupOn, injOn, hurt, ILLS, PAIN, SCAR, EARLY, TOUGH, GONE, stepIn, nightOf, canStart, winsFor, playing, moment, MOMENTS, momentText, SAFE, UPSIDE, DOWNSIDE, QUARTER, DUNKS, DK, dunkWorth, dunkScore, bestDunk, dunkSum, botDunk, THREE, threeStep, tallyThree, botThree, byRound, marksman, HOT, needs, series, CLOSE, DUEL, TIMEOUT, did, BRK, PAUSE, LIVE, SHOTCLOCK, BLOCK, HANG, big, shooter, touch, tipped, pay, PAYCAP, PAY, GP, GMIN, FORM, SWAPS, STAFFTIME, HALF, inLg, star, won, rank, TIME, EDGE, packTeam, unpackTeam, fixedWins, BeatRoom };
 })();
