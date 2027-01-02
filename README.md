@@ -239,7 +239,7 @@ What the assistants say comes from a number drawn at the start of the season, so
 
 **Injuries.** Before each playoff game every team has a 7% chance that a starter gets hurt, and 35% of those last two games. The sixth man steps in. If it isn't a position he plays, that costs 1.5 rating. Who gets hurt comes from the season's own number, like the assistants' advice, so every phone and the database agree. Needs the sixth man, and has its own switch.
 
-**Who guards who.** Before every game you can put any of your five on the other team's best scorer. His own man covers whoever is left. It's worth up to 3 rating points either way, and nothing if you leave it alone:
+**Who guards who.** Before every game you can put any of your five on the other team's best scorer. His own man covers whoever is left. It's worth up to 3 rating points either way, and nothing if you leave it alone. The card shows all five with how well they defend and your chance to win with each of them, and after the game you hear what their star scored and on whom:
 
 - **Defense.** Every man is rated 0 to 9 (`data/def.js`): All-Defense teams and defensive box plus-minus where they exist, defensive win shares before that, and steals and blocks for college. Every card in the draft, the auction and in trades says it in words, from poor to great.
 - **Size.** Someone more than 4 inches shorter gets shot over, most of all by men who score at the rim. Someone more than 4 inches taller can't keep up, most of all with shooters and point guards.
