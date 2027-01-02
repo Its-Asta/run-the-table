@@ -1147,7 +1147,8 @@
     async way(k) { const s = this.s, d = s.dyn; if (s.phase !== 'summer' || !s.sum.me || !WAYS[k]) return; s.dyn = { ...d, me: { ...d.me, hw: k } }; this.workOut(); this.emit(); }   // how he plays next season
     async work(f) { const s = this.s; if (s.phase !== 'summer' || !s.sum.me || !SKILLS[f]) return; s.sum = { ...s.sum, me: { ...s.sum.me, f } }; this.workOut(); this.emit(); }
     workOut() { const s = this.s, d = s.dyn, q = makeMe({ ...d.me, k: this.grown() }); s.sum.was = { ...s.sum.was, [ME]: r1(q.ovr - s.sum.me.o) }; d.men = { ...d.men, [ME]: { ...d.men[ME], m: Math.max(DYN.min, Math.round(market(q.ovr) * .5)) } }; }   // he plays for his own team, so he costs half of what he's worth
-    terms(id, y = this.s.dyn.y) { const d = this.s.dyn, t = termsOf(d, id, y); return y === d.y && id && (id === d.slp || id === d.slpd) ? { ...t, c: Math.max(3, t.c), m: Math.max(DYN.min, Math.round(t.m * SLEEP)) } : t; }   // nobody else has heard of your scout's sleeper, so he signs for less
+    terms(id, y = this.s.dyn.y) { const d = this.s.dyn, t = termsOf(d, id, y), k = this.frail(id); return y === d.y && id && (id === d.slp || id === d.slpd) ? { ...t, c: Math.max(3, t.c), m: Math.max(DYN.min, Math.round(t.m * k * SLEEP)) } : k < 1 ? { ...t, m: Math.max(DYN.min, Math.round(t.m * k)) } : t; }   // nobody else has heard of your scout's sleeper, so he signs for less
+    frail(id) { return injOn(this.s.settings) && id < ME ? [.85, .93][durable(id)] ?? 1 : 1; }   // nobody pays a man full price when he might not be there
     scouts(id, m = this.s.dyn.men[id]) { // [low, high]: how good they think he can get, or null once he's 27
       m ||= { ...this.terms(id), t: 0, d: 0 }; const d = this.s.dyn, S = SCOUTS[d.sc ?? 2]; if (id === ME || m.a > 26 || m.p == null || !S.w) return null; const now = Math.round(P[id].ovr + m.d), k = d.z + '.s' + (d.who || '') + id;   // who = in a dynasty with friends everybody's scouts have their own opinion
       const off = d.sc != null && m.t < 2 && mix(k + 'x') < S.x ? (mix(k + 'y') < .65 ? 1 : -1) * (3 + 4 * mix(k + 'v')) : 0, p = Math.max(now, Math.min(99, m.p + off)); const w = S.w[Math.min(2, m.t)]; return range(p, mix(k), w, Math.min(now, Math.min(94, 99 - w)), 99);
@@ -1233,7 +1234,7 @@
       const s = this.s, d = s.dyn, h = d.hist.at(-1), b = d.st?.b ?? 50, w = b >= 70 ? .6 : b <= 35 ? 1.3 : 1, u = s.sum, l = Object.keys(d.men).map(Number).filter(i => i !== ME && i !== this.p(this.me).six && !u.out.includes(i)).sort((x, y) => this.now_(y) - this.now_(x));
       for (const id of l) if (d.men[id].mad && h.r > 2) { const { mad, ...m } = d.men[id]; d.men = { ...d.men, [id]: m }; u.glad = id; }
       for (const id of l.slice(0, 3)) {
-        const m = d.men[id], o = this.now_(id), due = Math.round(market(o) * .95), why = !(m.c > 0) ? '' : m.mad ? Math.random() < .9 ? 'mad' : '' : o >= 86 && (m.l > 1 || h.r === 0) && Math.random() < .65 * w ? 'lose' : o >= 86 && due - m.m >= 8 && Math.random() < .55 * w ? 'pay' : ''; if (!why) continue;
+        const m = d.men[id], o = this.now_(id), due = Math.round(market(o) * this.frail(id) * .95), why = !(m.c > 0) ? '' : m.mad ? Math.random() < .9 ? 'mad' : '' : o >= 86 && (m.l > 1 || h.r === 0) && Math.random() < .65 * w ? 'lose' : o >= 86 && due - m.m >= 8 && Math.random() < .55 * w ? 'pay' : ''; if (!why) continue;
         u.ask = { id, why, m: due, p: Math.round(100 * Math.max(.1, Math.min(.85, .38 + (b - 50) / 120 + (d.trust - 2) * .06 - (why === 'mad' ? .15 : 0)))) / 100, of: this.returns(id) }; return;
       }
     }
@@ -1473,7 +1474,7 @@
     halfway(end) { if (this.s.nt) return this.pause('half', end); super.halfway(end); if (this.s.phase === 'trade') { this.wantOut(); this.tell('mid', .7); } }
     openPo(r, at) { const ok = super.openPo(r, at); if (ok && !r && this.alive().includes(this.me)) this.tell('po', .55); return ok; }
     asks(id, n) { // what he wants a season to sign again for n years. Staying with you is worth something to him, old men pay for safety and young ones know they're getting better
-      const m = this.s.dyn.men[id]; return Math.max(DYN.min, Math.round(market(this.now_(id)) * (1 - .05 * Math.min(3, m.t)) * (m.mad ? 1.25 : 1) * (1 + (n - 1) * (m.a < 26 ? .04 : m.a > 30 ? -.06 : 0))));
+      const m = this.s.dyn.men[id]; return Math.max(DYN.min, Math.round(market(this.now_(id)) * this.frail(id) * (1 - .05 * Math.min(3, m.t)) * (m.mad ? 1.25 : 1) * (1 + (n - 1) * (m.a < 26 ? .04 : m.a > 30 ? -.06 : 0))));
     }
     books() { // next season's money
       const s = this.s, d = s.dyn, u = s.sum, stay = [], pay = Object.keys(d.men).reduce((a, i) => { const c = u.ch[i], m = d.men[i]; if (u.out.includes(+i)) return a; if (c === 'k') { stay.push(+i); return a + m.m; } if (c === 'r') return a + Math.round(m.m / 2); if (c) { stay.push(+i); return a + this.asks(i, c); } return a; }, 0) + (d.sc == null && d.who ? 0 : (f => f.m + f.off)(this.eyesFee())), open = roundsIn(s.settings) - stay.length; return { pay, stay, open, room: this.cap - pay, ok: pay + DYN.min * open <= this.cap };
