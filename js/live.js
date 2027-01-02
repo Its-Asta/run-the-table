@@ -67,8 +67,12 @@
       E.heroes = E.heroes.map(x => what === 'to' && good && x.i !== i && x.to > n ? { ...x, to: n } : x); fill(E, from, at, g); ev = null; const end = E.at(BEATS - 1); if (end[0] !== g[0] || end[1] !== g[1]) fix.push({ n: from, v: g.map((v, h) => v - end[h]) });   // very rarely there aren't enough possessions left: then a point or two slips in while the whistle is on the screen
     };
     const guard = [0, 1].map(i => { if (!on[i]) return null; const us = N[i].roster, z = guardOf(us, N[1 - i].roster, on[i] - 1, col), l = [...F[i]]; [l[z.star], l[z.k]] = [l[z.k], l[z.star]]; return l; });
-    let ev = null; Object.defineProperty(E, 'ev', { get: () => ev ||= window.Calls.plays(F, side, E.pts, E.start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5, guard, E.heroes, E.big) }); E.box = n => E.ev.slice(0, Math.max(0, n + 1)).reduce((a, x) => { for (const k in x.up) a[k] += x.up[k]; return a; }, { ...big?.box }); return E;
+    let ev = null; E.late = () => { // the first possession with both benches on the floor, or 99. It's decided by then, and nothing they do can change who wins
+      if (!d || big && E.fed) return 99; const L = n => { const [a, b] = E.at(n); return Math.abs(a - b); }; for (let n = HALT, ok = Math.min(...Array.from({ length: BEATS - HALT }, (_, x) => L(HALT + x))) >= 10; ok && n < BEATS - 2; n++) if (L(n - 1) >= (n < 15 ? OVER[0] : OVER[1])) return n; return 99;
+    };
+    Object.defineProperty(E, 'ev', { get: () => ev ||= window.Calls.plays(F, side, E.pts, E.start, hash(lg.z + '.c' + k + '.' + j) * 17 + 5, guard, E.heroes, E.big, { n: E.late(), six: N.map(t => P[t.six]) }) }); E.box = n => E.ev.slice(0, Math.max(0, n + 1)).reduce((a, x) => { for (const k in x.up) a[k] += x.up[k]; return a; }, { ...big?.box }); return E;
   }
+  const OVER = [18, 15];   // a lead like this with two and a half minutes left, or a bit smaller one later on, and the starters sit down
   const PULL = [.55, .42, .25, 1];   // how often the ball finds him: in the first half of it, and then if you decide nothing, for the team or for him
   /* The big call on a big night: him or the team. The first answer is always him */
   const LIKE = { pts: ['Get him the ball every time', 'He takes every shot, and everybody knows it'], t3: ['Run him off every screen', 'He takes every shot, and they\'ll have two men on him'], reb: ['Everybody boxes out for him', 'Every rebound is his, but nobody gets back on defense'], ast: ['Everything goes through him', 'He passes every time, even when he\'s open himself'], stl: ['Let him gamble', 'He goes for every pass, and sometimes his man is all alone'], blk: ['Let him go for everything', 'He jumps at every shot, and sometimes he\'s late'] };
