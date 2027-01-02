@@ -142,7 +142,7 @@
     for (const x of new_.length ? new_ : in_) { const q = rbPut({ ...me, dy: { ...me.dy, [man]: g.d } }, x, man), v = q && rateOf(q, s.settings.mode); if (q && (!top || v > top.v)) top = { v, q, out: me.roster[x] }; } if (!top) return null; all[i] = top.q;
     const to = all.findIndex((t, j) => j !== i && rbHas(t, P[man].person)); if (to >= 0) { const t = rbPut(all[to], rbHas(all[to], P[man].person), top.out); if (!t) return null; all[to] = t; } return { all, i, to, out: top.out };
   }
-  const rbRoom = (s, id) => { const d = dynOf(s, id), me = before(s.players.find(p => p.id === id)); return d.y < 2 ? 999 : DYN.cap - (d.dead || 0) - (window.RTT.SCOUTS[d.sc]?.m || 0) - Object.values(me.roster).reduce((a, i) => a + (d.men[i] || termsOf(d, i)).m, 0); };   // what was left under the cap that year
+  const rbRoom = (s, id) => { const d = dynOf(s, id), me = before(s.players.find(p => p.id === id)); return d.y < 2 ? 999 : window.RTT.capOf(s.settings) - (d.dead || 0) - (window.RTT.SCOUTS[d.sc]?.m || 0) - [...Object.values(me.roster), ...(me.six ? [me.six] : [])].reduce((a, i) => a + (d.men[i] || termsOf(d, i)).m, 0); };   // what was left under the cap that year
   const rbPaid = (s, id, man, out) => { const d = dynOf(s, id), g = d.gone.find(x => x.id === man); return rbRoom(s, id) + (d.men[out] || termsOf(d, out)).m + (g.r ? Math.round(g.m / 2) : 0) >= g.m; };   // could he have paid the man he let go? Releasing him cost half his salary
   let bestOf = null;
   function rbBest(s, id) { // the perfect draft: the best man of every team he picked from, as long as they all fit together. Same system, same coach. Returns { l: [{ r: round, old, neu }], hit: how many he got right, T }
