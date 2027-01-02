@@ -1076,7 +1076,7 @@
   }
   const WON = [0, 0, .4, .9, 1.6], train = (k, f, age, q, c) => { const [G, C] = learning(c); return k.map((v, i) => { const room = Math.max(0, 1 - (v / 114) ** 3), y = age < 22 ? 1.2 : age < 25 ? 1 : age < 28 ? .85 : age < 32 ? .6 : .4, old = Math.max(0, Math.min(9, age - 31)) * WEAR[i]; return Math.max(20, Math.min(99, Math.round(Math.min(Math.max(v, C[i]), v + ((i === f ? 12 : 2.5) * y + q.l[i] * 1.3 + (WON[q.r] || 0)) * room * G[i]) - old))); }); };   // one summer of work on skill f. q.l = his luck this summer, q.r = how far the team went: deep runs make him better. From 32 on his body slows down, faster every year until he's 40
   /* Your rival (d.riv): drafted right after you, as old as you, and just as talented. He's always on the same rival GM's team (g), he trains whatever makes him better, and he retires between 37 and 40 too, or a bit later if he's still that good.
-     vs = [your wins, his wins] in the season, po = playoff series the same way, t = his titles, out = the season he stopped after. */
+     vs = [your wins, his wins] in the season, du = duels the same way (one game a season comes down to who scores more), po = playoff series the same way, t = his titles, out = the season he stopped after. */
   const RIVALS = ['Zeke Marlowe', 'Kofi Duval', 'Tariq Vance', 'Dez Holloway', 'Malik Stormont', 'Remy Castellane', 'Jaxon Okoro', 'Theo Blackwood', 'Cassius Rowe', 'Idris Fontaine', 'Marlon Ashby', 'Nico Valdane'];
   function newRival(me, age = 19) {
     const at = pickOne([0, 1, 2, 3, 4].filter(x => x !== me.at)), a0 = at * 4 + rand(4), kind = ARCH[a0].m[0], n = pickOne(RIVALS.filter(x => !x.includes(me.n))); let c = { n, no: pickOne([1, 3, 5, 9, 11, 13, 21, 24, 35, 44].filter(x => x !== me.no)), at, kind, arc: [a0], ht: Math.round((MENHT[at][0] + MENHT[at][1]) / 2), k: [...ARCH[a0].k], pot: 94 + rand(6), sc: Math.random(), g: 'bot' + rand(DYN.bots), log: [], vs: [0, 0], po: [0, 0], t: 0, stop: 37 + rand(4) };
@@ -1355,7 +1355,11 @@
     }
     finishLeague() { this.fresh_ = true; super.finishLeague(); const s = this.s; if (s.nt && s.phase === 'moment') { const at = s.ms.at; s.ms = null; this.pause('ms', at); } }
     season_(lg) { // what's going to happen this season: who gets hurt, and when
-      const s = this.s, d = s.dyn, all = [...lg.pl, ...lg.ai]; this.fresh_ = false; if (!injOn(s.settings)) return; lg.ag = Object.fromEntries(all.flatMap(t => Object.values(t.roster)).map(i => [i, i === ME || i === RIV ? d.men[ME]?.a ?? 25 : (d.men[i] || this.terms(i)).a]));
+      const s = this.s, d = s.dyn, all = [...lg.pl, ...lg.ai]; this.fresh_ = false; if (injOn(s.settings)) this.illness(lg, all);
+      const g = d.me && d.riv && !d.riv.out ? lg.pl.findIndex(p => p.id === d.riv.g) : -1, l = g < 0 ? [] : Array.from({ length: DAYS - QUARTER - 3 }, (_, i) => QUARTER + 2 + i).filter(n => this.foe_(n)[1] === g && n !== HALF && !this.illOn(ME, n) && !this.illOn(RIV, n) && !lg.inj?.some(x => x.n === n)); if (l.length) lg.du = pickOne(l);   // the night you and your rival have it out
+    }
+    illness(lg, all) {
+      const s = this.s, d = s.dyn; lg.ag = Object.fromEntries(all.flatMap(t => Object.values(t.roster)).map(i => [i, i === ME || i === RIV ? d.men[ME]?.a ?? 25 : (d.men[i] || this.terms(i)).a]));
       lg.inj = all.flatMap(t => { const l = Object.values(t.roster), w = l.map(i => AGED(lg.ag[i])); if (Math.random() > SICK * w.reduce((a, v) => a + v, 0) / 5) return []; const k = rand(ILLS.length), [, lo, hi] = ILLS[k], g = lo + rand(hi - lo + 1); let n = 3 + rand(DAYS - 6 - g); if (n === QUARTER || n === HALF) n++; return [{ id: byOdds(l.map((i, j) => [i, w[j]])), n, g, k }]; });
     }
     illOn(id, day) { return this.s.results.lg.inj?.find(x => x.id === id && !x.f && x.n <= day && day < x.n + x.g); }   // is he out that day?
@@ -1367,7 +1371,8 @@
     /* The season stops when one of your men gets hurt, and for a big night. stops() says when, first one first */
     stops(d0, d1) {
       const s = this.s, d = s.dyn, lg = s.results.lg, mine = Object.values(lg.pl[0].roster), out = (lg.inj || []).filter(x => !x.f && mine.includes(x.id) && x.n > d0 && x.n < d1).map(x => ({ n: x.n, hurt: x.id, ...(x.b ? { b: 1 } : {}) }));
-      if (d.me && window.Live?.nightCall && d1 - d0 > 14 && (d0 || !momentsOn(s.settings)) && Math.random() < NIGHT) {
+      const duel = d.me && window.Live?.nightCall && lg.du > d0 && lg.du < d1 && !this.illOn(ME, lg.du) && !this.illOn(RIV, lg.du); if (duel) out.push({ n: lg.du, duel: 1 });
+      if (d.me && window.Live?.nightCall && d1 - d0 > 14 && (d0 || !momentsOn(s.settings)) && Math.random() < (duel ? NIGHT / 2 : NIGHT)) {
         const g = d.riv && !d.riv.out ? lg.pl.findIndex(p => p.id === d.riv.g) : -1, days = Array.from({ length: d1 - d0 - 7 }, (_, i) => d0 + 5 + i).filter(n => !this.illOn(ME, n) && !out.some(x => Math.abs(x.n - n) < 2)), big = days.filter(n => this.foe_(n)[1] === g); if (days.length) out.push({ n: big.length && Math.random() < .4 ? pickOne(big) : pickOne(days) });
       } return out.sort((a, b) => a.n - b.n);
     }
@@ -1380,7 +1385,7 @@
       if (nt.j == null) { const [k, j, b] = this.foe_(nt.n); s.nt = { ...nt, j, kk: k, w: (parseInt(nt.rest.slice(0, 2), 16) >> k & 1) === (b ? 0 : 1) ? 1 : 0 }; } this.nightfall(to, end);
     }
     resume() { // on with the season, up to the next stop
-      const s = this.s, lg = s.results.lg = { ...s.results.lg }, nt = s.nt, at = this.now() + 500; let rest = nt.rest; if (nt.r && nt.r.w !== nt.w) rest = (parseInt(rest.slice(0, 2), 16) ^ 1 << nt.kk).toString(16).padStart(2, '0') + rest.slice(2); const more = (nt.more || []).filter(x => x.hurt || !this.illOn(ME, x.n)), x = this.hush ? null : more[0];
+      const s = this.s, lg = s.results.lg = { ...s.results.lg }, nt = s.nt, at = this.now() + 500; let rest = nt.rest; if (nt.r && nt.r.w !== nt.w) rest = (parseInt(rest.slice(0, 2), 16) ^ 1 << nt.kk).toString(16).padStart(2, '0') + rest.slice(2); const more = (nt.more || []).filter(x => x.hurt || !this.illOn(ME, x.n) && !(x.duel && this.illOn(RIV, x.n))), x = this.hush ? null : more[0];
       if (x) { const ms = Math.round(nt.ms * (x.n - nt.n) / (nt.d1 - nt.n)), c = (x.n - nt.n) * 2; lg.days += rest.slice(0, c); lg.seg = [...lg.seg, [at, nt.n, x.n, ms]]; s.nt = { ...x, d1: nt.d1, ms: nt.ms - ms, rest: rest.slice(c), more: more.slice(1) }; return this.pause(nt.to, at + ms); }
       if (this.hush && more.some(y => y.b)) this.feel(0, -SCAR); const L = s.results.lg; L.days += rest; L.seg = [...L.seg, [at, nt.n, nt.d1, nt.ms]]; s.nt = null; if (nt.to === 'ms') { s.phase = 'moment'; s.ms = { at: at + nt.ms + 400, ok: {} }; s.deadline = this.msDl(s.ms.at); this.plans = {}; } else nt.to === 'half' ? this.halfway(at + nt.ms) : this.playoffs(at + nt.ms + TIME.gap);
     }
@@ -1403,6 +1408,10 @@
     }
     nightfall(to, end) { // the season has played up to that day
       const s = this.s, d = s.dyn, lg = s.results.lg, set = s.settings, nt = s.nt, t = lg.pl[0], o = inLg(lg, nt.j), sh = coachShift(set), av = this.lineOf(ME, t), X = r3(edge(lg.s[0], set.mode, sh) - edge(lg.s[nt.j], set.mode, sh) + upper(lg, t, o, set.mode)); let L = X; for (let i = 0; i < 400 && (i < 1 || (X - L >= 0) !== !!nt.w || Math.abs(X - L) < .02); i++) { const u = Math.random(); L = r3(Math.log(u / (1 - u))); } if ((X - L >= 0) !== !!nt.w) L = r3(X - (nt.w ? .6 : -.6));
+      if (nt.duel) { // both of them have a good night going. Whoever is far behind gets a bit closer
+        const his = this.lineOf(RIV, o), u = (a, b) => a + (b - a) * Math.random(), b_ = (q, f) => Object.fromEntries(BOX.map(k => [k, Math.max(0, Math.round(q[k] * u(.55, 1.05) * f))])), box = b_(av, .88), box2 = b_(his, .88); box.pts = Math.round(av.pts * u(.85, 1.15)); box2.pts = Math.round(his.pts * u(.85, 1.15)); const lo = box.pts < box2.pts ? box : box2, hi = Math.max(box.pts, box2.pts); lo.pts = Math.max(lo.pts, hi - rand(7)); [box, box2].forEach(q => q.t3 = Math.min(q.t3, Math.floor(q.pts / 4)));
+        s.nt = { ...nt, to, at: end + 400, k: 'pts', box, box2, goal: {}, st: 'ask', X, L, acts: [] }; s.phase = 'night'; s.deadline = null; this.plans = {}; return;
+      }
       const had = (d.nts || []).filter(x => x.y === d.y).map(x => x.k), arcs = d.me.arc?.length ? d.me.arc : [oldArc(d.me.kind, d.me.at)], w = {}; arcs.forEach((a, i) => Object.entries(WANT[a]).forEach(([k, v]) => w[k] = (w[k] || 0) + v * (i ? .45 : 1))); Object.entries([{}, { pts: 1.5, t3: .8 }, { ast: 1.6, td: .8 }, { reb: 1.6, td: .8 }, { stl: 1.4, blk: 1.4 }][d.me.hw || 0]).forEach(([k, v]) => w[k] = (w[k] || 0) + v);
       const l = Object.entries(w).map(([k, v]) => [k, had.includes(k) ? v * .25 : v]).filter(([k]) => (k === 'td' ? av.reb >= 5 && av.ast >= 5 && av.pts >= 9 && Math.min(av.reb, av.ast) < 9.6 : av[k] >= LEAST[k])), k = l.length ? byOdds(l) : 'pts', hi = i => Math.max(0, ...d.me.log.map(x => x.hi?.[i] || 0), ...(d.nts || []).map(x => x.line[BOX[i]] || 0)), int = (a, b) => a + rand(b - a + 1), u = (a, b) => a + (b - a) * Math.random(), box = Object.fromEntries(BOX.map(k => [k, Math.max(0, Math.round(av[k] * u(.55, 1.05) * .88))])); let goal, best = 0;
       if (k === 'td') { const [a, b] = pickOne([[1, 2], [2, 1], [2, 2], [3, 1], [1, 3], [3, 2]]); goal = { reb: 10, ast: 10 }; box.reb = 10 - a; box.ast = 10 - b; box.pts = Math.max(11, Math.round(av.pts * u(.75, 1.15))); }
@@ -1413,7 +1422,7 @@
     }
     nightLg() { const s = this.s, lg = s.results.lg, nt = s.nt; return { ...lg, z: lg.z + '.n' + nt.n, po: [{ a: 0, b: nt.j, g: '', x: [], n: 1 }] }; }
     nightTale() { // the last five minutes, with everything you did in them
-      const nt = this.s.nt, E = window.Live.tale(this.nightLg(), 0, 0, false, [nt.X, nt.L], { big: { p: P[ME], box: nt.box, goal: nt.goal, trip: nt.trip } }); nt.acts.forEach(a => E.act(...a)); return E;
+      const nt = this.s.nt, E = window.Live.tale(this.nightLg(), 0, 0, false, [nt.X, nt.L], { big: { p: P[ME], box: nt.box, goal: nt.duel ? { pts: 999 } : nt.goal, trip: nt.trip, ...(nt.duel ? { foe: { p: P[RIV], box: nt.box2 } } : {}) } }); nt.acts.forEach(a => E.act(...a)); return E;
     }
     async night(act, v) { // watch or skip it, to = the timeout, call = him (0) or the team (1), ok = it's over, next = on with the season
       const s = this.s, nt = s.nt, lv = nt?.lv; if (s.phase !== 'night') return; if (nt.st === 'hurt') { if (act === 'early') this.early(); if (nt.b) this.feel(0, -SCAR); this.resume(); return this.emit(); }   // somebody's hurt: sit (wait until it's healed) or early
@@ -1423,9 +1432,9 @@
       else if (act === 'ok' && nt.st === 'live' || act === 'skip' && nt.st !== 'end') this.nightOver(); else if (act === 'next' && nt.st === 'end') this.morning(); else return; this.emit();
     }
     nightOver() { // what he did, and what it does for him
-      const s = this.s, nt = s.nt, d = s.dyn, E = this.nightTale(), B = window.Live.BEATS - 1, [us, them] = E.at(B), line = E.box(B), won_ = us > them, ok = Object.entries(nt.goal).every(([k, v]) => line[k] >= v), feed = nt.acts.find(a => a[2] === 'feed'), him = feed && !feed[3], tops = BOX.filter((k, i) => d.me.log.length && line[k] > Math.max(0, ...d.me.log.map(x => x.hi?.[i] || 0), ...(d.nts || []).map(x => x.line[k] || 0))), trip = ['pts', 'reb', 'ast', 'stl', 'blk'].filter(k => line[k] > 9).length > 2, b = him ? won_ ? 0 : -5 : feed ? won_ ? 3 : 2 : 0, f = this.fans(ok ? nt.best || line.pts > 59 ? 6 : 4 : won_ ? 1 : 0);
+      const s = this.s, nt = s.nt, d = s.dyn, E = this.nightTale(), B = window.Live.BEATS - 1, [us, them] = E.at(B), line = E.box(B), won_ = us > them, his = nt.duel ? E.box2(B) : 0, ok = nt.duel ? line.pts > his : Object.entries(nt.goal).every(([k, v]) => line[k] >= v), feed = nt.acts.find(a => a[2] === 'feed'), him = feed && !feed[3], tops = BOX.filter((k, i) => d.me.log.length && line[k] > Math.max(0, ...d.me.log.map(x => x.hi?.[i] || 0), ...(d.nts || []).map(x => x.line[k] || 0))), trip = ['pts', 'reb', 'ast', 'stl', 'blk'].filter(k => line[k] > 9).length > 2, b = him ? won_ ? 0 : -5 : feed ? won_ ? 3 : 2 : 0, f = this.fans(ok ? nt.best || line.pts > 59 ? 6 : 4 : nt.duel && line.pts < his ? -1 : won_ ? 1 : 0); if (nt.duel && line.pts !== his) { const [a, c] = d.riv.du || [0, 0]; this.s.dyn = { ...this.s.dyn, riv: { ...this.s.dyn.riv, du: [a + ok, c + !ok] } }; }
       if (b) { const st = { f: 10, b: 50, seen: {}, ...this.s.dyn.st }; this.s.dyn = { ...this.s.dyn, st: { ...st, b: Math.max(0, Math.min(100, st.b + b)) } }; }
-      this.s.dyn = { ...this.s.dyn, nts: [...(d.nts || []).filter(x => x.y === d.y), { y: d.y, k: nt.k, line, ...(trip ? { td: 1 } : {}) }] }; s.nt = { ...nt, st: 'end', lv: null, r: { us, them, w: won_ ? 1 : 0, line, ok: ok ? 1 : 0, tops, ...(trip ? { td: 1 } : {}), f, b, ...(him ? { him: 1 } : feed ? { team: 1 } : {}) } };
+      this.s.dyn = { ...this.s.dyn, nts: [...(d.nts || []).filter(x => x.y === d.y), { y: d.y, k: nt.k, line, ...(trip ? { td: 1 } : {}) }] }; s.nt = { ...nt, st: 'end', lv: null, r: { us, them, w: won_ ? 1 : 0, line, ok: ok ? 1 : 0, ...(nt.duel ? { his } : {}), tops, ...(trip ? { td: 1 } : {}), f, b, ...(him ? { him: 1 } : feed ? { team: 1 } : {}) } };
     }
     morning() { return this.resume(); }
     playoffs(at) { if (this.s.nt) return this.pause('po', at); const lg = this.s.results.lg; lg.s = lg.s.map((v, i) => i ? v : rateOf(lg.pl[0], this.s.settings.mode)); super.playoffs(at); }
