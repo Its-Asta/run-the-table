@@ -241,7 +241,7 @@ What the assistants say comes from a number drawn at the start of the season, so
 
 **Who guards who.** Before every game you can put any of your five on the other team's best scorer. His own man covers whoever is left. It's worth up to 3 rating points either way, and nothing if you leave it alone:
 
-- **Defense.** Every man is rated 0 to 9 (`data/def.js`): All-Defense teams and defensive box plus-minus where they exist, defensive win shares before that, and steals and blocks for college.
+- **Defense.** Every man is rated 0 to 9 (`data/def.js`): All-Defense teams and defensive box plus-minus where they exist, defensive win shares before that, and steals and blocks for college. Every card in the draft, the auction and in trades says it in words, from poor to great.
 - **Size.** Someone more than 4 inches shorter gets shot over, most of all by men who score at the rim. Someone more than 4 inches taller can't keep up, most of all with shooters and point guards.
 
 The best choice adds about 3 percentage points to an even game on average, and up to 8. In about a third of games the man at the same position is already the best one. CPU teams pick the best man half the time, and so does your staff if you let them call the series. The star's points in the box score depend on who guarded him. The numbers are `hold()` and `guardOf()` in `js/engine.js` and `rtt.hold()` and `rtt.guards()` in `setup.sql`, and `tools/build_def.py` makes the ratings.
