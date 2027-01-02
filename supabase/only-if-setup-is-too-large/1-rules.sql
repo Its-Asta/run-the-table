@@ -78,7 +78,7 @@ drop function if exists public.room_move(uuid,int,int); drop function if exists 
 update public.rooms set v=v+1, state=(state-'po')||jsonb_build_object('phase','lobby','deadline',null,'v',v+1) where state->>'phase'='po' and not state->'po' ? 'g';
 drop table if exists rtt.pool; drop table if exists rtt.combos; drop table if exists rtt.coaches; drop function if exists public.daily_submit(date,int[],jsonb); drop function if exists rtt.winp(numeric,text); drop function if exists rtt.style(int[],text); drop function if exists rtt.strength(int[],text);
 create table rtt.pool (id int primary key, person int not null, mode text not null, team text not null, era text not null, mask int not null,
-  pts numeric, reb numeric, ast numeric, stl numeric, blk numeric, star boolean, season int, ovr numeric not null, ht int, shoot boolean, fit text, rim int, deep int, def int);   -- def = how good a defender he is, 0 to 9 (data/def.js). rim and deep: how much of his shooting is at the rim and from three, 0 to 23. Must match data/tend.js
+  pts numeric, reb numeric, ast numeric, stl numeric, blk numeric, star boolean, season int, ovr numeric not null, ht int, shoot boolean, fit text, rim int, deep int, def int, dur int);   -- def = how good a defender he is, 0 to 9 (data/def.js). dur = how well his body holds up, 0 (always hurt) to 4 (iron man) (data/dur.js). rim and deep: how much of his shooting is at the rim and from three, 0 to 23. Must match data/tend.js
 create table rtt.coaches (id int primary key, mode text, name text, eras text[], prime text, rate int[]);
 drop table if exists rtt.shop;
 create table rtt.shop (id text primary key, kind text not null, price int not null, badge text);   -- must match data/shop.js
