@@ -342,11 +342,12 @@
   /* ---------- tonight's five ----------
      Before a playoff game you can start your sixth man for anybody, just for that game. And if injuries are on, a starter can miss a game or two: then the
      sixth man has to step in, even if it's not a position he plays (OOP). Who gets hurt comes from the season's own number, so every phone and the database agree.
-     A lineup is one number: 0 = the usual five, 1 to 5 = the sixth man in for the PG, SG and so on, 11 to 15 = the same because that man is hurt. Same as in setup.sql. */
-  const INJ = .07, LONG = .35, AGED = a => a < 25 ? .78 : a < 34 ? 1 : a < 38 ? 1.2 : 1.45, TOUGH = 20;   // AGED = how much more often it happens to older men, in a dynasty. TOUGH = the lineup number for your own player going out there hurt
-  const ageWeights = (lg, t) => SLOTS.map(x => AGED(lg.ag[t.roster[x]] ?? 28));
+     A lineup is one number: 0 = the usual five, 1 to 5 = the sixth man in for the PG, SG and so on, 11 to 15 = the same because that man is hurt. Who it is and how often depends on their bodies (durable). Same as in setup.sql. */
+  const INJ = .07, LONG = .35, WORST = 105, AGED = a => a < 25 ? .78 : a < 34 ? 1 : a < 38 ? 1.2 : 1.45, TOUGH = 20;   // WORST = a team of glass men gets hurt about twice as often as a normal one, not more. AGED = how much more often it happens to older men, in a dynasty. TOUGH = the lineup number for your own player going out there hurt
+  const WORN = [40, 19, 10, 6, 3], wornOf = i => P[i].worn ?? WORN[durable(i)];   // how often every kind of body breaks down. 10 is a normal one. Same as rtt.worn() in setup.sql
+  const ageWeights = (lg, t) => SLOTS.map(x => (lg.ij > 1 ? wornOf(t.roster[x]) : 10) * (lg.ag ? AGED(lg.ag[t.roster[x]] ?? 28) : 1));   // leagues from before that (ij = 1) treat everybody the same
   function hurt(lg, i, r, g) { // the lineup number for team i in game g of round r if somebody's hurt, or 0. lg.ag = how old everybody is (only in a dynasty), lg.ph = games where you or his knee decided otherwise
-    const t = inLg(lg, i); if (!lg.ij || !t.six) return 0; if (lg.ph?.[i + '.' + r + '.' + g] != null) return lg.ph[i + '.' + r + '.' + g]; const w = lg.ag ? ageWeights(lg, t) : null, p = w ? INJ * w.reduce((a, v) => a + v, 0) / 5 : INJ, k = n => `${lg.z}.h${r}.${n}.${i}`, at = n => n >= 0 && mix(k(n)) < p, n = at(g - 1) && mix(k(g - 1) + 'l') < LONG ? g - 1 : at(g) ? g : -1; if (n < 0) return 0;
+    const t = inLg(lg, i); if (!lg.ij || !t.six) return 0; if (lg.ph?.[i + '.' + r + '.' + g] != null) return lg.ph[i + '.' + r + '.' + g]; const w = lg.ag || lg.ij > 1 ? ageWeights(lg, t) : null, p = w ? INJ * Math.min(WORST, w.reduce((a, v) => a + v, 0)) / 50 : INJ, k = n => `${lg.z}.h${r}.${n}.${i}`, at = n => n >= 0 && mix(k(n)) < p, n = at(g - 1) && mix(k(g - 1) + 'l') < LONG ? g - 1 : at(g) ? g : -1; if (n < 0) return 0;
     const u = mix(k(n) + 's'); if (!w) return 11 + Math.floor(5 * u); let v = u * w.reduce((a, x) => a + x, 0); const at_ = w.findIndex(x => (v -= x) < 0); return 11 + (at_ < 0 ? 4 : at_);
   }
   function stepIn(t, q) { // team t with lineup number q
@@ -703,12 +704,12 @@
       if (cupOn(this.s.settings)) return this.openCup();
       const s = this.s, set = s.settings, n = s.players.length, sh = coachShift(set), pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy, sv, pr }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}), ...(sv ? { sv } : {}), ...(pr != null ? { pr } : {}) }));
       const taken = new Set(set.dupes ? [] : s.players.flatMap(p => [...Object.values(p.roster), ...(p.six ? [p.six] : [])].map(i => P[i].person))), ai = rivals(TEAMS - n, set, taken, this.hired()), all = [...pl, ...ai], rate = all.map(p => rateOf(p, set.mode)), at = this.now() + 1200;
-      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 1 } : {}), ...(duoOn(set) ? { duo: 1 } : {}), av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
+      const lg = { z: rand(1e6), days: '', s: rate, ai, pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 2 } : {}), ...(duoOn(set) ? { duo: 1 } : {}), av: lookAvg(all), po: [] }; s.results = { at, lg }; s.deadline = null;
       if (!momentsOn(set)) return this.halfway(this.stretch(0, this.stop(), at)); const open = this.stretch(0, QUARTER, at) + 400; s.phase = 'moment'; s.ms = { at: open, ok: {} }; s.deadline = this.msDl(open); this.plans = {};
     }
     openCup() { // a tournament: no season and no other teams. The best team is the first seed
       const s = this.s, set = s.settings, pl = s.players.map(({ id, name, tn, tc, bot, human, roster, six, sys, coach, staff, dy }) => ({ id, name, tn, tc, bot, human, roster, ...(six ? { six } : {}), sys, coach, ...(staff ? { staff } : {}), ...(dy ? { dy } : {}) })), rate = pl.map(p => rateOf(p, set.mode)), at = this.now() + 900;
-      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 1 } : {}), po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
+      s.results = { at, lg: { z: rand(1e6), days: '', s: rate, ai: [], pl, mx: 2, gd: 1, ...(benchOn(set) ? { nt: 1 } : {}), ...(injOn(set) ? { ij: 2 } : {}), po: [], cup: 1 } }; s.deadline = null; this.playoffs(at);
     }
     stop() { const x = this.s.settings; return tradeOn(x) || contestOn(x) ? HALF : DAYS; }   // how far the season goes before the next stop
     stretch(d0, d1, at) { // plays the games from day d0 to d1, which start showing at that time. Returns when they're over on screen
@@ -1128,7 +1129,7 @@
   /* Your own player's contract: d.me.ct = the last season on it. When it's up (s.sum.free), he signs for another YEARS with you, or you both leave: s.sum.free = { of: the teams that want him, r: stay or go }.
      An offer is { n, c: name and color, k: what kind of team, men: [[id, terms]], t: how patient the owner is }. If you go, your men stay behind, one of the rival GMs takes over your old team with them (d.ex), and titles with two teams count extra in the end. d.tm = how many times you moved */
   const YEARS = 4, LATEYEARS = 2;
-  const SICK = .3, GONE = 17, PAIN = 4, SCAR = 2, EARLY = .35, ILLS = [['a sprained ankle', 5, 9], ['a sore knee', 5, 10], ['a bad back', 6, 13], ['a sprained wrist', 6, 11], ['a strained calf', 7, 13], ['a pulled hamstring', 8, 15], ['a broken finger', 10, 17]];
+  const SICK = .3, SICKEST = .62, HEAL = [1.35, 1.15, 1, .9, .8], GONE = 17, PAIN = 4, SCAR = 2, EARLY = .35, ILLS = [['a sprained ankle', 5, 9], ['a sore knee', 5, 10], ['a bad back', 6, 13], ['a sprained wrist', 6, 11], ['a strained calf', 7, 13], ['a pulled hamstring', 8, 15], ['a broken finger', 10, 17]];
   const byOdds = l => { let t = Math.random() * l.reduce((a, x) => a + x[1], 0); return (l.find(x => (t -= x[1]) < 0) || l[0])[0]; };
   class DynastyRoom extends LocalRoom {
     constructor(me, settings, man) { super(me, { ...settings, mode: 'nba', timer: 0, eras: [], league: true, coach: true, tank: false, cup: false, dupes: false, ban: false, steal: false, luck: 'real', respins: 1, stats: true, bench: true }, DYN.bots); this.man = man; }   // man = your own player, if you bring him
@@ -1387,7 +1388,7 @@
     get mayBye() { const s = this.s, a = s.dyn.men[ME]?.a; return s.phase === 'summer' && !!s.dyn.me && a >= DYN.may && a < DYN.old; }   // at DYN.old it's his last one anyway
     illness(lg, all) {
       const s = this.s, d = s.dyn; lg.ag = Object.fromEntries(all.flatMap(t => Object.values(t.roster)).map(i => [i, i === ME || i === RIV ? d.men[ME]?.a ?? 25 : (d.men[i] || this.terms(i)).a]));
-      lg.inj = all.flatMap(t => { const l = Object.values(t.roster), w = l.map(i => AGED(lg.ag[i])); if (Math.random() > SICK * w.reduce((a, v) => a + v, 0) / 5) return []; const k = rand(ILLS.length), [, lo, hi] = ILLS[k], g = lo + rand(hi - lo + 1); let n = 3 + rand(DAYS - 6 - g); if (n === QUARTER || n === HALF) n++; return [{ id: byOdds(l.map((i, j) => [i, w[j]])), n, g, k }]; });
+      lg.inj = all.flatMap(t => { const l = Object.values(t.roster), w = l.map(i => wornOf(i) * AGED(lg.ag[i])); if (Math.random() > Math.min(SICKEST, SICK * w.reduce((a, v) => a + v, 0) / 50)) return []; const id = byOdds(l.map((i, j) => [i, w[j]])), k = rand(ILLS.length), [, lo, hi] = ILLS[k], g = Math.round((lo + rand(hi - lo + 1)) * HEAL[durable(id)]); let n = 3 + rand(DAYS - 6 - g); if (n === QUARTER || n === HALF) n++; return [{ id, n, g, k }]; });
     }
     illOn(id, day) { return this.s.results.lg.inj?.find(x => x.id === id && !x.f && x.n <= day && day < x.n + x.g); }   // is he out that day?
     days(d0, d1) { // the games from one day to another, split up wherever somebody gets hurt or comes back

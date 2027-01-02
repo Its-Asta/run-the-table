@@ -478,7 +478,7 @@ declare x jsonb:=st->'settings'; m text:=x->>'mode'; dupes boolean:=(x->>'dupes'
 begin
   if rtt.cup_on(x) then
     select jsonb_agg(round(rtt.rate(q,m),2) order by nr),jsonb_agg(jsonb_build_object('id',q->'id','name',q->'name','tn',q->'tn','tc',q->'tc','roster',q->'roster','six',q->'six','sys',q->'sys','coach',q->'coach','staff',q->'staff') order by nr) into s,snap from jsonb_array_elements(st->'players') with ordinality y(q,nr);
-    return rtt.playoffs(st||jsonb_build_object('results',jsonb_build_object('at',rtt.ms()+1200,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai','[]'::jsonb,'pl',snap,'mx',2,'gd',1,'cup',1)||case when rtt.bench_on(x) then '{"nt":1}'::jsonb else '{}'::jsonb end||case when rtt.inj_on(x) then '{"ij":1}'::jsonb else '{}'::jsonb end)),rtt.ms()+1200); end if;
+    return rtt.playoffs(st||jsonb_build_object('results',jsonb_build_object('at',rtt.ms()+1200,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai','[]'::jsonb,'pl',snap,'mx',2,'gd',1,'cup',1)||case when rtt.bench_on(x) then '{"nt":1}'::jsonb else '{}'::jsonb end||case when rtt.inj_on(x) then '{"ij":2}'::jsonb else '{}'::jsonb end)),rtt.ms()+1200); end if;
   if not dupes then taken:=array(select o.person from jsonb_array_elements(st->'players') pl, jsonb_each_text((pl->'roster')||case when pl->>'six' is null then '{}'::jsonb else jsonb_build_object('six',pl->'six') end) r join rtt.pool o on o.id=r.value::int); end if;
   for c in select r.* from rtt.combos r, generate_series(1,2) pass where mode=m and era<>'LEG' order by pass, (cardinality(er)=0 or era=any(er)) desc, random() loop
     exit when n+jsonb_array_length(ai)=16; ro:=rtt.squad(m,c.team,c.era,taken); continue when ro is null;
@@ -487,7 +487,7 @@ begin
     if not dupes then taken:=taken||array(select person from rtt.pool where id=any(rtt.ids(ro)||six)); if co>0 then hired:=hired||co; end if; end if; ai:=ai||jsonb_build_array(t); end loop;
   select jsonb_agg(round(rtt.rate(q,m),2) order by nr) into s from jsonb_array_elements((st->'players')||ai) with ordinality y(q,nr);
   select jsonb_agg(jsonb_build_object('id',who->'id','name',who->'name','tn',who->'tn','tc',who->'tc','roster',who->'roster','six',who->'six','sys',who->'sys','coach',who->'coach','staff',who->'staff')||case when who ? 'dy' then jsonb_build_object('dy',who->'dy') else '{}'::jsonb end||case when rtt.duo_on(x) then jsonb_build_object('pr',who->'pr') else '{}'::jsonb end order by nr) into snap from jsonb_array_elements(st->'players') with ordinality y(who,nr);
-  st:=st||jsonb_build_object('deadline',null,'results',jsonb_build_object('at',rtt.ms()+1500,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai',ai,'pl',snap,'mx',2,'gd',1,'av',rtt.look_avg((st->'players')||ai))||case when rtt.duo_on(x) then '{"duo":1}'::jsonb else '{}'::jsonb end||case when rtt.bench_on(x) then '{"nt":1}'::jsonb else '{}'::jsonb end||case when rtt.inj_on(x) then '{"ij":1}'::jsonb else '{}'::jsonb end));
+  st:=st||jsonb_build_object('deadline',null,'results',jsonb_build_object('at',rtt.ms()+1500,'lg',jsonb_build_object('z',floor(random()*1000000)::int,'days','','po','[]'::jsonb,'s',s,'ai',ai,'pl',snap,'mx',2,'gd',1,'av',rtt.look_avg((st->'players')||ai))||case when rtt.duo_on(x) then '{"duo":1}'::jsonb else '{}'::jsonb end||case when rtt.bench_on(x) then '{"nt":1}'::jsonb else '{}'::jsonb end||case when rtt.inj_on(x) then '{"ij":2}'::jsonb else '{}'::jsonb end));
   if not rtt.moments_on(x) then return rtt.halfway(rtt.stretch(st,0,rtt.stop(x),rtt.ms()+1500)); end if;
   st:=rtt.stretch(st,0,20,rtt.ms()+1500); opens:=rtt.seg_end(st)+400;
   return st||jsonb_build_object('phase','moment','ms',jsonb_build_object('at',opens,'ok','{}'::jsonb),'deadline',case when (x->>'timer')::int>0 then to_jsonb(opens+20000) else 'null'::jsonb end);
@@ -691,12 +691,15 @@ create or replace function rtt.gain(m int, o int) returns float language sql imm
 -- ---------- playoffs ----------
 create or replace function rtt.team(lg jsonb, i int) returns jsonb language sql immutable as $$ select case when i<jsonb_array_length(lg->'pl') then lg->'pl'->i else lg->'ai'->(i-jsonb_array_length(lg->'pl')) end $$;
 -- Tonight's five. A lineup is one number: 0 = the usual five, 1 to 5 = the sixth man in for the PG, SG and so on, 11 to 15 = the same because that man is hurt. Same as hurt() and stepIn() in js/engine.js
-create or replace function rtt.hurt(lg jsonb, i int, r int, g int) returns int language plpgsql immutable as $$   -- the lineup number for team i in game g of round r if somebody's hurt, or 0
-declare k text:=(lg->>'z')||'.h'||r||'.'; n int;
+create or replace function rtt.worn(t jsonb) returns int[] language sql stable as $$   -- how often each of a team's five breaks down, going by his body (pool.dur). 10 is a normal one. Same as WORN in js/engine.js
+  select array_agg(coalesce((array[40,19,10,6,3])[o.dur+1],10) order by z.k) from unnest(rtt.slots()) with ordinality z(x,k) left join rtt.pool o on o.id=(t->'roster'->>z.x)::int $$;
+create or replace function rtt.hurt(lg jsonb, i int, r int, g int) returns int language plpgsql stable as $$   -- the lineup number for team i in game g of round r if somebody's hurt, or 0. ij = 2: it depends on their bodies. Leagues from before that have ij = 1
+declare k text:=(lg->>'z')||'.h'||r||'.'; n int; t jsonb; w int[]:=array[10,10,10,10,10]; c float; u float;
 begin
-  if not lg ? 'ij' or rtt.team(lg,i)->>'six' is null then return 0; end if;
-  if g>0 and rtt.mix(k||(g-1)||'.'||i)<0.07 and rtt.mix(k||(g-1)||'.'||i||'l')<0.35 then n:=g-1; elsif rtt.mix(k||g||'.'||i)<0.07 then n:=g; else return 0; end if;
-  return 11+floor(5*rtt.mix(k||n||'.'||i||'s'))::int;
+  if not lg ? 'ij' then return 0; end if; t:=rtt.team(lg,i); if t->>'six' is null then return 0; end if; if (lg->>'ij')::int>1 then w:=rtt.worn(t); end if;
+  c:=0.07::float*least(105,w[1]+w[2]+w[3]+w[4]+w[5])/50;
+  if g>0 and rtt.mix(k||(g-1)||'.'||i)<c and rtt.mix(k||(g-1)||'.'||i||'l')<0.35 then n:=g-1; elsif rtt.mix(k||g||'.'||i)<c then n:=g; else return 0; end if;
+  u:=rtt.mix(k||n||'.'||i||'s')*(w[1]+w[2]+w[3]+w[4]+w[5]); for q in 1..5 loop u:=u-w[q]; if u<0 then return 10+q; end if; end loop; return 15;
 end $$;
 create or replace function rtt.step_in(t jsonb, q int) returns jsonb language plpgsql stable as $$   -- team t with lineup number q
 declare sl text; ro jsonb; o int;
